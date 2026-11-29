@@ -1,0 +1,88 @@
+{
+  "packet": "MA-DEC-REC.DOC",
+  "title": "Records and current-state reconciliation (REC-01–05, AUD-06 files) + Main Lane records commit",
+  "state": "CLOSED",
+  "phase": "DOC",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DOC / Claude Code (fixed line, LANE_OPENER_v3)",
+  "write_owner": "Documentation Lead",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-REC.DOC_Control_v1.md",
+    "sha256": "44ee9eda9ac8b0f181e31c1b441355ff971e3361ea7b29c50536f23a2970c4fe"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-REC.DOC_Task_v1.md",
+    "sha256": "ed4ea166deeec9e420da717a7c4e06b3a6334c855742911629f3a17c0ee90dbc"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/Current_State_v15_Reconciliation.md",
+      "claude/packets/MA-DEC-REC.DOC_Report.md",
+      "claude/packets/MA-DEC-REC.DOC_Task_v1.md",
+      "claude/December_Decisions_Log.md",
+      "claude/packets/MA-DEC-BOOT_Status.json",
+      "claude/packets/MA-DEC-FACTORY.LABEL_Status.json",
+      "claude/packets/MA-DEC-FACTORY.LABEL_Report.md",
+      "claude/packets/MA-DEC-FACTORY.REVIEW_Control_v1.md",
+      "claude/packets/MA-DEC-FACTORY.REVIEW_Task_v1.md",
+      "claude/packets/MA-DEC-FACTORY.REVIEW_Status.json",
+      "claude/packets/MA-DEC-FACTORY.REVIEW_Report.md",
+      "claude/packets/MA-DEC-ASSESS.SEC_Control_v1.md",
+      "claude/packets/MA-DEC-ASSESS.SEC_Task_v1.md",
+      "claude/packets/MA-DEC-ASSESS.SEC_Status.json",
+      "claude/packets/MA-DEC-ASSESS.SEC_Report.md",
+      "claude/packets/MA-DEC-CARRY_Status.json",
+      "claude/packets/MA-DEC-REC.DOC_Control_v1.md"
+    ],
+    "allow_commits": true,
+    "allow_push": true,
+    "note": "Main Lane record paths are listed so that committing them is in scope; the Control forbids editing them and the Task pins their content."
+  },
+  "requirements": [
+    "REC-01",
+    "REC-02",
+    "REC-03",
+    "REC-04",
+    "REC-05",
+    "AUD-06 (files)"
+  ],
+  "reviewer": "Main Lane verification",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "light",
+  "updated": "2026-11-28T15:28:43Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-11-28T15:10Z",
+    "words": "MA-DEC-REC.DOC (in reply to the approval card)",
+    "control_sha256": "44ee9eda9ac8b0f181e31c1b441355ff971e3361ea7b29c50536f23a2970c4fe",
+    "task_sha256": "ed4ea166deeec9e420da717a7c4e06b3a6334c855742911629f3a17c0ee90dbc",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261128T151538Z-3c78",
+    "mode": "interactive",
+    "session_id": "50140eaf-2531-41e8-9748-9e827583cc05",
+    "started": "2026-11-28T15:15:38Z",
+    "ended_by_session": "50140eaf-2531-41e8-9748-9e827583cc05",
+    "ended": "2026-11-28T15:22:10Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-REC.DOC_Report.md",
+    "report_sha256": "65d9d9936491d637acec56f1999ca7ab04688454656b1c9e13a45b7f2b7edd48"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1128-9.",
+  "main_lane_verification": {
+    "at": "2026-11-28T15:28:43Z",
+    "commits": "833a188 (parent 5af1351) = origin/December-2026; November-2026 = 9cb8dc7",
+    "result": "16 paths; 0 scope violations; reconciliation note claude/Current_State_v15_Reconciliation.md; REC-02 spot-checked against App/Corporate Atlas/logs/firds-seed.log lines 16–22 (errors 4 Oct–1 Nov, successes 27 Sep and 8 Nov) — matches"
+  },
+  "closed_at": "2026-11-28T15:28:43Z",
+  "outcome": "REC-01–05 + AUD-06 reconciled for v16; Main Lane records committed (833a188)"
+}

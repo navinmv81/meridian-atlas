@@ -10,7 +10,7 @@ These are dependency-free Node scripts (built-ins only, ES modules, no network).
 | `lib/tower-logic.mjs` | Pure client functions (page status LIVE / SNAPSHOT / RUNNING (snapshot) / STALE RUN, heartbeat and lease colour), embedded verbatim in the Tower HTML |
 | `project.mjs` | Generator: `claude/packets/STATUS_BOARD.md` + `claude/factory/control-tower.html` |
 | `dispatch.mjs` | `check` / `status` / `begin <ID>` / `end <ID>` (interactive) / `run <ID> [--dry-run]` (headless) |
-| `test/` | `node --test tools/factory/test` (stub binary in `test/fixtures/fake-claude.mjs`; every test uses a temp repo). 40 tests: 1–13 (+4b, 4c), 16–22, 23–32, 33–40. Ids 14–15 are unused on purpose, so that report references to 16–22 stay valid |
+| `test/` | `node --test tools/factory/test` (stub binary in `test/fixtures/fake-claude.mjs`; every test uses a temp repo). 63 tests: 1–13 (+4b, 4c), 16–48 (`pilot.test.mjs`), 49–52 (`month-prefix`), 53–56 (`month-label`), 57–63 (`fix1`, MA-DEC-FACTORY.FIX1). Ids 14–15 are unused on purpose, so that report references to 16–22 stay valid |
 
 ## Day-to-day use
 
@@ -26,7 +26,7 @@ open claude/factory/control-tower.html  # file://, reloads every refresh_s secon
 
 ### Month label (MA-DEC-FACTORY.LABEL)
 
-The board and Tower headings come from `config.board` in `claude/factory/config.json`: `{"label": "December 2026", "prefix": "MA-DEC-"}` gives `# Status Board — December 2026 …`, `## December 2026 — admitted packets`, `## December scope — outcomes` and `Meridian Atlas — December 2026 Control Tower`, and lists only `MA-DEC-*` Status files. **Each month the Main Lane changes it there**: archive the outgoing `STATUS_BOARD.md` and `control-tower.html` as `…_<Month>_<YYYY>` from git, set `board.label`, `board.prefix`, and `board.previous_archive` (the outgoing board's archive path; default `claude/packets/STATUS_BOARD_November_2026.md`), and add the new prefix to `PACKET_PREFIXES` in `lib/util.mjs`. Without `board`, output is the November output byte-for-byte. Eligibility, `dispatch check`/`begin` and the ownership guard always see every `PACKET_PREFIXES` packet, whatever the board shows. The overwrite guard accepts any first line of the form `# Status Board — <label> (generated — do not edit; run node tools/factory/project.mjs)`.
+The board and Tower headings come from `config.board` in `claude/factory/config.json`: `{"label": "December 2026", "prefix": "MA-DEC-"}` gives `# Status Board — December 2026 …`, `## December 2026 — admitted packets`, `## December scope — outcomes` and `Meridian Atlas — December 2026 Control Tower`, and lists only `MA-DEC-*` Status files. **Each month the Main Lane changes it there**: archive the outgoing `STATUS_BOARD.md` and `control-tower.html` as `…_<Month>_<YYYY>` from git, set `board.label`, `board.prefix`, and `board.previous_archive` (the outgoing board's archive path; default `claude/packets/STATUS_BOARD_November_2026.md`), and add the new prefix to `PACKET_PREFIXES` in `lib/util.mjs`. A `board.prefix` that is not in `PACKET_PREFIXES` is refused (MA-DEC-FACTORY.FIX1): `project.mjs` writes neither file and exits non-zero, so add the prefix first. Without `board`, output is the November output byte-for-byte. Eligibility, `dispatch check`/`begin` and the ownership guard always see every `PACKET_PREFIXES` packet, whatever the board shows. The overwrite guard accepts any first line of the form `# Status Board — <label> (generated — do not edit; run node tools/factory/project.mjs)`.
 
 ## Two run modes. The Founder chose **interactive** (sign-in option B, 7 Nov 09:27)
 
@@ -90,6 +90,14 @@ P1.DEMO run `r-20261107T092212Z-c0da` showed that a headless worker launched fro
 - **Record kinds.** `kind` `outcome`, `carry-over register`, `founder-request`, `plan` (`RECORD_KINDS` in `lib/eligibility.mjs`) are never eligible and never in work columns. `founder-request` (`request_type`, `question`, `options[]`, `reply`, `due`, `status` open|answered|withdrawn, `answer`, `answered_at`): open → Tower *Waiting for you* and board *Waiting for the Founder*; answered/withdrawn → *Recent decisions*. `plan` (`milestones[{when,title,detail,status}]`, `handoffs[{step,today,how,target}]`) drives *Path* and *Handoffs*.
 - **Tower layout** follows `claude/factory/design/interim-tower-reference.html` (system fonts, no network). *Recent decisions* also lists state changes from `transitions.jsonl`.
 
+### Other months (MA-DEC-FACTORY.FIX1)
+
+Board rows are filtered to `board.prefix`, but runs are not. A packet of another `PACKET_PREFIXES` month that holds a lease (live, expired or stale) or is eligible now appears in a one-line **Other months** row, on the board under *Running* and on the Tower under *Work*: id, state, lease state with run id and expiry, and `eligible`. Its live run also appears on the board's *Running* line, it sets the Tower's lease badge and page status (an expired lease gives STALE RUN), and *Start a run* states what `dispatch.mjs check` would answer across all months: another run in progress, the one eligible packet, more than one, or none. The snapshot carries the list as `other_months`. Without `config.board` every month is on the board, so the row never appears.
+
+### Stopping at a gate (MA-DEC-FACTORY.FIX1)
+
+A run that stops early writes its report with the first non-empty line `STOPPED AT GATE: <reason>`, then runs `end` as usual. `end`, and the headless `run`, then record **BLOCKED** with `blocked_reason` = `<reason>` (trimmed, at most 300 characters), and still record `report_file` / `report_sha256`. If the run was already BLOCKED for another reason, such as a scope violation, that reason is kept. A report without that first line behaves as before (REVIEW_NEEDED).
+
 ## Month prefixes (MA-DEC-BOOT)
 
 The factory lists, selects and guards packets by id prefix. The list is `PACKET_PREFIXES` in `lib/util.mjs` (today `['MA-NOV-', 'MA-DEC-']`), with `isFactoryPacket(id)` beside it. `evaluate` (eligibility for `check`, `begin` and `run`), the ownership guard in `lib/state.mjs`, `running`/`statusLines` in `dispatch.mjs` and the board and Tower in `project.mjs` all read that list; nothing else names a month. To add the next month, append its prefix (for example `'MA-JAN-'`) to `PACKET_PREFIXES` and extend `test/month-prefix.test.mjs`. `listStatus(prefix)` still takes a single prefix string, or a list.
@@ -102,7 +110,7 @@ The factory lists, selects and guards packets by id prefix. The list is `PACKET_
 | `dispatcher` | `lease`, `heartbeat`, `run`, `updated`, `updated_by`, and `state` only for READY→EXECUTING, EXECUTING→REVIEW_NEEDED and EXECUTING→BLOCKED |
 | `dispatcher-hold` | **`hold` only**. This is the documented exception (Task §5.7). When a worker log shows a usage/quota-limit error, the dispatcher records `hold{type:"CAPACITY_HOLD", set_by:"dispatcher", reason, at}` through this separate main-lane-class write path. Nothing else can be written through it |
 
-Any other writer, or any other field, throws `OwnershipError` and nothing is written. A `rev` mismatch throws `RevConflictError`.
+Any other writer, or any other field, throws `OwnershipError` and nothing is written. A `rev` mismatch throws `RevConflictError`. An id that is not a packet id (`CLOSURE_ID_RE`, no `/`, no `..`) throws `InvalidIdError` from `statusPath`, so from `readStatus` and `writeStatus` too, before any file is touched (MA-DEC-FACTORY.FIX1).
 
 The dispatcher may not write `blocker`, because that is Main Lane-owned. So when it marks a run BLOCKED, it records the reason in `run.blocked_reason`. The generator shows that reason in the board's Blocker column whenever `blocker` is empty.
 

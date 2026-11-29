@@ -46,11 +46,19 @@ test('54. (b) config.board set → December headings, only MA-DEC-* rows on boar
   assert.ok(!board.includes('November 2026 —') && !board.includes('November scope'));
   assert.ok(board.includes('*Projection of `claude/packets/MA-DEC-*_Status.json` (the only live state). Hand edits are overwritten. Previous month\'s board archived unchanged at `claude/packets/STATUS_BOARD_November_2026.md`; October board at `claude/packets/STATUS_BOARD_October_2026.md`.*'));
   assert.ok(board.includes(`| ${D} — `) && board.includes('MA-DEC-OUT'));
-  assert.ok(!board.includes('MA-NOV-'), 'no November rows or globs on the board');
+  // MA-DEC-FACTORY.FIX1 note 1: the eligible November packet now shows in the one-line "Other months" row (and the
+  // Start-a-run line / snapshot other_months) — and nowhere else. The November record is neither live nor eligible.
+  assert.ok(board.includes(`**Other months:** ${N} — READY, eligible`));
+  const boardRest = board.split('\n').filter((l) => !l.startsWith('**Other months:**')).join('\n');
+  assert.ok(!boardRest.includes('MA-NOV-'), 'no November rows or globs on the board');
   assert.ok(html.includes('<title>December 2026 Control Tower</title>'));
   assert.ok(html.includes('<h1>Meridian Atlas — December 2026 Control Tower</h1>'));
   assert.ok(html.includes('<h2>December scope'));
-  assert.ok(!html.includes(N) && !html.includes('MA-NOV-OUT') && !html.includes('MA-NOV-*'), 'November packets absent from the Tower');
+  assert.ok(html.includes(`<b>Other months:</b> ${N} — READY, eligible</p>`));
+  const htmlRest = html.replace(/<p class="other">.*?<\/p>/, '').replace(/<p class="now" id="start-now">.*?<\/p>/, '')
+    .replace(/<script type="application\/json" id="snapshot">[\s\S]*?<\/script>/, '');
+  assert.ok(!htmlRest.includes(N) && !html.includes('MA-NOV-OUT') && !html.includes('MA-NOV-*'), 'November packets absent from the Tower');
+  assert.deepEqual(snap.other_months.map((x) => x.id), [N]);
   assert.deepEqual(snap.packets.map((p) => p.id), ['MA-DEC-OUT', D]);
   // Eligibility and dispatch still see every PACKET_PREFIXES packet.
   assert.deepEqual(evaluate({ root: repo.root }).eligible, [D, N]);

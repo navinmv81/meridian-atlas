@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { repoRoot, packetsDir, factoryDir, sha256File, isoSec, stableStringify, readConfig, readPause, PACKET_PREFIXES } from './lib/util.mjs';
 import { listStatus, TRANSITIONS_FILE } from './lib/state.mjs';
-import { evaluate, SCOPE_KINDS, RECORD_KINDS } from './lib/eligibility.mjs';
+import { evaluate, packetLease, SCOPE_KINDS, RECORD_KINDS } from './lib/eligibility.mjs';
 import { TOWER_LOGIC_FUNCTIONS } from './lib/tower-logic.mjs';
 
 // Status-file globs for the board and Tower source text, e.g. `claude/packets/MA-NOV-*_Status.json`, `claude/packets/MA-DEC-*_Status.json`.
@@ -35,6 +35,15 @@ export function boardLabels(cfg = {}) {
     title: titleFor(label), boardSection: `## ${label} — admitted packets`, scopeSection: `## ${month} scope — outcomes` };
 }
 const NOV = boardLabels();
+
+// MA-DEC-FACTORY.FIX1 note 2: a board prefix the factory does not know would silently show an empty board while
+// dispatch kept running other months' packets — refuse instead (fail closed: nothing written, non-zero exit).
+export function checkBoardPrefix(cfg = {}) {
+  const b = cfg && cfg.board && typeof cfg.board === 'object' ? cfg.board : null;
+  if (b && b.prefix && !PACKET_PREFIXES.includes(String(b.prefix))) {
+    throw new Error(`config.board.prefix "${b.prefix}" is not in PACKET_PREFIXES (${PACKET_PREFIXES.join(', ')}) — board and Tower not written; add the month to PACKET_PREFIXES (tools/factory/lib/util.mjs) or fix claude/factory/config.json`);
+  }
+}
 
 export const BOARD_TITLE = NOV.title;
 export const BOARD_SECTION = NOV.boardSection;
@@ -94,15 +103,16 @@ function recentTransitions(root, n = 12) {
   return rows.slice(-n).reverse();
 }
 
+const pickObj = (o, keys) => (o && typeof o === 'object' ? Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]])) : o ?? null);
+const LEASE_KEYS = ['run_id', 'holder', 'mode', 'pid', 'acquired', 'expires'];
 function pick(s) {
-  const pickObj = (o, keys) => (o && typeof o === 'object' ? Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]])) : o ?? null);
   return {
     title: s.title ?? null, kind: s.kind ?? null, state: s.state ?? null, phase: s.phase ?? null, rev: Number.isInteger(s.rev) ? s.rev : 1,
     lane: s.lane ?? null, write_owner: s.write_owner ?? null, next_gate: s.next_gate ?? null,
     blocker: blockerText(s), usage_class: s.usage_class ?? null, updated: s.updated ?? null, updated_by: s.updated_by ?? null,
     control: pickObj(s.control, ['version', 'file', 'sha256']), task: pickObj(s.task, ['version', 'file', 'sha256']),
     start_approval: pickObj(s.start_approval, ['by', 'at', 'words']),
-    lease: pickObj(s.lease, ['run_id', 'holder', 'mode', 'pid', 'acquired', 'expires']),
+    lease: pickObj(s.lease, LEASE_KEYS),
     heartbeat: s.heartbeat ?? null,
     run: pickObj(s.run, ['run_id', 'mode', 'session_id', 'started', 'ended', 'exit_code', 'outcome', 'blocked_reason', 'report_sha256']),
     hold: pickObj(s.hold, ['type', 'set_by', 'at', 'reason', 'resume_state', 'reset_at']),
@@ -113,11 +123,23 @@ function pick(s) {
   };
 }
 
+// MA-DEC-FACTORY.FIX1 note 1: packets of PACKET_PREFIXES months not on the board that hold a lease (live, expired or
+// stale — lease file first, then Status, as running() and evaluate() read it) or are eligible now.
+export function otherMonths(root, boardIds, ev, nowMs) {
+  return listStatus(PACKET_PREFIXES, { root }).filter(({ id }) => !boardIds.has(id)).flatMap(({ id, status: s }) => {
+    const pl = packetLease(root, id, s, nowMs);
+    const eligible = ev.eligible.includes(id);
+    if (!pl && !eligible) return [];
+    return [{ id, state: s.state ?? null, eligible, lease_state: pl ? pl.state : null, lease: pl ? pickObj(pl.lease, LEASE_KEYS) : null }];
+  });
+}
+
 export function buildSnapshot({ root, now = new Date() }) {
   const cfg = readConfig(root);
   const packets = listStatus(boardLabels(cfg).prefixes, { root });
   const ev = evaluate({ root, nowMs: now.getTime() });
   const reasons = Object.fromEntries(ev.ineligible.map((x) => [x.id, x.reasons]));
+  const others = otherMonths(root, new Set(packets.map((x) => x.id)), ev, now.getTime());
   const op = opener(root, cfg);
   return {
     schema: 1,
@@ -128,6 +150,7 @@ export function buildSnapshot({ root, now = new Date() }) {
     opener: { file: op.file, sha256: op.sha256 },
     fixed_line: op.fixed_line,
     packets: packets.map(({ id, status }) => ({ id, ...pick(status), eligible: ev.eligible.includes(id), reasons: reasons[id] || [], warnings: ev.warnings[id] || [] })),
+    other_months: others,
     runs: recentRuns(root),
     transitions: recentTransitions(root),
   };
@@ -135,10 +158,25 @@ export function buildSnapshot({ root, now = new Date() }) {
 
 export const runMode = (p) => (p.lease && p.lease.mode) || (p.run && p.run.mode) || 'headless';
 
+const others = (snap) => snap.other_months || [];
+// Other-month packets whose lease is not stale — what dispatch's running() lists.
+const otherRunning = (snap) => others(snap).filter((x) => x.lease && x.lease_state !== 'stale');
+
 function runningText(snap) {
   const r = snap.packets.filter((p) => !isRecord(p) && (p.state === 'EXECUTING' || p.lease));
-  if (!r.length) return 'none (dispatcher idle)';
-  return r.map((p) => `${p.id} — ${runMode(p)}, holder ${dash(p.lease && p.lease.holder)}, run \`${dash(p.run && p.run.run_id)}\`, started ${dash((p.run && p.run.started) || (p.lease && p.lease.acquired))}, lease expires ${dash(p.lease && p.lease.expires)}`).join(' · ');
+  const o = otherRunning(snap);
+  if (!r.length && !o.length) return 'none (dispatcher idle)';
+  return [
+    ...r.map((p) => `${p.id} — ${runMode(p)}, holder ${dash(p.lease && p.lease.holder)}, run \`${dash(p.run && p.run.run_id)}\`, started ${dash((p.run && p.run.started) || (p.lease && p.lease.acquired))}, lease expires ${dash(p.lease && p.lease.expires)}`),
+    ...o.map((x) => `${x.id} (other month) — ${x.lease.mode || 'headless'}, holder ${dash(x.lease.holder)}, run \`${dash(x.lease.run_id)}\`, started ${dash(x.lease.acquired)}, lease expires ${dash(x.lease.expires)}`),
+  ].join(' · ');
+}
+
+// One-line "Other months" text: id, state, lease / eligibility. Null when there is nothing to show.
+export function otherMonthsText(snap) {
+  const o = others(snap);
+  if (!o.length) return null;
+  return o.map((x) => `${x.id} — ${dash(x.state)}${x.lease ? `, lease ${x.lease_state} (${x.lease.mode || 'headless'} run ${dash(x.lease.run_id)}, expires ${dash(x.lease.expires)})` : ''}${x.eligible ? ', eligible' : ''}`).join('; ');
 }
 
 const openRequests = (snap) => snap.packets.filter((p) => p.kind === 'founder-request' && p.request.status === 'open');
@@ -155,6 +193,7 @@ export function renderBoard(snap, lab = NOV) {
     '',
     `**Running:** ${runningText(snap)}`,
     '',
+    ...(otherMonthsText(snap) ? [`**Other months:** ${cell(otherMonthsText(snap))}`, ''] : []),
     lab.boardSection,
     '',
     `| ${COLUMNS.join(' | ')} |`,
@@ -227,7 +266,7 @@ export function renderHtml(snap, lab = NOV) {
   const by = (...states) => P.filter((p) => states.includes(p.state));
   const requests = snap.packets.filter((p) => p.kind === 'founder-request');
   const plan = snap.packets.find((p) => p.kind === 'plan') || null;
-  const anyLease = snap.packets.some((p) => p.lease);
+  const anyLease = snap.packets.some((p) => p.lease) || others(snap).some((x) => x.lease);
 
   // Waiting for you
   const asks = [
@@ -270,7 +309,15 @@ export function renderHtml(snap, lab = NOV) {
     col('p-review', 'In review', review, 'Nothing in review.'),
     col('p-stale', 'Blocked / held', blocked, 'Nothing blocked or held.'),
     col('p-closed', 'Closed', closed, 'None closed.'),
-  ].join('\n')}</div>`;
+  ].join('\n')}</div>${otherMonthsText(snap) ? `\n<p class="other"><b>Other months:</b> ${esc(otherMonthsText(snap))}</p>` : ''}`;
+
+  // Start a run — what `dispatch.mjs check` would answer now, across every PACKET_PREFIXES month (FIX1 note 1).
+  const runIds = [...snap.packets.filter((p) => !isRecord(p) && (p.state === 'EXECUTING' || p.lease)).map((p) => p.id), ...otherRunning(snap).map((x) => x.id)];
+  const eligIds = [...P.filter((p) => p.eligible).map((p) => p.id), ...others(snap).filter((x) => x.eligible).map((x) => x.id)].sort();
+  const nowLine = runIds.length ? `Another run is in progress (${runIds.join(', ')}) — wait for it to end before starting one.`
+    : eligIds.length === 1 ? `Ready to run now: ${eligIds[0]}.`
+      : eligIds.length ? `More than one packet is eligible (${eligIds.join(', ')}) — the opener will stop; the Main Lane picks one.`
+        : 'No Founder-approved packet is waiting.';
 
   // Start a run
   const start = `<div class="panel line"><ol class="steps">
@@ -278,6 +325,7 @@ export function renderHtml(snap, lab = NOV) {
 <li>Open a <b>new</b> Claude Code session on <span class="mono">Meridian Atlas Clean (v11)</span>. Every run and every review needs a fresh session.</li>
 <li>Type the fixed line. The session brackets its work with <code>node tools/factory/dispatch.mjs begin &lt;ID&gt;</code> … <code>end &lt;ID&gt;</code>, so this page shows it as running and the scope check applies.</li>
 <li>When it stops, tell the Main Lane "done".</li></ol>
+<p class="now" id="start-now">${esc(nowLine)}</p>
 <pre id="fixed">${esc(snap.fixed_line)}</pre>
 <div class="reply"><button class="copy" type="button" data-copy="fixed">Copy line</button><span class="dim sm">Opener <span class="mono">${esc(snap.opener && snap.opener.file)}</span> sha256 <span class="mono">${esc(snap.opener && snap.opener.sha256)}</span> (computed when this page was generated)</span></div></div>`;
 
@@ -373,6 +421,7 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--dim);
 .scopes{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
 .scard{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:8px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;min-width:0}
 .obs{margin:4px 0 0;padding-left:18px;font-size:12px}
+.other{margin:10px 0 0;font-size:12.5px;color:var(--dim);overflow-wrap:anywhere}.other b{color:var(--fg);font-weight:600}.now{margin:0;font-size:13px;font-weight:600}
 ul.plain{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:7px;font-size:13px}ul.plain li{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:baseline;overflow-wrap:anywhere}
 .tag{font-family:var(--mono);font-size:10.5px;font-weight:600;padding:1px 6px;border-radius:4px;white-space:nowrap;color:var(--slate);background:var(--sl-bg)}.tag.ok{color:var(--ok);background:var(--ok-bg)}.tag.bad{color:var(--bad);background:var(--bad-bg)}
 footer{font-size:12px;color:var(--dim);border-top:1px solid var(--line);padding-top:12px}
@@ -408,7 +457,7 @@ ${logic}
   var snap = JSON.parse(document.getElementById('snapshot').textContent);
   function tick(){
     var now = Date.now();
-    var leases = snap.packets.filter(function (p) { return p.lease; }).map(function (p) { return { id: p.id, run_id: p.lease.run_id, expires: p.lease.expires }; });
+    var leases = snap.packets.concat(snap.other_months || []).filter(function (p) { return p.lease; }).map(function (p) { return { id: p.id, run_id: p.lease.run_id, expires: p.lease.expires }; });
     var st = towerStatus(snap.generated_at, now, snap.config.refresh_s, leases);
     document.getElementById('status-t').textContent = st.label;
     document.getElementById('status').className = 'pill ' + badgeClass(st.cls);
@@ -455,8 +504,10 @@ export function boardIsGenerated(file) {
 }
 
 export function project({ root = repoRoot(), now = new Date(), write = true } = {}) {
+  const cfg = readConfig(root);
+  checkBoardPrefix(cfg); // FIX1 note 2: before anything is read or written
   const snap = buildSnapshot({ root, now });
-  const lab = boardLabels(readConfig(root));
+  const lab = boardLabels(cfg);
   const board = renderBoard(snap, lab);
   const html = renderHtml(snap, lab);
   const boardFile = path.join(packetsDir(root), 'STATUS_BOARD.md');

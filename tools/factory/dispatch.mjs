@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Dispatcher (MA-NOV-P1.BUILD Task §5; interactive mode MA-NOV-P1.FIX). Node built-ins only.
 //   node tools/factory/dispatch.mjs check            eligibility (§3) + running leases as JSON; handles stale leases; exit 0
-//   node tools/factory/dispatch.mjs status           one line per November packet
+//   node tools/factory/dispatch.mjs status           one line per factory packet
 //   node tools/factory/dispatch.mjs begin <ID>       interactive run: lease + EXECUTING + before.json (Founder choice B)
 //   node tools/factory/dispatch.mjs end <ID>         interactive run: scope check → REVIEW_NEEDED | BLOCKED
 //   node tools/factory/dispatch.mjs run <ID> [--dry-run]   headless run (kept for later; needs a signed-in worker)
@@ -306,7 +306,7 @@ const newRunId = (d) => `r-${d.toISOString().replace(/[-:]/g, '').replace(/\.\d{
 function refuseUnlessEligible(root, id, forRun) {
   const ev = evaluate({ root, forRun });
   if (!ev.eligible.includes(id)) {
-    const why = (ev.ineligible.find((x) => x.id === id) || { reasons: ['no such November packet'] }).reasons;
+    const why = (ev.ineligible.find((x) => x.id === id) || { reasons: ['no such factory packet'] }).reasons;
     throw new RefusedError(`${id} is not eligible: ${why.join('; ')}`);
   }
 }
@@ -335,6 +335,17 @@ const envSession = (env = process.env) => env.CLAUDE_CODE_SESSION_ID || null;
 
 function statusMark(root, id) {
   return { rev: readStatus(id, { root }).rev, hash: sha256File(statusPath(id, root)) };
+}
+
+// Early-stop report rule (MA-DEC-FACTORY.FIX1 item 5): the report's first non-empty line starting with
+// "STOPPED AT GATE:" → the rest of that line (trimmed, ≤ 300 chars) is the stop reason; otherwise null.
+export const GATE_PREFIX = 'STOPPED AT GATE:';
+export function stoppedAtGate(file) {
+  let text; try { text = fs.readFileSync(file, 'utf8'); } catch { return null; }
+  const first = text.replace(/^﻿/, '').split(/\r?\n/).find((l) => l.trim() !== '');
+  if (!first || !first.trimStart().startsWith(GATE_PREFIX)) return null;
+  const rest = first.trimStart().slice(GATE_PREFIX.length).trim().slice(0, 300).trim();
+  return rest || '(no reason given)';
 }
 
 // Shared step 7 for `run` and `end`: scope check → outcome → Status → run.json → lease to run folder → regenerate.
@@ -378,8 +389,14 @@ function finishRun({ root, id, s, runId, runRec, before, revsBefore, mark, decid
   const otherStatusChanges = Object.keys(revsAfter).filter((p) => p !== `claude/packets/${id}_Status.json` && p in revsBefore && revsAfter[p] !== revsBefore[p])
     .map((p) => ({ path: p, rev_from: revsBefore[p], rev_to: revsAfter[p] }));
   const report = reportCandidates(root, id, s).find((p) => fs.existsSync(p)) || null;
-  const { outcome, reason } = decide({ violations, report, problems });
-  const reportSha = outcome === 'REVIEW_NEEDED' && report ? sha256File(report) : null;
+  const decided = decide({ violations, report, problems });
+  // MA-DEC-FACTORY.FIX1 item 5: a report that opens with "STOPPED AT GATE:" records a stop, not finished work.
+  // A run that would be REVIEW_NEEDED becomes BLOCKED with the gate reason; an already-BLOCKED run keeps its reason.
+  // The report hash is recorded either way.
+  const gate = report ? stoppedAtGate(report) : null;
+  const outcome = gate !== null ? 'BLOCKED' : decided.outcome;
+  const reason = gate !== null && decided.outcome === 'REVIEW_NEEDED' ? gate : decided.reason;
+  const reportSha = report && (outcome === 'REVIEW_NEEDED' || gate !== null) ? sha256File(report) : null;
   const ended = new Date();
   writeStatusFresh(id, (x) => {
     x.state = outcome; x.lease = null;

@@ -16,6 +16,7 @@ import { project, BOARD_TITLE, BOARD_SECTION, SCOPE_SECTION, SCOPE_KINDS, RECORD
 // MA-DEC-BOOT: tests 49–52 (month prefixes) live beside this file; `node --test tools/factory/test` runs this file only (package.json main).
 import './month-prefix.test.mjs';
 import './month-label.test.mjs';
+import './fix1.test.mjs';
 
 const A = 'MA-NOV-TA';
 const B = 'MA-NOV-TB';

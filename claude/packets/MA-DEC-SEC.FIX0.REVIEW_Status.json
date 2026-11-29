@@ -1,0 +1,65 @@
+{
+  "packet": "MA-DEC-SEC.FIX0.REVIEW",
+  "title": "Independent review of SEC.FIX0.BUILD with ETF Product Lead sign-off",
+  "state": "CLOSED",
+  "phase": "REVIEW",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "REVIEW-A / Claude Code (fixed line, LANE_OPENER_v3)",
+  "write_owner": "Architect (REVIEW-A) — report only",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-SEC.FIX0.REVIEW_Control_v1.md",
+    "sha256": "f8b4cfbc563012d20f485964c02bf9b957f4810f4d80fe8893a148fed07c99ac"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-SEC.FIX0.REVIEW_Task_v1.md",
+    "sha256": "a04a9eda8431c6824db7cd6e474fc2c7adce5ddd96ff78ff9692609e6cbf8332"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-SEC.FIX0.REVIEW_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "reviews": [
+    "MA-DEC-SEC.FIX0.BUILD"
+  ],
+  "reviewer": "—",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "light",
+  "updated": "2026-11-28T16:46:39Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-11-28T16:35Z",
+    "words": "approve MA-DEC-SEC.FIX0.REVIEW",
+    "control_sha256": "f8b4cfbc563012d20f485964c02bf9b957f4810f4d80fe8893a148fed07c99ac",
+    "task_sha256": "a04a9eda8431c6824db7cd6e474fc2c7adce5ddd96ff78ff9692609e6cbf8332",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261128T163839Z-a202",
+    "mode": "interactive",
+    "session_id": "dbc7276d-2743-46f1-8b90-9f4544fa1177",
+    "started": "2026-11-28T16:38:39Z",
+    "ended_by_session": "dbc7276d-2743-46f1-8b90-9f4544fa1177",
+    "ended": "2026-11-28T16:44:30Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-SEC.FIX0.REVIEW_Report.md",
+    "report_sha256": "cb5146c0ecdcb2dad65c2d71459308bd5cd8a06eccb864319238676949f056cd"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1128-12.",
+  "main_lane_verification": {
+    "at": "2026-11-28T16:46:39Z",
+    "result": "0 scope violations; HEAD unchanged b3a9be8; report only; verdict copied into FIX0.BUILD"
+  },
+  "closed_at": "2026-11-28T16:46:39Z",
+  "outcome": "PASS_WITH_NOTES; ETF PL SIGNED WITH CONDITIONS; GO checklist §6"
+}

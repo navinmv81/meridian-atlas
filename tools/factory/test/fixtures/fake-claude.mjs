@@ -4,6 +4,7 @@
 //   FAKE_PIDFILE=<file>        write this process's pid
 //   FAKE_SLEEP_MS=<n>          sleep before exiting
 //   FAKE_REPORT=<rel path>     write a report file (relative to cwd)
+//   FAKE_REPORT_TEXT=<text>    report content instead of the default (MA-DEC-FACTORY.FIX1 item 5 tests)
 //   FAKE_WRITE_OUTSIDE=<rel>   write a file outside the allowed scope
 //   FAKE_QUOTA=1               emit a usage-limit error result event
 //   FAKE_SIGNIN_FAIL=1         emit the two not-signed-in lines seen in P1.DEMO run r-20261107T092212Z-c0da, exit 1
@@ -26,7 +27,7 @@ const sleep = Number(env.FAKE_SLEEP_MS || 0);
 if (sleep) await new Promise((r) => setTimeout(r, sleep));
 
 const put = (rel, text) => { const p = path.join(process.cwd(), rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text); };
-if (env.FAKE_REPORT) put(env.FAKE_REPORT, `# stub report\nsession ${sid}\n`);
+if (env.FAKE_REPORT) put(env.FAKE_REPORT, env.FAKE_REPORT_TEXT ?? `# stub report\nsession ${sid}\n`);
 if (env.FAKE_WRITE_OUTSIDE) put(env.FAKE_WRITE_OUTSIDE, 'outside scope\n');
 if (env.FAKE_SIGNIN_FAIL === '1') {
   console.log(JSON.stringify({ type: 'assistant', message: { model: '<synthetic>', role: 'assistant', content: [{ type: 'text', text: 'Not logged in · Please run /login' }] }, session_id: sid, error: 'authentication_failed', is_api_error_message: true }));

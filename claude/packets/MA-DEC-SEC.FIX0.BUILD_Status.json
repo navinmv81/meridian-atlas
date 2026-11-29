@@ -1,0 +1,123 @@
+{
+  "packet": "MA-DEC-SEC.FIX0.BUILD",
+  "title": "Close the zero-caller anonymous routes (holdings /status, control GETs) — build only",
+  "state": "CLOSED",
+  "phase": "BUILD",
+  "rev": 11,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-ENG / Claude Code (fixed line, LANE_OPENER_v3)",
+  "write_owner": "Engineering Lead",
+  "control": {
+    "version": "v2",
+    "file": "MA-DEC-SEC.FIX0.BUILD_Control_v2.md",
+    "sha256": "af932ce19af32ad7a2e8aa392efe4e540a2bfc50bad900279e1e646c7f3303e3"
+  },
+  "task": {
+    "version": "v2",
+    "file": "MA-DEC-SEC.FIX0.BUILD_Task_v2.md",
+    "sha256": "4940aaf529a60f2b8172de6c55964ff4e6b9bb837449729e6dae3544d2a0fc98"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "App/ETF Refresh/src/holdings-pipeline.js",
+      "App/Ops/src/control-api.js",
+      "App/Ops/tests/",
+      "App/ETF Refresh/tests/",
+      "13F Seed/gleif-seed.js",
+      "claude/packets/MA-DEC-SEC.FIX0.BUILD_Control_v1.md",
+      "claude/packets/MA-DEC-SEC.FIX0.BUILD_Task_v1.md",
+      "claude/packets/MA-DEC-SEC.FIX0.BUILD_Report.md",
+      "App/ETF Refresh/uit/tests/uit-build.test.mjs",
+      "claude/packets/MA-DEC-SEC.FIX0.BUILD_Control_v2.md",
+      "claude/packets/MA-DEC-SEC.FIX0.BUILD_Task_v2.md"
+    ],
+    "allow_commits": true,
+    "allow_push": true
+  },
+  "requirements": [
+    "SEC-02 (option C)",
+    "ASSESS.SEC F2",
+    "ASSESS.SEC F3",
+    "F9 (control 500s)",
+    "DML-1128-9 item 3"
+  ],
+  "reviewer": "MA-DEC-SEC.FIX0.REVIEW (Architect + ETF PL sign-off)",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "light",
+  "updated": "2026-11-28T16:46:39Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-11-28T16:11Z",
+    "words": "approve MA-DEC-SEC.FIX0.BUILD v2",
+    "control_sha256": "af932ce19af32ad7a2e8aa392efe4e540a2bfc50bad900279e1e646c7f3303e3",
+    "task_sha256": "4940aaf529a60f2b8172de6c55964ff4e6b9bb837449729e6dae3544d2a0fc98",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261128T161505Z-b179",
+    "mode": "interactive",
+    "session_id": "cbe49382-f3c8-4e96-9132-73254e6f6706",
+    "started": "2026-11-28T16:15:05Z",
+    "ended_by_session": "cbe49382-f3c8-4e96-9132-73254e6f6706",
+    "ended": "2026-11-28T16:25:25Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-SEC.FIX0.BUILD_Report.md",
+    "report_sha256": "45beb382c01e6eec2538b323be51da581d5e462ac48383ecb8bb96a092551d69"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1128-10. No deploy in this packet.",
+  "superseded": [
+    {
+      "file": "MA-DEC-SEC.FIX0.BUILD_Control_v1.md",
+      "sha256": "02053db1af225530b783996a0aeb36f8b2c8911932ed5eff2126697ec2370de0"
+    },
+    {
+      "file": "MA-DEC-SEC.FIX0.BUILD_Task_v1.md",
+      "sha256": "3a43ec5619bb5c3cd357e242e9bbfd6d9e2c9d4e0dc6e62cb1f25b90d2e47200"
+    }
+  ],
+  "previous_runs": [
+    {
+      "run_id": "r-20261128T153850Z-e39e",
+      "mode": "interactive",
+      "session_id": "6acfa650-f3b1-4925-a0f9-5c73aca6094e",
+      "started": "2026-11-28T15:38:50Z",
+      "ended_by_session": "6acfa650-f3b1-4925-a0f9-5c73aca6094e",
+      "ended": "2026-11-28T15:41:40Z",
+      "outcome": "BLOCKED",
+      "blocked_reason": "no report (expected claude/packets/MA-DEC-SEC.FIX0.BUILD_Report.md)",
+      "start_approval": {
+        "by": "Founder",
+        "at": "2026-11-28T15:33Z",
+        "words": "approve MA-DEC-SEC.FIX0.BUILD",
+        "control_sha256": "02053db1af225530b783996a0aeb36f8b2c8911932ed5eff2126697ec2370de0",
+        "task_sha256": "3a43ec5619bb5c3cd357e242e9bbfd6d9e2c9d4e0dc6e62cb1f25b90d2e47200",
+        "recorded_by": "Main Lane"
+      },
+      "real_reason": "stop gate: App/ETF Refresh/uit/tests/uit-build.test.mjs pins holdings-pipeline.js (lines ~36 and ~145); test path not in v1 allowed paths. No file changed, no commit. Lane moved its report out of the repo (scratchpad, sha256 213bb339…ebab) so end would record BLOCKED."
+    }
+  ],
+  "main_lane_verification": {
+    "at": "2026-11-28T16:33:21Z",
+    "commits": "b3a9be8 (parent 833a188) = origin/December-2026; November-2026 = 9cb8dc7",
+    "result": "9 paths; 0 scope violations; holdings-pipeline diff = /status branch + pipelineStatus() only; uit/apply, cache, seed, uit-nport-load, both tomls, docs, front end untouched; control-api: 4 list functions removed, GETs → 410; all suites green (uit-build 12/12); rollback targets holdings 888af088-5b5b-4923-b666-7f1cb0812126, control c442209c-ccaa-41a1-bfc8-9a31223d1d3d; dry-run bindings/vars identical, cron unchanged; T2 fingerprint 0faf5d254b0a absent (Main Lane recomputed), gleif-seed.js untracked"
+  },
+  "review": {
+    "by": "MA-DEC-SEC.FIX0.REVIEW (Architect + ETF PL, session dbc7276d…)",
+    "verdict": "PASS_WITH_NOTES",
+    "etf_pl": "SIGNED WITH CONDITIONS",
+    "report": "claude/packets/MA-DEC-SEC.FIX0.REVIEW_Report.md",
+    "report_sha256_prefix": "cb5146c0ecdc",
+    "blocking": "none",
+    "conditions": "(1) before the holdings deploy, confirm the 29 Nov 04:00Z cycle is healthy in the ops console (end event success or documented hold-skip, hold_all_jobs unset, no stuck state, writes within limit) — else do not deploy holdings; (2) re-run deployments list right before; latest must still be 888af088… (control c442209c…); (3) release note records N3: first deploy of the inert MA-NOV-UIT export on storeHoldings",
+    "notes": "N1–N7 none blocking; N5 dead hops → SEC-02 follow-up",
+    "copied_by": "Main Lane",
+    "at": "2026-11-28T16:46:39Z"
+  },
+  "closed_at": "2026-11-28T16:46:39Z",
+  "outcome": "Built b3a9be8, reviewed PASS_WITH_NOTES / ETF PL signed with conditions; deploy in MA-DEC-SEC.FIX0.GO"
+}

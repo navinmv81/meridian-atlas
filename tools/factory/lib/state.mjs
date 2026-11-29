@@ -45,7 +45,15 @@ export function checkTransition(cur, toState) {
   if (!allowedNext(cur).includes(toState)) throw new TransitionError(`transition ${from} -> ${toState} not allowed`);
 }
 
+// A packet id (MA-NOV-P1.FIX4 H2; MA-DEC-FACTORY.FIX1 note 6): never a path — no "/", no "..".
+export const CLOSURE_ID_RE = /^MA-[A-Z0-9][A-Z0-9.-]*$/;
+export class InvalidIdError extends Error { constructor(m) { super(m); this.name = 'InvalidIdError'; } }
+
+// Refuses (throws, before any file access) any id that is not a packet id; readStatus / writeStatus go through here.
 export function statusPath(id, root = repoRoot()) {
+  if (typeof id !== 'string' || !CLOSURE_ID_RE.test(id) || id.includes('..')) {
+    throw new InvalidIdError(`"${id}" is not a packet id (${CLOSURE_ID_RE})`);
+  }
   return path.join(packetsDir(root), `${id}_Status.json`);
 }
 
@@ -87,7 +95,6 @@ function checkOwnership(id, writer, cur, next) {
 
 // Closure path (MA-NOV-P1.FIX3, NML-1108-1): CHANGES_REQUESTED → APPROVED is allowed only for writer `main-lane`, and
 // only when this mutation sets `closure_by` to the id of a CLOSED follow-up packet whose review covered the changes.
-export const CLOSURE_ID_RE = /^MA-[A-Z0-9][A-Z0-9.-]*$/;
 export function checkClosure(cur, next, writer, root) {
   if (!(cur.state === 'CHANGES_REQUESTED' && next.state === 'APPROVED')) return;
   if (writer !== 'main-lane') throw new TransitionError(`CHANGES_REQUESTED -> APPROVED is main-lane only (writer ${writer})`);
