@@ -1,0 +1,60 @@
+{
+  "packet": "MA-DEC-ASSESS.DATA",
+  "title": "Read-only data assessment: holdings freshness, exposure quality, dataset freshness",
+  "state": "BLOCKED",
+  "phase": "ASSESS",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-DATA / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "ETF Product Lead — report only",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-ASSESS.DATA_Control_v1.md",
+    "sha256": "4660e7693204dd4be7b0d710b91f2ce96c0a82c01a1a58e9ec3aef483cfa31bd"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-ASSESS.DATA_Task_v1.md",
+    "sha256": "781e0016f5401b65ad766d8245ed292b5789edd8a005b43c5004a3737c272233"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-ASSESS.DATA_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "next_gate": "Founder: run via the fixed line (LANE_OPENER_v4), new session",
+  "blocker": "Partial: budget gate hit at A05; remainder in MA-DEC-ASSESS.DATA2",
+  "review_needed": false,
+  "usage_class": "heavy",
+  "updated": "2026-11-30T22:57:51Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-11-30T20:50Z",
+    "words": "approve MA-DEC-ASSESS.DATA",
+    "control_sha256": "4660e7693204dd4be7b0d710b91f2ce96c0a82c01a1a58e9ec3aef483cfa31bd",
+    "task_sha256": "781e0016f5401b65ad766d8245ed292b5789edd8a005b43c5004a3737c272233",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261130T205043Z-5872",
+    "mode": "interactive",
+    "session_id": "f0073fbb-c7c1-4142-b624-8e5ea346b7e5",
+    "started": "2026-11-30T20:50:43Z",
+    "ended_by_session": "f0073fbb-c7c1-4142-b624-8e5ea346b7e5",
+    "ended": "2026-11-30T20:59:30Z",
+    "outcome": "BLOCKED",
+    "blocked_reason": "read budget exceeded — query A05 read 703,818 rows (run total 705,644, over the 500k stop and the 600k cap); D1 work halted at once, report finished from data already read plus repo files",
+    "report_file": "claude/packets/MA-DEC-ASSESS.DATA_Report.md",
+    "report_sha256": "f01357f767fc5f52f1f9b4c40d5629cf51760f80904e2033b7fd29f619b4435d"
+  },
+  "heartbeat": null,
+  "note": "Issued 30 Nov under DML-1130-4 (drafted DML-1129-2).",
+  "main_lane_verification": {
+    "at": "2026-11-30T22:57:51Z",
+    "result": "BLOCKED via STOPPED AT GATE (correct). 0 scope violations; report f01357f7… delivered from 9 queries + repo files. Read budget breached: A05 (correlated per-ETF MAX/COUNT DISTINCT on fund_holdings_monthly, index-only plan) read 703,818 rows; run total 705,644 vs 600k cap (~14% of the 5M daily allowance; no data loss, no writes). Lane stopped D1 work at once. Partial results accepted as C1a evidence; missing items (report §7, ~60k rows) → MA-DEC-ASSESS.DATA2 under a tightened read rule."
+  }
+}

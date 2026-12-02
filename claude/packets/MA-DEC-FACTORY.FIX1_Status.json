@@ -1,0 +1,85 @@
+{
+  "packet": "MA-DEC-FACTORY.FIX1",
+  "title": "Factory review notes 1, 2, 5, 6 and the STOPPED AT GATE rule",
+  "state": "CLOSED",
+  "phase": "BUILD",
+  "rev": 7,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-ENG / Claude Code (fixed line, LANE_OPENER_v3)",
+  "write_owner": "Engineering Lead",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-FACTORY.FIX1_Control_v1.md",
+    "sha256": "b1828e3f54551bffcbef7094a2f4983ec6e494641a4bbb38dd7616941b3a1c33"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-FACTORY.FIX1_Task_v1.md",
+    "sha256": "0121ce800efdfa4262f33b00bb04601615a6a20fa3654d8761e31625cb3ecee6"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "tools/factory/",
+      "claude/packets/MA-DEC-FACTORY.FIX1_Control_v1.md",
+      "claude/packets/MA-DEC-FACTORY.FIX1_Task_v1.md",
+      "claude/packets/MA-DEC-FACTORY.FIX1_Report.md",
+      "claude/December_Decisions_Log.md",
+      "claude/packets/MA-DEC-REC.DOC_Report.md",
+      "claude/packets/MA-DEC-REC.DOC_Status.json",
+      "claude/packets/MA-DEC-SEC.FIX0.BUILD_Report.md",
+      "claude/packets/MA-DEC-SEC.FIX0.BUILD_Status.json",
+      "claude/packets/MA-DEC-SEC.FIX0.REVIEW_Control_v1.md",
+      "claude/packets/MA-DEC-SEC.FIX0.REVIEW_Report.md",
+      "claude/packets/MA-DEC-SEC.FIX0.REVIEW_Status.json",
+      "claude/packets/MA-DEC-SEC.FIX0.REVIEW_Task_v1.md"
+    ],
+    "allow_commits": true,
+    "allow_push": true,
+    "note": "Main Lane record paths listed so committing them is in scope; Control forbids editing them; Task pins content."
+  },
+  "reviewer": "MA-DEC-FACTORY.REVIEW2 (independent, light)",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "light",
+  "updated": "2026-11-29T12:57:48Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-11-29T10:24Z",
+    "words": "approve MA-DEC-FACTORY.FIX1",
+    "control_sha256": "b1828e3f54551bffcbef7094a2f4983ec6e494641a4bbb38dd7616941b3a1c33",
+    "task_sha256": "0121ce800efdfa4262f33b00bb04601615a6a20fa3654d8761e31625cb3ecee6",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261129T102553Z-6218",
+    "mode": "interactive",
+    "session_id": "ae629d65-640c-4819-836c-6747a289f9c4",
+    "started": "2026-11-29T10:25:53Z",
+    "ended_by_session": "ae629d65-640c-4819-836c-6747a289f9c4",
+    "ended": "2026-11-29T10:33:02Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-FACTORY.FIX1_Report.md",
+    "report_sha256": "f502c1719dbfa831116422acb70b0198fb3d6a89551eab9fa3cc124a64561f0c"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1129-1. Sunday-safe: no D1, no network, no deploy.",
+  "main_lane_verification": {
+    "at": "2026-11-29T10:44:13Z",
+    "commits": "0681d2f (parent b3a9be8) = origin/December-2026",
+    "result": "19 paths; 0 scope violations; 9 pinned records byte-identical; tests 63/63 re-run by the Main Lane; fixture + month-label test changes reviewed: they extend for the new behaviour, no assertion weakened; opener wording for STOPPED AT GATE proposed in report §Suggested (→ LANE_OPENER_v4 after REVIEW2)"
+  },
+  "review": {
+    "by": "MA-DEC-FACTORY.REVIEW2 (Architect, session ec968084…, run r-20261129T123557Z-ca7c)",
+    "verdict": "PASS_WITH_NOTES",
+    "report_sha256": "ddf954c9fad75b07828220d5964c686f26951b3d9da8624c2e3debcf0326d144",
+    "blocking": "none",
+    "notes": "2 Low (decorated STOPPED AT GATE line read as REVIEW_NEEDED → opener v4 requires the plain line; Start-a-run vs running() on board-month stale leases), 4 Info (other-month EXECUTING without lease not shown; leasePath id not validated; legacy lowercase ids; trailing dot accepted) → MA-DEC-FACTORY.FIX2 (filler)",
+    "copied_by": "Main Lane",
+    "at": "2026-11-29T12:57:48Z"
+  },
+  "closed_at": "2026-11-29T12:57:48Z",
+  "outcome": "0681d2f; reviewed PASS_WITH_NOTES"
+}

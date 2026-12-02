@@ -1,0 +1,62 @@
+{
+  "packet": "MA-DEC-SEC.FIX0.GO2",
+  "title": "Deploy SEC.FIX0 to meridian-holdings (holdings only)",
+  "state": "CLOSED",
+  "phase": "GO",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-OPS / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Operations Lead",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-SEC.FIX0.GO2_Control_v1.md",
+    "sha256": "03d07782d3e3ce90c177642c4725bed889321811c97728b13c8a7937b0a1f366"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-SEC.FIX0.GO2_Task_v1.md",
+    "sha256": "1abf42312718efbe0e5846e7b81dfa7e87d4be7d99358928c16d7f62742386af"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-SEC.FIX0.GO2_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "reviewer": "Main Lane verification",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "light",
+  "updated": "2026-11-30T20:36:27Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-11-30T20:18Z",
+    "words": "approve MA-DEC-SEC.FIX0.GO2 (release approval: meridian-holdings deploy)",
+    "control_sha256": "03d07782d3e3ce90c177642c4725bed889321811c97728b13c8a7937b0a1f366",
+    "task_sha256": "1abf42312718efbe0e5846e7b81dfa7e87d4be7d99358928c16d7f62742386af",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261130T201840Z-1b47",
+    "mode": "interactive",
+    "session_id": "018ec764-9d63-4daa-839e-51d4c454d6d6",
+    "started": "2026-11-30T20:18:40Z",
+    "ended_by_session": "018ec764-9d63-4daa-839e-51d4c454d6d6",
+    "ended": "2026-11-30T20:21:31Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-SEC.FIX0.GO2_Report.md",
+    "report_sha256": "7170e5ae4bd3f6e2b480813a768a28d296353853acd2b946017d7f5bce0cabbf"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1130-3.",
+  "main_lane_verification": {
+    "at": "2026-11-30T20:36:27Z",
+    "result": "0 scope violations; report 7170e5ae…; amended condition 1 met (29 Nov end event partial, error null; no pause; hold false; nothing executing; no new event); meridian-holdings 888af088 → b12dc029-1da4-44be-925d-e459b8fc049b; cron 0 4 * * sun and bindings unchanged; live checks all PASS (/ 200, /status 200 text, /run 401); no rollback"
+  },
+  "closed_at": "2026-11-30T20:36:27Z",
+  "outcome": "meridian-holdings b12dc029 live; ASSESS.SEC F2 closed"
+}

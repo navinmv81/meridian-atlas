@@ -119,10 +119,10 @@ rmSync(path.join(secrets, 'health-check-ops-ingest.env'));
 r = await run();
 check('[config] missing ingest config → exit 1, notified, no requests', r.code === 1 && /Sweep not configured/.test(r.out) && r.got.length === 0, r.out.slice(-300));
 
-// 9. Static: checkpoint moved to 2026-12-31; no D1 token / REST read remains.
+// 9. Static: checkpoint moved to 2027-06-30; no D1 token / REST read remains.
 const src = readFileSync(SCRIPT, 'utf8');
-check('[static] CHECKPOINT_DATE is 2026-12-31; financialfact condition and CF_API_TOKEN / D1 REST reads removed',
-  /CHECKPOINT_DATE = new Date\('2026-12-31/.test(src) && !/financialfact_backfill_complete|CF_API_TOKEN|\/d1\/database\//.test(src.replace(/^\s*\/\/.*$/gm, '')), null);
+check('[static] CHECKPOINT_DATE is 2027-06-30; financialfact condition and CF_API_TOKEN / D1 REST reads removed',
+  /CHECKPOINT_DATE = new Date\('2027-06-30/.test(src) && !/financialfact_backfill_complete|CF_API_TOKEN|\/d1\/database\//.test(src.replace(/^\s*\/\/.*$/gm, '')), null);
 
 srv.close(); rmSync(dir, { recursive: true, force: true });
 console.log(`\n${pass} passed, ${fail} failed`);

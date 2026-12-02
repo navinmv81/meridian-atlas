@@ -1,0 +1,65 @@
+{
+  "packet": "MA-DEC-FACTORY.REVIEW2",
+  "title": "Independent delta review of MA-DEC-FACTORY.FIX1",
+  "state": "CLOSED",
+  "phase": "REVIEW",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "REVIEW-A / Claude Code (fixed line, LANE_OPENER_v3)",
+  "write_owner": "Architect (REVIEW-A) — report only",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-FACTORY.REVIEW2_Control_v1.md",
+    "sha256": "a15626ec1b04b1a658339180d8241694d96a9cbe63dc913af1d8cc0ac0a8f62d"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-FACTORY.REVIEW2_Task_v1.md",
+    "sha256": "a8ee88ab8ba4f7ead0eb264cc3c4eaf63da74ea855acb69412b8febcbbf46d75"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-FACTORY.REVIEW2_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "reviews": [
+    "MA-DEC-FACTORY.FIX1"
+  ],
+  "reviewer": "—",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "light",
+  "updated": "2026-11-29T12:57:48Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-11-29T12:32Z",
+    "words": "approve MA-DEC-FACTORY.REVIEW (in reply to the REVIEW2 card; MA-DEC-FACTORY.REVIEW is CLOSED, so read as REVIEW2)",
+    "control_sha256": "a15626ec1b04b1a658339180d8241694d96a9cbe63dc913af1d8cc0ac0a8f62d",
+    "task_sha256": "a8ee88ab8ba4f7ead0eb264cc3c4eaf63da74ea855acb69412b8febcbbf46d75",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261129T123557Z-ca7c",
+    "mode": "interactive",
+    "session_id": "ec968084-0895-4cca-bdd4-b2029715d70f",
+    "started": "2026-11-29T12:35:57Z",
+    "ended_by_session": "ec968084-0895-4cca-bdd4-b2029715d70f",
+    "ended": "2026-11-29T12:40:47Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-FACTORY.REVIEW2_Report.md",
+    "report_sha256": "ddf954c9fad75b07828220d5964c686f26951b3d9da8624c2e3debcf0326d144"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1129-2.",
+  "main_lane_verification": {
+    "at": "2026-11-29T12:57:48Z",
+    "result": "0 scope violations; report only; HEAD unchanged 0681d2f"
+  },
+  "closed_at": "2026-11-29T12:57:48Z",
+  "outcome": "PASS_WITH_NOTES, no blockers"
+}

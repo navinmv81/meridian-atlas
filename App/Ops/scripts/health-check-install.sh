@@ -36,7 +36,7 @@ if [ ! -f "$OPS_ENV" ]; then
   exit 1
 fi
 grep -q '^OPS_EMITTER=health-check-local$' "$OPS_ENV" || { echo "ERROR: $OPS_ENV must set OPS_EMITTER=health-check-local" >&2; exit 1; }
-grep -q 'CHECKPOINT_DATE = new Date(.2026-12-31' "$RUN_SCRIPT" || { echo "ERROR: $RUN_SCRIPT does not carry the 2026-12-31 checkpoint (would self-unload)." >&2; exit 1; }
+grep -q 'CHECKPOINT_DATE = new Date(.2027-06-30' "$RUN_SCRIPT" || { echo "ERROR: $RUN_SCRIPT does not carry the 2027-06-30 checkpoint (would self-unload)." >&2; exit 1; }
 
 NODE_BIN="$(command -v node || true)"
 [ -n "$NODE_BIN" ] || { echo "ERROR: 'node' not found on PATH." >&2; exit 1; }

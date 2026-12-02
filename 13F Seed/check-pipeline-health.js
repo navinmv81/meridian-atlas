@@ -8,7 +8,7 @@
 // LaunchAgent; installed by App/Ops/scripts/health-check-install.sh):
 //   1. Pause flag first (13F Seed/.health-check-paused): if present, log and exit —
 //      no network at all.
-//   2. Checkpoint (Founder Q1, 7 Oct): on/after 2026-12-31 it notifies and unloads
+//   2. Checkpoint (Founder C1b D2, 2 Dec 2026 (DML-1202-1)): on/after 2027-06-30 it notifies and unloads
 //      its own LaunchAgent — no indefinitely-running automation without a review
 //      point. Re-enabling needs an explicit ask.
 //   3. Calls ONE route on meridian-ops, POST /api/ops/ingest/sweep (key-authenticated
@@ -48,7 +48,7 @@ const SECRETS_DIR = process.env.MERIDIAN_SECRETS_DIR || path.join(os.homedir(), 
 const OPS_ENV = path.join(SECRETS_DIR, 'health-check-ops-ingest.env');
 
 const JOB_ID = 'local.health-check';
-const CHECKPOINT_DATE = new Date('2026-12-31T00:00:00Z');   // Founder Q1 (7 Oct 2026): review point
+const CHECKPOINT_DATE = new Date('2027-06-30T00:00:00Z');   // Founder C1b D2, 2 Dec 2026 (DML-1202-1): review point
 const LAUNCH_AGENT_LABEL = 'com.meridianatlas.health-check';
 const HEARTBEAT_CEILING_MS = 2000;
 const SWEEP_TIMEOUT_MS = 25000;

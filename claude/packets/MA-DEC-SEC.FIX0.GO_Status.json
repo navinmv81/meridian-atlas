@@ -1,0 +1,60 @@
+{
+  "packet": "MA-DEC-SEC.FIX0.GO",
+  "title": "Deploy SEC.FIX0: meridian-control, then meridian-holdings (Founder present)",
+  "state": "BLOCKED",
+  "phase": "GO",
+  "rev": 7,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "Claude Code (fixed line, LANE_OPENER_v3)",
+  "write_owner": "Operations Lead",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-SEC.FIX0.GO_Control_v1.md",
+    "sha256": "8898fb544440693ea425aff9dad1ff12426e7f942006a7a17eac119c6de60e77"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-SEC.FIX0.GO_Task_v1.md",
+    "sha256": "94fa365466853682a628598c87b86b07b3263fe1af7037edd8b1226cbd5bb4d1"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-SEC.FIX0.GO_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "next_gate": null,
+  "blocker": "None outstanding — Part 1 live (0b832475); Part 2 delivered by MA-DEC-SEC.FIX0.GO2 (b12dc029). Left BLOCKED only because the state table has no BLOCKED→CLOSED path (→ FIX2).",
+  "review_needed": false,
+  "usage_class": "light",
+  "updated": "2026-11-30T20:36:27Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-11-30T19:43Z",
+    "words": "approve MA-DEC-SEC.FIX0.GO (release approval: meridian-control + meridian-holdings deploys)",
+    "control_sha256": "8898fb544440693ea425aff9dad1ff12426e7f942006a7a17eac119c6de60e77",
+    "task_sha256": "94fa365466853682a628598c87b86b07b3263fe1af7037edd8b1226cbd5bb4d1",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261130T194356Z-3f72",
+    "mode": "interactive",
+    "session_id": "bfda84c7-ca10-445b-90ce-3ac069375345",
+    "started": "2026-11-30T19:43:56Z",
+    "ended_by_session": "bfda84c7-ca10-445b-90ce-3ac069375345",
+    "ended": "2026-11-30T19:48:19Z",
+    "outcome": "BLOCKED",
+    "blocked_reason": "holdings Sunday cycle not healthy (29 Nov end event partial, not success; writes 81,149 over 80,000 limit) — Part 1 meridian-control deployed and verified; meridian-holdings NOT deployed",
+    "report_file": "claude/packets/MA-DEC-SEC.FIX0.GO_Report.md",
+    "report_sha256": "3f93596c0b922cbb3ffa905d3ba459b09dd847fd099329bb53e7b7d83eb5baa5"
+  },
+  "heartbeat": null,
+  "note": "Issued 30 Nov evening under DML-1130-1 (drafted DML-1129-2).",
+  "main_lane_verification": {
+    "at": "2026-11-30T20:11:12Z",
+    "result": "STOPPED AT GATE recorded BLOCKED correctly (first live use of the FIX1 rule); 0 scope violations; report 3f93596c… . Part 1: meridian-control c442209c → 0b832475-0141-4471-a9ab-85f81980f193, all live checks PASS after edge propagation, Founder confirmed console tabs load. Part 2 held at ETF PL condition 1: 29 Nov end event partial (14/20, 81,149 writes vs 80k guard), hold false, nothing executing — the known Sunday guard-stop pattern. Main Lane could not re-probe from its sandbox (no route to workers.dev); lane evidence accepted. D1 reads 11."
+  }
+}

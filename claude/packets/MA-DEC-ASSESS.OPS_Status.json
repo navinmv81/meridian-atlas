@@ -1,0 +1,71 @@
+{
+  "packet": "MA-DEC-ASSESS.OPS",
+  "title": "Read-only job health, cost and resilience assessment",
+  "state": "CLOSED",
+  "phase": "ASSESS",
+  "rev": 8,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-OPS / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Operations Lead — report only",
+  "control": {
+    "version": "v2",
+    "file": "MA-DEC-ASSESS.OPS_Control_v2.md",
+    "sha256": "b85ce3dcd67ec506443c2b9e04e34350bd5da7b1a48b0870d0ec4651424e47dd"
+  },
+  "task": {
+    "version": "v2",
+    "file": "MA-DEC-ASSESS.OPS_Task_v2.md",
+    "sha256": "07991d59e2e5a390c26020e3dc9916133757bd9cb06ce78db54254e118ce1eac"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-ASSESS.OPS_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-01T20:15:48Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-01T17:53Z",
+    "words": "approve MA-DEC-ASSESS.OPS v2",
+    "control_sha256": "b85ce3dcd67ec506443c2b9e04e34350bd5da7b1a48b0870d0ec4651424e47dd",
+    "task_sha256": "07991d59e2e5a390c26020e3dc9916133757bd9cb06ce78db54254e118ce1eac",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261201T184551Z-7054",
+    "mode": "interactive",
+    "session_id": "3cc9ec66-7e06-4f88-a13c-bb4868808553",
+    "started": "2026-12-01T18:45:51Z",
+    "ended_by_session": "3cc9ec66-7e06-4f88-a13c-bb4868808553",
+    "ended": "2026-12-01T18:57:00Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-ASSESS.OPS_Report.md",
+    "report_sha256": "0631a40685f057aeaa2832fad081a464baec4db012890b98bd02a9647d08d4fd"
+  },
+  "heartbeat": null,
+  "note": "Read rule amended before issue; issued 1 Dec under DML-1201-1.",
+  "superseded": [
+    {
+      "file": "MA-DEC-ASSESS.OPS_Control_v1.md",
+      "sha256": "098e1f5c3572a00305441ae48d50006afe1b16ab107a50e04b7738b8dfe594a8"
+    },
+    {
+      "file": "MA-DEC-ASSESS.OPS_Task_v1.md",
+      "sha256": "b7c703e4bfe91d644e58d4aa4d2d5c8dc3a532641c8b7b7911e4719d5f026ee5"
+    }
+  ],
+  "main_lane_verification": {
+    "at": "2026-12-01T20:15:48Z",
+    "result": "Complete, no gate; 30,930 rows in 10 queries (largest 17,169) vs 150k; 0 writes; 0 scope violations; report 0631a406… . High: F1 health-check sweep unloads itself on 2026-12-31; F2 nothing watches the sweep; F3 FIRDS seed has no emitter. Medium: F4 104/137 cases false job_missed; F5 enrich phase 1 stall, boost ≈50k reads/day on nothing; F6 FIRDS getCounts possibly 1.5–3M reads Sundays; F7 no tested D1 restore, no export; F8 openfigi-status 171k reads/load."
+  },
+  "closed_at": "2026-12-01T20:15:48Z",
+  "outcome": "Job health, cost and resilience assessed; 3 High"
+}

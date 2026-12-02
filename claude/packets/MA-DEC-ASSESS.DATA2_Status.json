@@ -1,0 +1,70 @@
+{
+  "packet": "MA-DEC-ASSESS.DATA2",
+  "title": "Completion of the data assessment, cursor-defect confirmation, catch-up levers",
+  "state": "BLOCKED",
+  "phase": "ASSESS",
+  "rev": 5,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-DATA / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "ETF Product Lead — report only",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-ASSESS.DATA2_Control_v1.md",
+    "sha256": "95fedb39c561b4f3daeef03a38b12ade7b71c2a1955a67d76299bf939b52ba89"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-ASSESS.DATA2_Task_v1.md",
+    "sha256": "6c8fb367dc099ab3a18da1ef74d08be7c6d92a46fb409f028fc36eb055b90956"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-ASSESS.DATA2_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "requirements": [
+    "HLD-02",
+    "EXP-D1",
+    "EXP-D4",
+    "EXP-D5",
+    "AUD-04",
+    "cursor defect",
+    "catch-up levers (DML-1201-1)"
+  ],
+  "reviewer": "Main Lane verification; C1b",
+  "next_gate": "Founder: run via the fixed line (LANE_OPENER_v4), new session",
+  "blocker": "Partial by design of the gate; remainder folded into C2 specs",
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-01T17:30:47Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-01T08:46Z",
+    "words": "Approved and Can i run them now? (covers DATA2 and OPS; OPS recorded after DATA2 ends)",
+    "control_sha256": "95fedb39c561b4f3daeef03a38b12ade7b71c2a1955a67d76299bf939b52ba89",
+    "task_sha256": "6c8fb367dc099ab3a18da1ef74d08be7c6d92a46fb409f028fc36eb055b90956",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261201T084852Z-daa3",
+    "mode": "interactive",
+    "session_id": "6c83c51f-6988-4b9f-895f-9aac401a2013",
+    "started": "2026-12-01T08:48:52Z",
+    "ended_by_session": "6c83c51f-6988-4b9f-895f-9aac401a2013",
+    "ended": "2026-12-01T09:01:27Z",
+    "outcome": "BLOCKED",
+    "blocked_reason": "read-rule item 5 — query B5b (entity_merge_redirect PK probe) read 38 rows against an estimate of 18 (more than 2x); D1 work halted at 82,612 rows read (budget 130k, stop 104k); report finished from data already read",
+    "report_file": "claude/packets/MA-DEC-ASSESS.DATA2_Report.md",
+    "report_sha256": "49329d0fb8b43b7a04968b5b00d9bcde0fb5256b0af776339e74832b48acaa31"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1201-1. Budget 130k rows, stop at 104k, 50k per query.",
+  "main_lane_verification": {
+    "at": "2026-12-01T17:30:47Z",
+    "result": "BLOCKED via STOPPED AT GATE: read-rule item 5 tripped by a trivial query (B5b 38 rows vs estimate 18). 82,612 rows read (budget 130k) — rule held. 0 scope violations; report 49329d0f… . Delivered: cursor defect CONFIRMED (code lines + 15 Nov run), backlog via 244 SEC GETs (quarterly NPORT-P; 54 current / 135 one behind / 52 two behind), concentration (cap 1,000 saves 61% but giant funds keep 67–80% weight), lever table (combined non-truncating route keeps pace: top-50 ≈2 wk, all ≈7 wk after the back-fill), HLD-02 per_etf, skip-unchanged dead, live match rate far above stored coverage, back-fill ends ≈10–11 Dec, EXP-D5 set updated. Not delivered (~3k rows): Part C newest dates, B5c/B5d, coverage re-read → C2 spec work. Rule 5 lesson: needs a floor (>2× AND >1,000 rows)."
+  }
+}
