@@ -22,6 +22,14 @@ const PIPELINE_HEAD_SHA = '5558bec047c33677f7e9ebf6f12d6eb8e831012139082f574ebc9
 // FIX0_PIPELINE_SHA = that file minus the anonymous GET /status branch and pipelineStatus() — nothing else.
 const UIT_PIPELINE_SHA = '7f51ab7ab510521f8a504aa52d815673c34899bc14abaea5967275b567ee9c47';
 const FIX0_PIPELINE_SHA = '43d163658cf3099319cccab453e2cb110ed5d97dcf08118a971eecf1ee97d5a5';
+// MA-DEC-HLD.CURSOR: a third accepted state — the FIX0 file plus the cursor fix (cursor by series, hold on
+// partial, stall breaker, no-filing advance, REPORT_MONTH_LOOKBACK 1). It cannot be rebuilt into the UIT file,
+// so instead its storeHoldings() (the only function the UIT apply SQL depends on) must be byte-identical to
+// the UIT/FIX0 one: STORE_HOLDINGS_SLICE_SHA pins that slice in all three states.
+const CURSOR_PIPELINE_SHA = 'b504fb9f56f6a3feaf07fab87b30a28e87b55b621e2fceef22014e5ed0c30839';
+const ACCEPTED_PIPELINE_SHAS = [UIT_PIPELINE_SHA, FIX0_PIPELINE_SHA, CURSOR_PIPELINE_SHA];
+const STORE_HOLDINGS_SLICE_SHA = '433d13c411abd5d618d715ea40b7cc988e8fb1052f3aa0b71904a9f2484e665b';
+const storeHoldingsSlice = (src) => src.slice(src.indexOf('export async function storeHoldings('), src.indexOf('// ── Phase readiness cache'));
 // The exact text MA-DEC-SEC.FIX0 removed, used to rebuild the UIT file from the FIX0 file.
 const FIX0_REMOVED_STATUS_BRANCH = "    if (url.pathname === '/status') {\n      return pipelineStatus(env);\n    }\n";
 const FIX0_REMOVED_PIPELINE_STATUS = [
@@ -70,9 +78,12 @@ function directD1(db) {
 
 // MA-DEC-SEC.FIX0: the file is the UIT build or the UIT build minus /status + pipelineStatus (nothing
 // else); and the UIT build's only change from c5581cf is still `export` on storeHoldings.
-test('holdings-pipeline.js: UIT build (only `export` on storeHoldings) or that plus the MA-DEC-SEC.FIX0 /status removal', () => {
+// MA-DEC-HLD.CURSOR: or the approved cursor-fix file, whose storeHoldings() is unchanged from FIX0/UIT.
+test('holdings-pipeline.js: UIT build (only `export` on storeHoldings), plus the MA-DEC-SEC.FIX0 /status removal, plus the MA-DEC-HLD.CURSOR cursor fix', () => {
   const cur = fs.readFileSync(L.PATHS.pipeline, 'utf8');
-  assert.ok([UIT_PIPELINE_SHA, FIX0_PIPELINE_SHA].includes(sha(cur)), `unexpected holdings-pipeline.js sha ${sha(cur)}`);
+  assert.ok(ACCEPTED_PIPELINE_SHAS.includes(sha(cur)), `unexpected holdings-pipeline.js sha ${sha(cur)}`);
+  assert.equal(sha(storeHoldingsSlice(cur)), STORE_HOLDINGS_SLICE_SHA, 'storeHoldings() changed');
+  if (sha(cur) === CURSOR_PIPELINE_SHA) return;   // not rebuildable into the UIT file; storeHoldings pinned above
   const src = uitPipelineSource(cur);
   assert.equal(sha(src), UIT_PIPELINE_SHA);
   assert.equal((src.match(/^export async function storeHoldings\(/gm) || []).length, 1);
@@ -194,12 +205,15 @@ test('classify refuses unknown statements and a coverage downgrade', async () =>
 });
 
 // MA-DEC-SEC.FIX0: pipeline_sha256 is provenance of the applied UIT build, so it is pinned to
-// UIT_PIPELINE_SHA (not the live file, which may carry the approved FIX0 change).
-test('summary matches files on disk (pipeline_sha256 = UIT build, MA-DEC-SEC.FIX0)', () => {
+// UIT_PIPELINE_SHA (not the live file, which may carry the approved FIX0 or MA-DEC-HLD.CURSOR change).
+test('summary matches files on disk (pipeline_sha256 = UIT build, MA-DEC-SEC.FIX0, MA-DEC-HLD.CURSOR)', () => {
   const s = JSON.parse(fs.readFileSync(path.join(UIT, 'apply', 'uit-summary.json'), 'utf8'));
   assert.equal(s.files['uit-apply-run1.sql'].sha256, sha(applyText));
   assert.equal(s.files['uit-rollback-run1.sql'].sha256, sha(rollbackText));
   assert.equal(s.totals.fund_holdings_monthly, 1039);
   assert.equal(s.pipeline_sha256, UIT_PIPELINE_SHA);
-  assert.equal(sha(uitPipelineSource(fs.readFileSync(L.PATHS.pipeline, 'utf8'))), UIT_PIPELINE_SHA);
+  const cur = fs.readFileSync(L.PATHS.pipeline, 'utf8');
+  assert.ok(ACCEPTED_PIPELINE_SHAS.includes(sha(cur)), `unexpected holdings-pipeline.js sha ${sha(cur)}`);
+  if (sha(cur) !== CURSOR_PIPELINE_SHA) assert.equal(sha(uitPipelineSource(cur)), UIT_PIPELINE_SHA);
+  else assert.equal(sha(storeHoldingsSlice(cur)), STORE_HOLDINGS_SLICE_SHA);
 });

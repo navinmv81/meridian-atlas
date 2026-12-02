@@ -1,6 +1,6 @@
 const SEC_UA = "MeridianAtlas contact@meridianatlas.com";
 const SLEEP_MS = 200;             // delay between EDGAR HTTP fetches only
-const REPORT_MONTH_LOOKBACK = 2;  // store last N months of holdings
+const REPORT_MONTH_LOOKBACK = 1;  // newest public NPORT-P filing only (MA-DEC-HLD.CURSOR, C1b D1a; was 2)
 const PIPELINE_BATCH_SIZE = 20;    // ETFs per cron invocation
 
 // D1 db.batch() sends up to D1_BATCH_SIZE statements per HTTP round-trip (one subrequest).
@@ -18,6 +18,16 @@ const MAX_BATCHES_PER_RUN = 35;
 
 const DAILY_WRITE_LIMIT = 80_000;
 const WRITE_COUNTER_PREFIX = 'writes_today_';
+
+// MA-DEC-HLD.CURSOR (C1b D1): the cursor is the series_id of the next fund to process, not a position.
+// etf_offset is still written (= the resolved position) for the heartbeat and the Ops views.
+// Fixed invocation overhead change: the cursor read is one IN query (was one key) → +0; the
+// etf_cursor_series save → +1; etf_cursor_stall / stall_<series> saves only on a zero-progress
+// hold or a stall (≤ +2 more). A partial fund now ends the batch, so no later fund's cost follows it.
+const CURSOR_SERIES_KEY = 'etf_cursor_series';
+const CURSOR_STALL_KEY = 'etf_cursor_stall';   // {"s": series_id, "n": consecutive zero-progress partial runs}
+const STALL_KEY_PREFIX = 'stall_';             // stall_<series_id>: errored for this pass by the stall breaker
+const STALL_RUNS = 3;
 
 function decodeXmlEntities(str) {
   if (!str) return str;
@@ -70,7 +80,7 @@ export default {
 
 // ── Main pipeline ─────────────────────────────────────────────────────────────
 
-async function runHoldingsPipeline(env, { measure = false } = {}) {
+export async function runHoldingsPipeline(env, { measure = false } = {}) {
   const db = env.DB;
 
   // Emergency stop — checked first, before any other work. See checkHold() above.
@@ -105,11 +115,19 @@ async function runHoldingsPipeline(env, { measure = false } = {}) {
 
   const total = etfs.length;
 
-  // Read current offset — advances each invocation by PIPELINE_BATCH_SIZE
-  const offsetRow = await db.prepare(
-    `SELECT value FROM holdings_pipeline_state WHERE key = 'etf_offset'`
-  ).first();
-  const offset = parseInt(offsetRow?.value || '0', 10);
+  // MA-DEC-HLD.CURSOR item 1: resolve the cursor by series_id in today's order, so an etf_master
+  // order change (new fund, downgrade, net_assets move) neither skips nor re-checks funds.
+  // One query reads the cursor series, the legacy offset and the stall counter.
+  const { results: cursorRows } = await db.prepare(
+    `SELECT key, value FROM holdings_pipeline_state WHERE key IN ('etf_offset', '${CURSOR_SERIES_KEY}', '${CURSOR_STALL_KEY}')`
+  ).all();
+  const cursorState = Object.fromEntries((cursorRows || []).map(r => [r.key, r.value]));
+  const { offset, fallback: cursorFallback } = resolveCursor(etfs, cursorState);
+  if (cursorFallback) {
+    console.log(`Holdings cursor: series ${cursorFallback === 'unset' ? 'unset' : `${cursorState[CURSOR_SERIES_KEY]} not in the list`}` +
+      ` — fell back to etf_offset ${cursorState.etf_offset ?? '(none)'} → position ${offset}`);
+  }
+  const stallBefore = parseStall(cursorState[CURSOR_STALL_KEY]);
 
   const batch = etfs.slice(offset, offset + PIPELINE_BATCH_SIZE);
   console.log(`Holdings pipeline: processing ETFs ${offset}–${offset + batch.length} of ${total}`);
@@ -140,9 +158,11 @@ async function runHoldingsPipeline(env, { measure = false } = {}) {
     return { skipped: 'budget', offset, total, writes_today: todayWrites };
   }
 
-  let completedCount = 0; // ETFs fully finished this invocation (offset should advance past them)
+  let completedCount = 0; // positions the cursor moves past this invocation (done, no filings, errored, stalled)
   let errors = 0;
   const perEtf = [];      // MA-OCT-002b B3 (b): [{t, w}] from the counter reads this loop already makes
+  const noFilings = [];   // item 4: tickers whose EFTS search had no NPORT-P hit
+  let held = null;        // item 2: the partial fund the cursor stays on, {etf, rows}
 
   for (const etf of batch) {
     // Per-ETF write guard — stop starting new ETFs if limit reached mid-batch
@@ -158,9 +178,15 @@ async function runHoldingsPipeline(env, { measure = false } = {}) {
 
     perEtf.push({ t: etf.ticker, before: writesBeforeEtf, w: null });
     try {
-      const done = await processEtfHoldings(db, etf);
-      if (done) completedCount++;
-      // If done === false the ETF has a saved resume offset — etf_offset stays pointing at it
+      const res = await processEtfHoldings(db, etf);
+      if (!res.done) {
+        // MA-DEC-HLD.CURSOR item 2: a partial fund ends the batch. It has a saved resume key
+        // (offset_<ticker>_<month>); the cursor stays on it, so the next run resumes it first.
+        held = { etf, rows: res.rows };
+        break;
+      }
+      completedCount++;
+      if (res.noFilings) noFilings.push(etf.ticker);
     } catch (e) {
       console.error(`Pipeline error for ${etf.ticker}:`, e.message);
       errors++;
@@ -170,19 +196,46 @@ async function runHoldingsPipeline(env, { measure = false } = {}) {
     await new Promise(r => setTimeout(r, SLEEP_MS));
   }
 
-  // Only advance etf_offset by the number of ETFs that fully completed.
-  // Partially-inserted ETFs leave etf_offset unchanged so the next cron cycle
-  // re-encounters them and resumes from their saved holdings offset key.
+  // MA-DEC-HLD.CURSOR item 3 — stall breaker. The same fund held with zero new rows in
+  // STALL_RUNS consecutive runs is marked errored for this pass (stall_<series>) and passed.
+  // A hold with progress resets the count; a run that never reached the fund leaves it as is.
+  let stallAfter = stallBefore;
+  let stalled = null;
+  if (held) {
+    const s = held.etf.series_id;
+    const n = held.rows > 0 ? 0 : (stallBefore && stallBefore.s === s ? stallBefore.n : 0) + 1;
+    if (n >= STALL_RUNS) {
+      stalled = { t: held.etf.ticker, s };
+      console.log(`Stall: ${held.etf.ticker} (${s}) held with 0 new rows for ${n} runs — errored for this pass, cursor moves past it.`);
+      await setPipelineState(db, STALL_KEY_PREFIX + s, JSON.stringify({ at: startTime, runs: n, ticker: held.etf.ticker }));
+      errors++;
+      completedCount++;
+      held = null;
+      stallAfter = null;
+    } else {
+      stallAfter = n > 0 ? { s, n } : null;
+    }
+  } else if (completedCount > 0) {
+    stallAfter = null;   // the cursor moved: any count belonged to a fund now behind it
+  }
+  if (JSON.stringify(stallAfter) !== JSON.stringify(stallBefore)) {
+    await setPipelineState(db, CURSOR_STALL_KEY, stallAfter ? JSON.stringify(stallAfter) : '');
+  }
+
+  // Funds are processed in order and the batch ends at the first partial one, so the
+  // positions moved past are contiguous: offset + completedCount is the first unfinished fund.
   const newOffset = offset + completedCount;
+  const passComplete = completedCount > 0 && newOffset >= total;
   await setPipelineState(db, 'etfs_processed', completedCount.toString());
-  if (completedCount > 0 && newOffset >= total) {
+  await setPipelineState(db, CURSOR_SERIES_KEY, etfs[passComplete ? 0 : newOffset]?.series_id ?? '');
+  if (passComplete) {
     await setPipelineState(db, 'etf_offset', '0');
     await setPipelineState(db, 'last_run_status', `complete:${completedCount}ok:${errors}err`);
     console.log(`Pipeline pass complete. Total ETFs: ${total}. Offset reset to 0.`);
   } else {
     await setPipelineState(db, 'etf_offset', newOffset.toString());
     await setPipelineState(db, 'last_run_status', `running:${newOffset}/${total}:partial:${batch.length - completedCount}`);
-    console.log(`Batch done. Offset: ${newOffset}/${total}. Completed: ${completedCount}, Partial: ${batch.length - completedCount - errors}, Errors: ${errors}`);
+    console.log(`Batch done. Offset: ${newOffset}/${total}. Moved past: ${completedCount}, Held: ${held ? held.etf.ticker : 'none'}, Errors: ${errors}, No filings: ${noFilings.length}`);
   }
 
   // One extra counter read, only when a heartbeat will carry it: last ETF's cost + writes_today_after (B3 (a)/(b)).
@@ -194,15 +247,39 @@ async function runHoldingsPipeline(env, { measure = false } = {}) {
     catch (err) { console.log(`holdings-pipeline: post-run counter read failed (${err && err.message}); heartbeat sent without it.`); }
   }
 
-  return { offset, offset_after: newOffset >= total && completedCount > 0 ? 0 : newOffset, total, attempted: batch.length, completed: completedCount,
-           errors, complete: completedCount > 0 && newOffset >= total, writes_today: todayWrites, writes_today_after: writesAfter,
+  return { offset, offset_after: passComplete ? 0 : newOffset, total, attempted: batch.length, completed: completedCount,
+           errors, complete: passComplete, writes_today: todayWrites, writes_today_after: writesAfter,
            per_etf: perEtf.map(({ t, w }) => ({ t, w })),
            // B3 (b): the next batch's tickers, so Ops can predict its cost without reading ETF tables.
-           next: (newOffset >= total && completedCount > 0 ? etfs.slice(0, PIPELINE_BATCH_SIZE) : etfs.slice(newOffset, newOffset + PIPELINE_BATCH_SIZE)).map(e => e.ticker) };
+           next: (passComplete ? etfs.slice(0, PIPELINE_BATCH_SIZE) : etfs.slice(newOffset, newOffset + PIPELINE_BATCH_SIZE)).map(e => e.ticker),
+           // MA-DEC-HLD.CURSOR: what the cursor did this run (items 1–4).
+           held: held ? held.etf.ticker : null, stalled, no_filings: noFilings, cursor_fallback: cursorFallback };
+}
+
+// MA-DEC-HLD.CURSOR item 1: position of the cursor fund in today's order. The saved series wins;
+// if it is unset or no longer in the list, fall back to etf_offset clamped to the list.
+export function resolveCursor(etfs, state) {
+  const total = etfs.length;
+  const series = state?.[CURSOR_SERIES_KEY];
+  if (series) {
+    const i = etfs.findIndex(e => e.series_id === series);
+    if (i >= 0) return { offset: i, fallback: null };
+  }
+  const raw = parseInt(state?.etf_offset || '0', 10);
+  const offset = total === 0 ? 0 : Math.min(Math.max(Number.isFinite(raw) ? raw : 0, 0), total - 1);
+  return { offset, fallback: series ? 'missing' : 'unset' };
+}
+
+function parseStall(v) {
+  if (!v) return null;
+  try { const o = JSON.parse(v); return o && typeof o.s === 'string' && Number.isInteger(o.n) ? { s: o.s, n: o.n } : null; }
+  catch { return null; }
 }
 
 // ── Per-ETF processing ────────────────────────────────────────────────────────
 
+// Returns { done, rows, noFilings }. done === false only when the newest month was left partial
+// (it has a saved resume key); rows = holdings rows inserted for it this run.
 async function processEtfHoldings(db, etf) {
   const { ticker, series_id, cik } = etf;
 
@@ -218,7 +295,12 @@ async function processEtfHoldings(db, etf) {
 
   const searchData = await searchRes.json();
   const hits = searchData?.hits?.hits;
-  if (!hits || hits.length === 0) return;
+  if (!hits || hits.length === 0) {
+    // MA-DEC-HLD.CURSOR item 4: no NPORT-P hit (e.g. the C… pseudo series of SPY, DIA, MDY) is done
+    // for this pass. It used to return undefined, which never counted as complete.
+    console.log(`no_filings: ${ticker} (${series_id}) — no NPORT-P hit on EFTS; done for this pass`);
+    return { done: true, rows: 0, noFilings: true };
+  }
 
   // Sort by date descending — process latest N months
   hits.sort((a, b) =>
@@ -285,16 +367,16 @@ async function processEtfHoldings(db, etf) {
       await db.prepare(
         `DELETE FROM holdings_pipeline_state WHERE key = ?`
       ).bind(offsetKey).run();
-      return true;
+      return { done: true, rows: nextOffset - insertOffset, noFilings: false };
     } else {
       // Save progress so the next cron cycle resumes from here
       await setPipelineState(db, offsetKey, nextOffset.toString());
       console.log(`${ticker} ${reportMonth}: inserted up to row ${nextOffset}, will resume next cycle`);
-      return false;
+      return { done: false, rows: nextOffset - insertOffset, noFilings: false };
     }
   }
 
-  return true; // no hits or all months skipped — counts as complete for offset purposes
+  return { done: true, rows: 0, noFilings: false }; // all months skipped (complete, XML unavailable) — counts as complete for cursor purposes
 }
 
 // ── Parse & store ─────────────────────────────────────────────────────────────
@@ -974,5 +1056,9 @@ export function holdingsEvent(r) {
     items_attempted: r.attempted, items_progressed: r.completed,
     ...(r.writes_today_after != null ? { rows_written: Math.max(0, r.writes_today_after - r.writes_today) } : {}),
     cursor: { before: String(r.offset), after: r.complete ? `complete:${r.total}` : String(r.offset_after) },
-    detail: { per_etf: r.per_etf.slice(0, 20), ...(r.next ? { next: r.next.slice(0, 20) } : {}), metrics, ...(r.complete ? { pass_complete: true } : {}) } }];
+    detail: { per_etf: r.per_etf.slice(0, 20), ...(r.next ? { next: r.next.slice(0, 20) } : {}), metrics, ...(r.complete ? { pass_complete: true } : {}),
+              // MA-DEC-HLD.CURSOR (inside detail only; bounded so detail stays ≤ 2 KB): held fund, stall, no-filing funds, cursor fallback.
+              ...(r.held ? { held: r.held } : {}), ...(r.stalled ? { stalled: r.stalled } : {}),
+              ...(r.no_filings && r.no_filings.length ? { no_filings: r.no_filings.slice(0, 20) } : {}),
+              ...(r.cursor_fallback ? { cursor_fallback: r.cursor_fallback } : {}) } }];
 }
