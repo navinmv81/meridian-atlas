@@ -116,6 +116,27 @@ check('[frozen] last 3 success runs with the same cursor_after → frozen', jobS
 check('[frozen] F4 signature (attempted > 0, progressed = 0) → frozen', jobState(groupRuns(runsAt(null, 44, 0))) === 'frozen', null);
 check('[frozen] advancing cursor and progress → ok', jobState(groupRuns(runsAt(null, 44, 12))) === 'ok', null);
 
+// MA-DEC-OPS.FROZEN (CURSOR.REVIEW C1): a holdings run that holds a fund at the head of its batch
+// (cursor 0 → 0, attempted 20, progressed 0) but wrote rows for it is not frozen.
+const hRun = (d, cursor, att, prog, detail) => ({ run_id: `h${d}`, phase: 'end', event_type: 'partial', started_at: `2026-12-${d}T04:00:00Z`, ended_at: `2026-12-${d}T04:01:00Z`,
+  end_only: 1, trigger: 'cron', cursor_after: cursor, items_attempted: att, items_progressed: prog, detail: detail === null ? null : JSON.stringify(detail) });
+const heldD = (w, extra = {}) => ({ per_etf: [{ t: 'AGG', w: 900 }, { t: 'BND', w }], held: 'BND', ...extra });
+check('[C1 i] one head-held run with progress (held BND, w 31,500) → ok, no case',
+  jobState(groupRuns([hRun('06', '0', 20, 0, heldD(31500))])) === 'ok', groupRuns([hRun('06', '0', 20, 0, heldD(31500))]));
+check('[C1 ii] a held run with w = 0 → frozen (F4), case',
+  jobState(groupRuns([hRun('06', '0', 20, 0, heldD(0))])) === 'frozen', null);
+check('[C1 ii] a held run with w = null (no measure) → frozen (F4), case',
+  jobState(groupRuns([hRun('06', '0', 20, 0, heldD(null))])) === 'frozen', null);
+check('[C1 iii] three consecutive held runs with progress, same cursor → ok, no case',
+  jobState(groupRuns(['06', '13', '20'].map(d => hRun(d, '0', 20, 0, heldD(30000))))) === 'ok', null);
+check('[C1 iv] three runs with the same cursor and no held → frozen (unchanged behaviour)',
+  jobState(groupRuns(['06', '13', '20'].map(d => hRun(d, '71', 20, 5, { per_etf: [{ t: 'BND', w: 30000 }] })))) === 'frozen', null);
+check('[C1 v] a stalled run → no progress: F4 fires even with held and w > 0 in its detail',
+  jobState(groupRuns([hRun('06', '0', 20, 0, heldD(30000, { stalled: { t: 'BND', s: 'S000001' } }))])) === 'frozen', null);
+check('[C1] held_w is the w of the LAST per_etf entry for the held ticker',
+  groupRuns([hRun('06', '0', 20, 0, { per_etf: [{ t: 'BND', w: 500 }, { t: 'BND', w: 0 }], held: 'BND' })])[0].held_w === 0
+  && groupRuns([hRun('06', '0', 20, 0, { per_etf: [{ t: 'AGG', w: 5 }], held: 'BND' })])[0].held_w === null, null);
+
 // ---------------------------------------------------------------------------
 // 5. Cloudflare cron semantics (KI 22.1) and DST (25 Oct).
 const sun = expectedSlots({ kind: 'cf_cron', exprs: ['0 4 * * 1'] }, T('2026-09-27T00:00:00Z'), T('2026-10-11T23:59:00Z')).map(slotKey);

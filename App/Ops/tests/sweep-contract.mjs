@@ -165,6 +165,41 @@ const late = await sweepCall();
 check('[dq_since] previous run with only its end row on record (start replayed late) → dq_since = that run\'s start; the newer ticket window narrows (dq_new 1 → 0)',
   late.body.dq_since === '2026-10-19T10:00:02Z' && late.body.dq_new === 0, { since: late.body.dq_since, dq_new: late.body.dq_new });
 
+// --- MA-DEC-OPS.FROZEN (CURSOR.REVIEW C1): held-with-progress holdings runs are not frozen ---
+const { frozenBranches } = await import('../src/sweep-ext.js');
+const { groupRuns, jobState } = await import('../src/lateness.js');
+const hRow = (d, cur, att, prog, detail) => ({ run_id: `hold-${d}`, phase: 'end', event_type: 'partial', job_id: 'cf.meridian-holdings', emitter_id: 'holdings-cf',
+  trigger: 'cron:0 4 * * sun', started_at: `2026-10-${d}T04:00:00Z`, ended_at: `2026-10-${d}T04:01:00Z`, cursor_before: cur, cursor_after: cur,
+  items_attempted: att, items_progressed: prog, detail: JSON.stringify(detail), end_only: 1 });
+const hd = (w, extra = {}) => ({ per_etf: [{ t: 'AGG', w: 900 }, { t: 'BND', w }], held: 'BND', ...extra });
+const C1 = {
+  'i one head-held run with progress': { rows: [hRow('18', '0', 20, 0, hd(31500))], frozen: false },
+  'ii a held run with w = 0': { rows: [hRow('18', '0', 20, 0, hd(0))], frozen: true },
+  'iii three held runs with progress': { rows: ['06', '12', '18'].map(d => hRow(d, '0', 20, 0, hd(30000))), frozen: false },
+  'iv same cursor x3, no held': { rows: ['06', '12', '18'].map(d => hRow(d, '71', 20, 5, { per_etf: [{ t: 'BND', w: 30000 }] })), frozen: true },
+  'v a stalled run': { rows: [hRow('18', '0', 20, 0, hd(30000, { stalled: { t: 'BND', s: 'S1' } }))], frozen: true }
+};
+for (const [name, c] of Object.entries(C1)) {
+  const b = frozenBranches(c.rows), js = jobState(groupRuns(c.rows));
+  check(`[C1 ${name}] frozenBranches ${c.frozen ? 'fires' : 'does not fire'} and keeps parity with lateness.js jobState`,
+    (b.cursor || b.f4) === c.frozen && (js === 'frozen') === c.frozen, { b, js });
+}
+// End to end through the real sweep: holdings is the only emitting job; it raises job_frozen only for the non-progress cases.
+async function holdingsFrozenRaised(rows) {
+  db = freshDb();
+  db.exec(`UPDATE ops_job_registry SET emitter_id = NULL WHERE job_id = 'local.entities-enrich-boost'`);
+  db.prepare(`UPDATE ops_job_registry SET emitter_id = 'holdings-cf', intended_schedule = ? WHERE job_id = 'cf.meridian-holdings'`).run(JSON.stringify({ kind: 'none' }));
+  const ins = db.prepare(`INSERT INTO ops_job_run (run_id, phase, event_type, job_id, emitter_id, trigger, started_at, ended_at, cursor_before, cursor_after, items_attempted, items_progressed, detail, end_only, contract_version)
+                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`);
+  for (const r of rows) ins.run(r.run_id, r.phase, r.event_type, r.job_id, r.emitter_id, r.trigger, r.started_at, r.ended_at, r.cursor_before, r.cursor_after, r.items_attempted, r.items_progressed, r.detail, r.end_only);
+  for (let i = 0; i < 5; i++) { const x = await sweepCall(); if (x.status !== 200 || x.body.raised === 0) break; }
+  return count(`SELECT COUNT(*) n FROM ops_exception WHERE exception_type = 'job_frozen' AND job_id = 'cf.meridian-holdings'`);
+}
+for (const [name, c] of Object.entries(C1)) {
+  const n = await holdingsFrozenRaised(c.rows);
+  check(`[C1 sweep ${name}] real sweep raises ${c.frozen ? 'one' : 'no'} job_frozen case for cf.meridian-holdings`, n === (c.frozen ? 1 : 0), n);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 console.log(fail ? 'FAILED' : 'ALL PASSED');
 process.exit(fail ? 1 : 0);

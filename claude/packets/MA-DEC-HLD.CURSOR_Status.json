@@ -1,0 +1,88 @@
+{
+  "packet": "MA-DEC-HLD.CURSOR",
+  "title": "Holdings cursor fix + latest filing only (build, no deploy)",
+  "state": "CLOSED",
+  "phase": "BUILD",
+  "rev": 7,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-ENG / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Engineering Lead (ETF domain rules)",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-HLD.CURSOR_Control_v1.md",
+    "sha256": "c4aed4e2d4858f61d086b12cedff84821bc406386eeeece69c4e5f86a12a96a8"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-HLD.CURSOR_Task_v1.md",
+    "sha256": "6160135132c7d21fd4b8b9b23fe68ed74ba55751cd249412d2f8e51d20a3a8b5"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "App/ETF Refresh/src/holdings-pipeline.js",
+      "App/ETF Refresh/tests/",
+      "App/ETF Refresh/uit/tests/uit-build.test.mjs",
+      "claude/packets/MA-DEC-HLD.CURSOR_Control_v1.md",
+      "claude/packets/MA-DEC-HLD.CURSOR_Task_v1.md",
+      "claude/packets/MA-DEC-HLD.CURSOR_Report.md",
+      "claude/December_Decisions_Log.md",
+      "claude/Release_Ledger_December_2026.md",
+      "claude/packets/MA-DEC-OPS.ALARM_Report.md",
+      "claude/packets/MA-DEC-OPS.ALARM_Status.json"
+    ],
+    "allow_commits": true,
+    "allow_push": true
+  },
+  "requirements": [
+    "C1b D1 (cursor)",
+    "C1b D1a (latest only)",
+    "HLD-02/03 Option 1 (part)"
+  ],
+  "reviewer": "MA-DEC-HLD.CURSOR.REVIEW (Architect + ETF PL)",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-03T19:23:22Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-02T20:22Z",
+    "words": "approve MA-DEC-HLD.CURSOR",
+    "control_sha256": "c4aed4e2d4858f61d086b12cedff84821bc406386eeeece69c4e5f86a12a96a8",
+    "task_sha256": "6160135132c7d21fd4b8b9b23fe68ed74ba55751cd249412d2f8e51d20a3a8b5",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261202T204357Z-0cbf",
+    "mode": "interactive",
+    "session_id": "2bd31205-06de-4d39-a55e-a784c9a328e0",
+    "started": "2026-12-02T20:43:57Z",
+    "ended_by_session": "2bd31205-06de-4d39-a55e-a784c9a328e0",
+    "ended": "2026-12-02T20:54:37Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-HLD.CURSOR_Report.md",
+    "report_sha256": "89dc8e42b53b2d6d21824a4c2e3f77a8223876df2effb44f74ea987189d436cd"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1202-2. No deploy, no D1.",
+  "main_lane_verification": {
+    "at": "2026-12-03T06:43:18Z",
+    "commits": "4ef2203 (parent b3fb4ad) = origin",
+    "result": "0 scope violations; report 89dc8e42…; 3 code/test files + pinned records; Main Lane re-ran in a temp copy: holdings-cursor 9/9, uit-build 12/12. Two reviewer items flagged by the lane: measured D1+fetch calls per big-fund run 138 → 122 (> 50; pre-existing storeHoldings counter pattern) vs header model 47 → 48; Ops etf-cycle frozen signal will fire on held-with-progress runs."
+  },
+  "review": {
+    "by": "MA-DEC-HLD.CURSOR.REVIEW v2 (Architect + ETF PL, session 13888a7e…)",
+    "verdict": "PASS_WITH_NOTES",
+    "etf_pl": "SIGNED WITH CONDITIONS (C1 Ops held-with-progress not frozen — blocks the holdings release; C2 first-Sunday checks §7; C3 stranded/orphaned-key clean-up, repeatable)",
+    "q2": "(a) D1 binding calls under the 1,000 internal limit; fetches ≤ 42",
+    "report": "claude/packets/MA-DEC-HLD.CURSOR.REVIEW_Report.md",
+    "report_sha256_prefix": "857f277eda32",
+    "notes": "F2 re-rank defers a fund to next pass (not lost); F3 stall breaker nearly unreachable; F4 head-held run uses ≤40% of the day; F5 MAX_BATCHES_PER_RUN sized on a wrong model — raise later, fix header comment; F6/F7 cosmetic. Q5: days packet must prove guard+overshoot+other same-day writers < 100k. Q7: no sampling needed; enable observability on holdings in the release (explicit toml diff).",
+    "copied_by": "Main Lane",
+    "at": "2026-12-03T19:23:22Z"
+  },
+  "closed_at": "2026-12-03T19:23:22Z",
+  "outcome": "Built 4ef2203; reviewed PASS_WITH_NOTES / ETF PL signed with conditions; deploys in the holdings release"
+}

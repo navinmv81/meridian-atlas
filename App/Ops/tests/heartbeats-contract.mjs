@@ -161,6 +161,18 @@ check('[AC-b3 (b)] 20 × 3,000 = 60,000 → no warning', out.metrics.predicted_n
 out = C.cycleFrom([ev('2026-10-25T04:00:00Z', '131', '131', tick(5, 2000), ['T0', 'T1', 'NEW1', 'NEW2'])], NOW);
 check('[AC-b3 (c)] offset did not move on the latest run → frozen; unseen tickers costed at the mean (2 unknown)', out.metrics.frozen === true && out.metrics.predicted_unknown === 2 && out.metrics.predicted_next_batch === 8000, out.metrics);
 check('[AC-b3] no holdings events → metrics null, no findings (sweep unchanged)', C.cycleFrom([], NOW).metrics === null);
+// MA-DEC-OPS.FROZEN (CURSOR.REVIEW C1): etf-cycle `frozen` on held-with-progress runs.
+const evH = (at, cur, per, extra = {}) => ({ started_at: at, event_type: 'partial', cursor_before: cur, cursor_after: cur, detail: JSON.stringify({ per_etf: per, held: 'BND', ...extra }) });
+const bnd = w => [{ t: 'AGG', w: 900 }, { t: 'BND', w }];
+check('[C1 i] head-held run with progress (cursor 0 → 0, BND w 31,500) → frozen false',
+  C.cycleFrom([evH('2026-12-06T04:00:00Z', '0', bnd(31500))], NOW).metrics.frozen === false, C.cycleFrom([evH('2026-12-06T04:00:00Z', '0', bnd(31500))], NOW).metrics);
+check('[C1 ii] held run with w = 0 → frozen true', C.cycleFrom([evH('2026-12-06T04:00:00Z', '0', bnd(0))], NOW).metrics.frozen === true, C.cycleFrom([evH('2026-12-06T04:00:00Z', '0', bnd(0))], NOW).metrics);
+check('[C1 iii] three held runs with progress → frozen false',
+  C.cycleFrom(['06', '13', '20'].map(d => evH(`2026-12-${d}T04:00:00Z`, '0', bnd(30000))), NOW).metrics.frozen === false, C.cycleFrom(['06', '13', '20'].map(d => evH(`2026-12-${d}T04:00:00Z`, '0', bnd(30000))), NOW).metrics);
+check('[C1 iv] same cursor, no held → frozen true (unchanged)',
+  C.cycleFrom([ev('2026-12-06T04:00:00Z', '71', '71', tick(3, 2000), tN(3), 'partial')], NOW).metrics.frozen === true, C.cycleFrom([ev('2026-12-06T04:00:00Z', '71', '71', tick(3, 2000), tN(3), 'partial')], NOW).metrics);
+check('[C1 v] stalled run → frozen true even with held and w > 0',
+  C.cycleFrom([evH('2026-12-06T04:00:00Z', '0', bnd(30000), { stalled: { t: 'BND', s: 'S1' } })], NOW).metrics.frozen === true, C.cycleFrom([evH('2026-12-06T04:00:00Z', '0', bnd(30000), { stalled: { t: 'BND', s: 'S1' } })], NOW).metrics);
 
 // static: scheduled() only, never /run; checkpoint 43
 const fetchBody = (src) => src.slice(src.indexOf('async fetch(request, env, ctx)'), src.indexOf('async fetch(request, env, ctx)') + 4000);

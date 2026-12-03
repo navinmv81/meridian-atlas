@@ -1,0 +1,75 @@
+{
+  "packet": "MA-DEC-HLD.CURSOR.REVIEW",
+  "title": "Independent review of the holdings cursor fix, with ETF PL sign-off",
+  "state": "CLOSED",
+  "phase": "REVIEW",
+  "rev": 7,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "REVIEW-A / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Architect (REVIEW-A) — report only",
+  "control": {
+    "version": "v2",
+    "file": "MA-DEC-HLD.CURSOR.REVIEW_Control_v2.md",
+    "sha256": "d5d7527caabd5ef3d3bd88dcdc92ec10f437fb0166df3f79a188c218f7128823"
+  },
+  "task": {
+    "version": "v2",
+    "file": "MA-DEC-HLD.CURSOR.REVIEW_Task_v2.md",
+    "sha256": "c0d8be41980570921dd7064490cbdad030119e9b67a8ea240356fda163eec4ce"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-HLD.CURSOR.REVIEW_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "reviews": [
+    "MA-DEC-HLD.CURSOR"
+  ],
+  "reviewer": "—",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "light",
+  "updated": "2026-12-03T19:23:22Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-03T06:51Z",
+    "words": "approve MA-DEC-HLD.CURSOR.REVIEW v2",
+    "control_sha256": "d5d7527caabd5ef3d3bd88dcdc92ec10f437fb0166df3f79a188c218f7128823",
+    "task_sha256": "c0d8be41980570921dd7064490cbdad030119e9b67a8ea240356fda163eec4ce",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261203T065154Z-a071",
+    "mode": "interactive",
+    "session_id": "13888a7e-c811-44c7-884c-07102115de5e",
+    "started": "2026-12-03T06:51:54Z",
+    "ended_by_session": "13888a7e-c811-44c7-884c-07102115de5e",
+    "ended": "2026-12-03T07:02:32Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-HLD.CURSOR.REVIEW_Report.md",
+    "report_sha256": "857f277eda3286848a5735fddae3953e294ec9a18d2664937f50d02ac842c842"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1203-1; v2 adds Q7 Observability (DML-1203-2).",
+  "superseded": [
+    {
+      "file": "MA-DEC-HLD.CURSOR.REVIEW_Control_v1.md",
+      "sha256": "1aaa9d65a3494a1416d43dbb4fd3f79c6bb8c33aa5c616fa331aebaefb285f31"
+    },
+    {
+      "file": "MA-DEC-HLD.CURSOR.REVIEW_Task_v1.md",
+      "sha256": "562848a0aedfcf13b99d6f226019b89e4afc0055c6fe793cb3749110ca8f665e"
+    }
+  ],
+  "main_lane_verification": {
+    "at": "2026-12-03T19:23:22Z",
+    "result": "0 scope violations; report only; HEAD unchanged 4ef2203"
+  },
+  "closed_at": "2026-12-03T19:23:22Z",
+  "outcome": "PASS_WITH_NOTES; Q2 (a); release checklist §7"
+}

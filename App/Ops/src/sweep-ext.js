@@ -25,13 +25,21 @@ const DAY = 86400000;
 const parse = d => { if (!d) return {}; if (typeof d === 'object') return d; try { return JSON.parse(d); } catch { return {}; } };
 const ends = rows => rows.filter(r => r.phase === 'end').sort((a, b) => (a.started_at < b.started_at ? -1 : a.started_at > b.started_at ? 1 : 0));
 
+// MA-DEC-OPS.FROZEN (CURSOR.REVIEW C1), parity with lateness.js: a held fund with w > 0 for it, not stalled.
+const heldWithProgress = row => {
+  const d = parse(row.detail), held = d.held || null;
+  if (!held || d.stalled) return false;
+  const e = Array.isArray(d.per_etf) ? d.per_etf.filter(x => x && x.t === held).pop() : null;
+  return !!e && e.w > 0;
+};
+
 // Which branch of lateness.js jobState() made a job frozen.
 export function frozenBranches(runRows) {
   const done = ends(runRows).filter(r => r.event_type === 'success' || r.event_type === 'partial');
   const last3 = done.slice(-3), last = done[done.length - 1];
   return {
-    cursor: last3.length === 3 && last3[0].cursor_after != null && last3.every(r => r.cursor_after === last3[0].cursor_after),
-    f4: !!last && last.items_attempted > 0 && last.items_progressed === 0
+    cursor: last3.length === 3 && last3[0].cursor_after != null && last3.every(r => r.cursor_after === last3[0].cursor_after && !heldWithProgress(r)),
+    f4: !!last && last.items_attempted > 0 && last.items_progressed === 0 && !heldWithProgress(last)
   };
 }
 

@@ -154,6 +154,9 @@ export function groupRuns(rows) {
   return [...runs.values()].map(run => {
     const any = run.end || run.start;
     const detail = parseDetail((run.end && run.end.detail) || (run.start && run.start.detail));
+    // MA-DEC-OPS.FROZEN (CURSOR.REVIEW C1): the holdings fund held at the cursor and its writes this run.
+    const held = detail.held || null;
+    const heldEntry = held && Array.isArray(detail.per_etf) ? detail.per_etf.filter(x => x && x.t === held).pop() : null;
     return {
       run_id: run.run_id,
       trigger: any.trigger || null,
@@ -167,7 +170,10 @@ export function groupRuns(rows) {
       cursor_after: run.end ? run.end.cursor_after ?? null : null,
       items_attempted: run.end ? run.end.items_attempted ?? null : null,
       items_progressed: run.end ? run.end.items_progressed ?? null : null,
-      error_class: run.end ? run.end.error_class ?? null : null
+      error_class: run.end ? run.end.error_class ?? null : null,
+      held,
+      held_w: heldEntry ? heldEntry.w ?? null : null,
+      stalled: !!detail.stalled
     };
   }).sort((a, b) => a.startedMs - b.startedMs);
 }
@@ -180,14 +186,19 @@ export function runState(run, nowMs, expectedMaxS) {
   return 'running';
 }
 
+// A holdings run that held a fund at the cursor and wrote rows for it made progress
+// (MA-DEC-OPS.FROZEN, CURSOR.REVIEW C1). Held with w = 0 or null, or stalled, does not.
+const heldWithProgress = r => !!r.held && r.held_w > 0 && !r.stalled;
+
 // Per-job state: frozen when the last 3 ended success/partial runs share the same
 // non-null cursor_after, or the latest one attempted > 0 and progressed = 0 (F4).
+// A held-with-progress run never counts toward either branch.
 export function jobState(runs) {
   const done = runs.filter(r => r.outcome === 'success' || r.outcome === 'partial');
   const last3 = done.slice(-3);
-  if (last3.length === 3 && last3[0].cursor_after !== null && last3.every(r => r.cursor_after === last3[0].cursor_after)) return 'frozen';
+  if (last3.length === 3 && last3[0].cursor_after !== null && last3.every(r => r.cursor_after === last3[0].cursor_after && !heldWithProgress(r))) return 'frozen';
   const last = done[done.length - 1];
-  if (last && last.items_attempted > 0 && last.items_progressed === 0) return 'frozen';
+  if (last && last.items_attempted > 0 && last.items_progressed === 0 && !heldWithProgress(last)) return 'frozen';
   return 'ok';
 }
 

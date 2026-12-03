@@ -11,13 +11,19 @@
 export const HOLDINGS_JOB = 'cf.meridian-holdings';
 const GUARD = 80000, MARGIN = 5000, WEEK = 7 * 86400000;
 const parse = s => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
+// MA-DEC-OPS.FROZEN (CURSOR.REVIEW C1), parity with lateness.js: a held fund with w > 0 for it, not stalled.
+const heldWithProgress = d => {
+  if (!d || !d.held || d.stalled) return false;
+  const e = Array.isArray(d.per_etf) ? d.per_etf.filter(x => x && x.t === d.held).pop() : null;
+  return !!e && e.w > 0;
+};
 
 export function cycleFrom(rows, nowMs) {
   const ends = rows.map(r => ({ ...r, d: parse(r.detail) || {} })).sort((a, b) => (a.started_at < b.started_at ? 1 : -1));   // newest first
   if (!ends.length) return { metrics: null, findings: [] };
   const lastComplete = ends.find(r => String(r.cursor_after || '').startsWith('complete:'));
   const latestRun = ends.find(r => r.event_type === 'success' || r.event_type === 'partial');
-  const frozen = !!latestRun && latestRun.cursor_before != null && latestRun.cursor_before === latestRun.cursor_after;
+  const frozen = !!latestRun && latestRun.cursor_before != null && latestRun.cursor_before === latestRun.cursor_after && !heldWithProgress(latestRun.d);
   const cost = new Map();                                      // newest observation wins
   for (const r of [...ends].reverse()) for (const x of r.d.per_etf || []) if (Number.isInteger(x.w) && x.w >= 0) cost.set(x.t, x.w);
   const mean = cost.size ? Math.round([...cost.values()].reduce((a, b) => a + b, 0) / cost.size) : null;

@@ -4,7 +4,7 @@ This file is read automatically by Claude Code at the start of every session in 
 
 Standing operating rules: `Claude.md` v1.1 (Project) as amended by `claude/governance/Claude_md_v1.2.md`.
 
-*Last updated: 2026-11-28 (MA-DEC-BOOT) — governance now lives in `claude/governance/Claude_md_v1.2.md`; this file holds environment truth only. Earlier history: `git log -p CLAUDE.md`.*
+*Last updated: 2026-12-03 (MA-DEC-OPS.FROZEN) — governance now lives in `claude/governance/Claude_md_v1.2.md`; this file holds environment truth only. Earlier history: `git log -p CLAUDE.md`.*
 
 ---
 
@@ -13,7 +13,7 @@ Standing operating rules: `Claude.md` v1.1 (Project) as amended by `claude/gover
 - Vanilla JavaScript only — no frameworks, no bundler.
 - Cloudflare Workers compatible only.
 - Modular domain boundaries must remain intact — no imports between domain JS files (`ma-etf.js`, `ma-entities.js`, `ma-13f.js`, etc. stay independent).
-- Shared D1 free-tier discipline remains in force: 100k writes/day, 5M reads/day, 5GB storage. These are soft caps — over-cap writes are accepted without data loss, but must still be respected.
+- Shared D1 free-tier discipline remains in force: 100k writes/day, 5M reads/day, 5GB storage. **Hard limits since 1 Sep 2026:** Cloudflare now fails every D1 query (binding and REST, reads included) for the rest of the UTC day once the account exceeds 100k row writes or 5M row reads — the live site included. Budget every job and packet so the account stays below both (DML-1203-1).
 - Any new cron trigger requires the three-point check before activation. **Also note (added 2026-08-17): the Cloudflare Workers Free plan caps Cron Triggers at 5/account, separately from the 100/account Worker-script limit. The account was found at exactly 5/5 active as of 2026-08-17 — see MA-SEP-003's Change Request for the fix in progress. Check current utilization before assuming a new cron has room.** **Note (added 2026-08-21): this constraint is confirmed permanent — the Founder is staying on Cloudflare Workers Free plan as an explicit project premise, not a temporary/reversible choice. Do not propose a Paid-plan upgrade as a solution to any future limit; design within Free-tier limits instead.**
 - Frontend and Worker deploys are separate mechanisms with no automatic link. Pushing to GitHub does not deploy a Worker. Running `wrangler deploy` does not update GitHub Pages. Both must be tracked explicitly.
 - No environment, branch, folder, or schema change proceeds without `/change-request` producing an impact analysis and rollback plan first.
@@ -35,6 +35,7 @@ Standing operating rules: `Claude.md` v1.1 (Project) as amended by `claude/gover
   - **Release path:** edit in `App/` → bump the `?v=` stamp on every local `<script src>` in `App/index.html` (`rel-YYYYMMDD`, every release) → `node generate-docs.mjs` → commit `docs/` → push `November-2026`. `ops-a.test.mjs` hard-checks that `docs/` mirrors `App/` (11 files + `docs/.nojekyll`).
   - **Rollback source:** `October-2026` `/docs` at `98e830e` (untouched). To roll back, switch Pages back to it in GitHub Settings.
   - **`meridian-entities-api` released with it:** `a9ffeaae-ea82-42cb-8bd8-32ac512f1c31` → `e35d7c55-013f-4bf5-8bb2-a7d75fe60eca` (21:17Z). Rollback: `wrangler rollback a9ffeaae-ea82-42cb-8bd8-32ac512f1c31 -c "App/Corporate Atlas/wrangler-entities-api.toml"`. D1 index `idx_bi_cik_status` added (rollback file `App/Corporate Atlas/migrations/ma-nov-bond-idx1-rollback.sql`).
+  - **Worker versions changed in December (Release Ledger December):** meridian-control `0b832475-0141-4471-a9ab-85f81980f193` (rollback `c442209c…`), meridian-holdings `b12dc029-1da4-44be-925d-e459b8fc049b` (rollback `888af088…`).
   - *(Previous state, kept for history:* `October-2026` `/docs`, changed 2026-10-31 by MA-OCT-REL.SITE (Control `4c5b720f…efdb`, ML-1031-2); deployed from `98e830e` at 09:24:58Z, verified byte-identical at 09:49Z; rollback source then was `September-2026` `/docs` at `420487d`.)*
   - The site's host is **`navinmv81.github.io`** (the GitHub account), not `navinmv1981` (the e-mail name).
   - Pages serves every file with `cache-control: max-age=600` and the script tags carry no version stamp, so for about 10 minutes after a release a browser can mix the new `index.html` with old scripts. Hard-refresh when checking a release.
