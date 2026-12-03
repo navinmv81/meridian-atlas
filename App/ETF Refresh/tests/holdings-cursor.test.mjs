@@ -59,11 +59,12 @@ function world(funds) {
     calls.push({ kind: 'xml', series: f?.series, acc });
     if (!f) return { ok: false, status: 404, text: async () => '' };
     const rows = Array.from({ length: f.rows }, (_, i) =>
-      `<invstOrSec><name>Sec ${i}</name><cusip>${String(i).padStart(9, '0')}</cusip><balance>1</balance><valUSD>1</valUSD><pctVal>0.1</pctVal><invCountry>US</invCountry></invstOrSec>`).join('');
+      `<invstOrSec><name>Sec ${i}</name><cusip>${String(i).padStart(9, '0')}</cusip><identifiers><isin value="US${String(i).padStart(10, '0')}"/></identifiers><balance>1</balance><valUSD>1</valUSD><pctVal>0.1</pctVal><invCountry>US</invCountry></invstOrSec>`).join('');
     return { ok: true, status: 200, text: async () => `<edgarSubmission><genInfo><seriesId>${f.series}</seriesId></genInfo><fundInfo><netAssets>900000000</netAssets></fundInfo><invstOrSecs>${rows}</invstOrSecs></edgarSubmission>` };
   };
   const state = () => Object.fromEntries(d1.backing.prepare(`SELECT key, value FROM holdings_pipeline_state`).all().map(r => [r.key, r.value]));
   const set = (k, v) => d1.backing.prepare(`INSERT OR REPLACE INTO holdings_pipeline_state (key, value) VALUES (?, ?)`).run(k, String(v));
+  const header = (series, month = '2026-09') => d1.backing.prepare(`SELECT * FROM fund_snapshot_monthly WHERE series_id = ? AND report_month = ?`).get(series, month) ?? null;
   const stored = (series, month = '2026-09') => ({ ...d1.backing.prepare(`SELECT COUNT(*) n, COALESCE(SUM(snapshot_status = 'complete'), 0) c FROM fund_holdings_monthly WHERE series_id = ? AND report_month = ?`).get(series, month) });
   async function run(opts) {
     const realFetch = globalThis.fetch, realTimeout = globalThis.setTimeout, realLog = console.log;
@@ -80,7 +81,7 @@ function world(funds) {
                subrequests: ops.filter(o => o.kind !== 'batch').length + batches + runCalls.length };
     } finally { globalThis.fetch = realFetch; globalThis.setTimeout = realTimeout; console.log = realLog; }
   }
-  return { d1, run, state, set, stored, addFund, calls };
+  return { d1, run, state, set, stored, header, addFund, calls };
 }
 const smalls = (n, prefix = 'F') => Array.from({ length: n }, (_, i) => ({ ticker: `${prefix}${String(i).padStart(2, '0')}`, rows: 3 }));
 
@@ -96,7 +97,9 @@ test('(a) a partial fund holds the cursor, ends the batch, and is resumed first 
   assert.equal(st.etf_offset, '1');
   assert.equal(st['offset_BIG_2026-09'], '3500');
   assert.equal(st.etf_cursor_stall, undefined, 'a hold with progress writes no stall count');
-  assert.deepEqual(w.stored(big), { n: 3500, c: 0 });
+  // MA-DEC-HLD.COST: rows go in as 'complete'; the held month is invisible because it has no header.
+  assert.deepEqual(w.stored(big), { n: 3500, c: 3500 });
+  assert.equal(w.header(big), null, 'a held fund has no header');
   assert.equal(P.holdingsEvent(r)[0], 'partial');
   assert.equal(P.holdingsEvent(r)[1].detail.held, 'BIG');
   assert.equal(P.holdingsEvent(r)[1].cursor.after, '1');
@@ -104,6 +107,7 @@ test('(a) a partial fund holds the cursor, ends the batch, and is resumed first 
   ({ r, efts } = await w.run());
   assert.deepEqual(efts, [big, 'SCCC000000'], 'BIG is resumed first, then CCC');
   assert.deepEqual(w.stored(big), { n: 4000, c: 4000 });
+  assert.equal(w.header(big).holdings_count, 4000, 'header written once the last row is in');
   st = w.state();
   assert.equal(st['offset_BIG_2026-09'], undefined, 'resume key cleared');
   assert.equal(r.complete, true);
@@ -157,8 +161,8 @@ test('(c) cursor series removed or unset → falls back to the clamped etf_offse
   assert.deepEqual(P.resolveCursor(funds.map(f => ({ series_id: `S${f.ticker.padEnd(9, '0')}` })), { etf_cursor_series: 'SF03000000', etf_offset: '0' }), { offset: 3, fallback: null });
 });
 
-// Zero-progress partial: every row is already in, but between the per-ETF guard and the mark-complete
-// pre-check another writer takes the day's budget, so mark-complete is deferred (done:false, 0 new rows).
+// Zero-progress partial: every row is already in, but between the per-ETF guard and the header-write
+// pre-check another writer takes the day's budget, so the header write is deferred (done:false, 0 new rows).
 function zeroProgressDb(w, ticker) {
   const d1 = w.d1;
   return { ...d1, prepare: (sql) => {
@@ -174,9 +178,9 @@ function zeroProgressDb(w, ticker) {
 test('(d) stall breaker: 3 zero-progress partial runs → errored for the pass, cursor moves past, reported; partial with progress is no stall', async () => {
   const w = world([{ ticker: 'AAA', rows: 5 }, { ticker: 'XXX', rows: 200 }, { ticker: 'CCC', rows: 5 }]);
   const x = 'SXXX000000';
-  // XXX: all 200 rows inserted earlier, mark-complete still pending.
+  // XXX: all 200 rows inserted earlier, header write still pending (MA-DEC-HLD.COST: no header, rows complete).
   await w.run();                                                    // AAA done, XXX completes normally…
-  w.d1.backing.prepare(`UPDATE fund_holdings_monthly SET snapshot_status = NULL WHERE series_id = ?`).run(x);
+  w.d1.backing.prepare(`DELETE FROM fund_snapshot_monthly WHERE series_id = ?`).run(x);
   w.set('offset_XXX_2026-09', '200'); w.set('etf_cursor_series', x); w.set('etf_offset', '1'); // …rewind to the pending state
   const db = zeroProgressDb(w, 'XXX');
   for (let n = 1; n <= 2; n++) {
@@ -265,7 +269,7 @@ test('(h) write guard: at the limit no new fund starts; mid-batch the next fund 
   assert.equal(w.state().etf_cursor_series, 'SF01000000', 'cursor untouched');
 
   w = world([{ ticker: 'AAA', rows: 10 }, { ticker: 'BBB', rows: 10 }, { ticker: 'CCC', rows: 10 }]);
-  w.set(today(), LIMIT - 15);                       // AAA's 10 inserts + 10 mark-complete cross the limit
+  w.set(today(), LIMIT - 11);                       // AAA's 10 inserts + 1 header write reach the limit (MA-DEC-HLD.COST)
   ({ r, efts } = await w.run());
   assert.deepEqual(efts, ['SAAA000000']);
   assert.equal(r.completed, 1); assert.equal(r.held, null);
@@ -286,4 +290,206 @@ test('subrequests: fixed overhead per run and the 50-subrequest limit (recorded 
   if (process.env.SUBREQ_REPORT) process.stdout.write(`SUBREQ ${JSON.stringify(out)}\n`);
   assert.ok(e.subrequests <= 9, `fixed overhead ${e.subrequests}`);
   assert.ok(again.subrequests <= e.subrequests + 2 * 5);
+});
+
+// ── MA-DEC-HLD.COST (option 2): header-gated completion — review §8 items 1–4, 12; M1, M3, N4 ──────────────
+// Contract: a month is served only when its fund_snapshot_monthly header exists (and it has 'complete' rows).
+// The writer deletes the header first on a (re-)fetch, inserts rows as 'complete', and writes the header LAST:
+// pre-check → legacy sweep (only if NULL rows) → header → key delete.
+
+const writes = (ops, re) => ops.filter(o => re.test(o.sql));
+const opsOf = (w, from) => w.d1.log.slice(from);
+const firstIdx = (ops, re) => ops.findIndex(o => re.test(o.sql));
+const lastIdx = (ops, re) => ops.map(o => re.test(o.sql)).lastIndexOf(true);
+const HDR_INS = /^INSERT OR REPLACE INTO fund_snapshot_monthly\b/;
+const HDR_DEL = /^DELETE FROM fund_snapshot_monthly\b/;
+const ROWS_DEL = /^DELETE FROM fund_holdings_monthly\b/;
+const ROW_INS = /^INSERT INTO fund_holdings_monthly\b/;
+const SWEEP = /^UPDATE fund_holdings_monthly SET snapshot_status = 'complete' WHERE snapshot_status IS NULL\b/;
+const ANY_STATUS_UPDATE = /^UPDATE fund_holdings_monthly\b/;
+const KEY_DEL = /^DELETE FROM holdings_pipeline_state WHERE key = \?$/;
+
+test('COST (1) fresh month: header deleted first, rows inserted complete, header written LAST, then the key; no sweep issued', async () => {
+  const w = world([{ ticker: 'AAA', rows: 250 }]);
+  const from = w.d1.log.length;
+  await w.run();
+  const ops = opsOf(w, from);
+  assert.ok(firstIdx(ops, HDR_DEL) >= 0 && firstIdx(ops, HDR_DEL) < firstIdx(ops, ROWS_DEL), 'header DELETE before rows DELETE');
+  assert.ok(firstIdx(ops, ROWS_DEL) < firstIdx(ops, ROW_INS), 'rows DELETE before the first insert');
+  assert.ok(writes(ops, ROW_INS).every(o => /'complete'\)$/.test(o.sql)), 'rows inserted as complete');
+  assert.equal(writes(ops, HDR_INS).length, 1, 'one header write');
+  assert.ok(firstIdx(ops, HDR_INS) > lastIdx(ops, ROW_INS), 'header after the last row batch');
+  assert.equal(writes(ops, ANY_STATUS_UPDATE).length, 0, 'fresh month: no mark-complete UPDATE and no sweep (0 legacy rows)');
+  assert.deepEqual(w.stored('SAAA000000'), { n: 250, c: 250 });
+  assert.equal(w.header('SAAA000000').holdings_count, 250);
+});
+
+test('COST (2) held fund: rows in, no header; the header appears only on the run that inserts the last row', async () => {
+  const w = world([{ ticker: 'BIG', rows: 7200 }]);
+  const s = 'SBIG000000';
+  let from = w.d1.log.length;
+  let { r } = await w.run();
+  assert.equal(r.held, 'BIG');
+  assert.equal(w.header(s), null, 'held after run 1: no header');
+  assert.equal(writes(opsOf(w, from), HDR_INS).length, 0);
+  ({ r } = await w.run());
+  assert.equal(r.held, 'BIG');
+  assert.equal(w.header(s), null, 'held after run 2: no header');
+  from = w.d1.log.length;
+  ({ r } = await w.run());
+  assert.equal(r.held, null);
+  const ops = opsOf(w, from);
+  assert.ok(firstIdx(ops, HDR_INS) > lastIdx(ops, ROW_INS) && firstIdx(ops, HDR_INS) < lastIdx(ops, KEY_DEL), 'header after rows, before the key delete');
+  assert.equal(writes(ops, HDR_DEL).length + writes(ops, ROWS_DEL).length, 0, 'resume runs never delete');
+  assert.deepEqual(w.stored(s), { n: 7200, c: 7200 });
+  assert.equal(w.header(s).holdings_count, 7200);
+});
+
+test('COST (3) legacy month (old writer NULL prefix + key, header deleted by the migration): sweep BEFORE header, ends all complete with a header', async () => {
+  const w = world([{ ticker: 'LEG', rows: 300 }]);
+  const s = 'SLEG000000';
+  await w.run();                                      // completes normally …
+  // … rewind to the migrated legacy state: rows 0..119 NULL (old writer), 120..299 not yet in, key 120, no header.
+  w.d1.backing.prepare(`DELETE FROM fund_holdings_monthly WHERE series_id = ? AND id > (SELECT MIN(id) + 119 FROM fund_holdings_monthly WHERE series_id = ?)`).run(s, s);
+  w.d1.backing.prepare(`UPDATE fund_holdings_monthly SET snapshot_status = NULL WHERE series_id = ?`).run(s);
+  w.d1.backing.prepare(`DELETE FROM fund_snapshot_monthly WHERE series_id = ?`).run(s);
+  w.set('offset_LEG_2026-09', '120'); w.set('etf_cursor_series', s); w.set('etf_offset', '0');
+  assert.deepEqual(w.stored(s), { n: 120, c: 0 });
+  const from = w.d1.log.length;
+  const { r } = await w.run();
+  assert.equal(r.held, null);
+  const ops = opsOf(w, from);
+  const sweep = firstIdx(ops, SWEEP);
+  assert.ok(sweep > lastIdx(ops, ROW_INS), 'sweep after the last insert');
+  assert.ok(sweep < firstIdx(ops, HDR_INS), 'M1: sweep BEFORE the header');
+  assert.equal(writes(ops, SWEEP).length, 1);
+  assert.deepEqual(w.stored(s), { n: 300, c: 300 }, 'legacy prefix swept, tail inserted complete');
+  assert.equal(w.header(s).holdings_count, 300);
+  assert.equal(w.state()['offset_LEG_2026-09'], undefined);
+});
+
+test('COST (4) M3: crash after the header write and before the key delete → next run clears the key, inserts nothing, fetches no XML', async () => {
+  const w = world([{ ticker: 'CRS', rows: 4000 }, { ticker: 'NXT', rows: 3 }]);
+  const s = 'SCRS000000';
+  await w.run();                                      // CRS held at 3500
+  // Next run dies on the key DELETE (after the header write).
+  const d1 = w.d1;
+  const dying = { ...d1, batch: (x) => d1.batch(x), prepare: (sql) => {
+    const st = d1.prepare(sql);
+    if (!KEY_DEL.test(sql.replace(/\s+/g, ' ').trim())) return st;
+    return { bind: (...p) => (p[0] === 'offset_CRS_2026-09' ? { run: async () => { throw new Error('worker died'); } } : st.bind(...p)) };
+  } };
+  let { r } = await w.run({ db: dying });
+  assert.equal(r.errors, 1, 'the throw is caught as a fund error (cursor moves past)');
+  assert.equal(w.header(s).holdings_count, 4000, 'header was written');
+  assert.equal(w.state()['offset_CRS_2026-09'], '3500', 'key survived the crash');
+  assert.deepEqual(w.stored(s), { n: 4000, c: 4000 });
+  // The cursor comes back to CRS (next pass); the resume path must see the header and stop.
+  w.set('etf_cursor_series', s);
+  const from = w.d1.log.length;
+  let xml;
+  ({ r, xml } = await w.run());
+  const ops = opsOf(w, from);
+  assert.equal(w.state()['offset_CRS_2026-09'], undefined, 'key cleared');
+  assert.equal(xml.filter(x => x.series === s).length, 0, 'no XML fetched for CRS');
+  assert.equal(writes(ops, ROW_INS).filter(o => o.params[0] === s).length, 0, 'nothing re-inserted');
+  assert.deepEqual(w.stored(s), { n: 4000, c: 4000 }, 'no duplicates');
+  assert.equal(r.held, null);
+});
+
+test('COST (5) deferred header write: budget gone after the last row → no header, key = row count; next day header only', async () => {
+  const w = world([{ ticker: 'DEF', rows: 150 }]);
+  const s = 'SDEF000000';
+  w.set(today(), LIMIT - 120);                        // the 150 inserts cross the limit on the last batch
+  let { r } = await w.run();
+  assert.equal(r.held, 'DEF');
+  assert.equal(w.header(s), null, 'deferred: no header');
+  assert.equal(w.state()['offset_DEF_2026-09'], '150');
+  assert.deepEqual(w.stored(s), { n: 150, c: 150 });
+  w.d1.backing.prepare(`DELETE FROM holdings_pipeline_state WHERE key = ?`).run(today());   // UTC reset
+  const from = w.d1.log.length;
+  ({ r } = await w.run());
+  const ops = opsOf(w, from);
+  assert.equal(r.held, null);
+  assert.equal(writes(ops, ROW_INS).length, 0, 'no inserts on the deferred step');
+  assert.equal(writes(ops, HDR_INS).length, 1);
+  assert.equal(w.header(s).holdings_count, 150);
+  assert.equal(w.state()['offset_DEF_2026-09'], undefined);
+});
+
+test('COST (6) N4: the sweep pre-check needs 2 × NULL rows of headroom; the first-chunk DELETE is counted by the guard', async () => {
+  // Legacy month with 100 NULL rows and all rows in: sweep needs 200 writes of headroom.
+  const w = world([{ ticker: 'SWP', rows: 100 }]);
+  const s = 'SSWP000000';
+  await w.run();
+  w.d1.backing.prepare(`UPDATE fund_holdings_monthly SET snapshot_status = NULL WHERE series_id = ?`).run(s);
+  w.d1.backing.prepare(`DELETE FROM fund_snapshot_monthly WHERE series_id = ?`).run(s);
+  w.set('offset_SWP_2026-09', '100'); w.set('etf_cursor_series', s);
+  w.set(today(), LIMIT - 199);                        // 199 < 2 × 100 → defer
+  let { r } = await w.run();
+  assert.equal(r.held, 'SWP');
+  assert.equal(w.header(s), null);
+  assert.deepEqual(w.stored(s), { n: 100, c: 0 }, 'sweep not run');
+  w.set(today(), LIMIT - 201);                        // 201 ≥ 200 → sweep (100) + header (1)
+  ({ r } = await w.run());
+  assert.equal(r.held, null);
+  assert.deepEqual(w.stored(s), { n: 100, c: 100 });
+  assert.equal(+w.state()[today()], LIMIT - 201 + 100 + 1, 'sweep and header counted');
+
+  // Re-fetch of an incomplete header month: the first-chunk DELETEs are counted (header 1 + 40 stale rows).
+  const w2 = world([{ ticker: 'RFT', rows: 60 }]);
+  const s2 = 'SRFT000000';
+  await w2.run();
+  w2.d1.backing.prepare(`DELETE FROM fund_holdings_monthly WHERE series_id = ? AND id > (SELECT MIN(id) + 39 FROM fund_holdings_monthly WHERE series_id = ?)`).run(s2, s2);
+  w2.d1.backing.prepare(`DELETE FROM holdings_pipeline_state WHERE key = ?`).run(today());
+  w2.set('etf_cursor_series', s2);
+  await w2.run();                                     // completeness check 40/60 → re-fetch from 0
+  assert.equal(+w2.state()[today()], 1 + 40 + 60 + 1, 'header DELETE 1 + rows DELETE 40 + inserts 60 + header 1');
+  assert.deepEqual(w2.stored(s2), { n: 60, c: 60 });
+});
+
+// D1 write-cost meter over the recording D1: rows_written as D1 bills it on the LIVE schema (7 secondary
+// indexes on fund_holdings_monthly, one of them partial on isin; AUTOINCREMENT → sqlite_sequence; header PK
+// autoindex + idx_snapshot_series). Per-statement model = CR §3 write model, which matches DATA2's measured
+// 9.0 per insert and 2.0 per status UPDATE. Everything else costs its changed rows.
+function meteredD1(d1) {
+  const norm = (q) => q.replace(/\s+/g, ' ').trim();
+  const B = d1.backing;
+  const model = (sql, p, res, pre) => {
+    const ch = res?.meta?.changes ?? 0;
+    if (/^INSERT INTO fund_holdings_monthly\b/.test(sql)) return ch * (1 + 6 + (p[5] != null ? 1 : 0) + 1);
+    if (/^DELETE FROM fund_holdings_monthly\b/.test(sql)) return pre.n * 7 + pre.isin;
+    if (/^UPDATE fund_holdings_monthly SET snapshot_status\b/.test(sql)) return ch * 2;
+    if (/^INSERT OR REPLACE INTO fund_snapshot_monthly\b/.test(sql)) return pre.exists ? 6 : 3;
+    if (/^DELETE FROM fund_snapshot_monthly\b/.test(sql)) return ch * 3;
+    return ch;
+  };
+  const preOf = (sql, p) => {
+    if (/^DELETE FROM fund_holdings_monthly WHERE series_id = \? AND report_month = \?$/.test(sql))
+      return B.prepare(`SELECT COUNT(*) n, COUNT(isin) isin FROM fund_holdings_monthly WHERE series_id = ? AND report_month = ?`).get(...p);
+    if (/^INSERT OR REPLACE INTO fund_snapshot_monthly\b/.test(sql))
+      return { exists: !!B.prepare(`SELECT 1 FROM fund_snapshot_monthly WHERE series_id = ? AND report_month = ?`).get(p[0], p[1]) };
+    return {};
+  };
+  const wrap = (st, sql, p = []) => ({
+    _st: st, _sql: sql, _p: p,
+    bind: (...q) => wrap(st.bind(...q), sql, q),
+    first: (c) => st.first(c), all: () => st.all(),
+    run: async () => { const pre = preOf(sql, p); const r = await st.run(); return { ...r, meta: { ...r.meta, rows_written: model(sql, p, r, pre) } }; },
+  });
+  return { ...d1, prepare: (q) => wrap(d1.prepare(q), norm(q)),
+    batch: async (list) => { const pres = list.map(s => preOf(s._sql, s._p)); const out = await d1.batch(list.map(s => s._st));
+      return out.map((r, i) => ({ ...r, meta: { ...r.meta, rows_written: model(list[i]._sql, list[i]._p, r, pres[i]) } })); } };
+}
+
+test('COST (7) writes per holding on the live-schema cost model: w / rows ≈ 9.0 (review §8 item 17; was 11.0)', async () => {
+  const out = {};
+  for (const n of [1000, 3000]) {
+    const w = world([{ ticker: 'MSR', rows: n }]);
+    const { r } = await w.run({ db: meteredD1(w.d1), measure: true });
+    assert.equal(r.per_etf[0].t, 'MSR');
+    out[n] = r.per_etf[0].w / n;
+  }
+  if (process.env.SUBREQ_REPORT) process.stdout.write(`WPH ${JSON.stringify(out)}\n`);
+  for (const v of Object.values(out)) assert.ok(v >= 9.0 && v < 9.01, `w/rows = ${v}`);
 });

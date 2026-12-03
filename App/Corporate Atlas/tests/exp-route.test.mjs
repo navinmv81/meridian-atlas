@@ -18,7 +18,7 @@ const worker = (await import(new URL('../src/entities-api.js', import.meta.url).
 const db = new DatabaseSync(':memory:');
 db.exec(SCHEMA);
 db.exec(SEED);
-// NOSNAP: 10,001 complete holdings (cap + 1) and no snapshot row → A1 must use COUNT(*) on the index range.
+// NOSNAP: 10,001 complete holdings (cap + 1) and a header with no holdings_count → A1 must use COUNT(*) on the index range.
 {
   const ins = db.prepare(`INSERT INTO fund_holdings_monthly (series_id, report_month, security_name, isin, weight_pct, snapshot_status)
                           VALUES ('SNOSNAP', '2026-04', 'Row', ?, 0.001, 'complete')`);
@@ -202,7 +202,7 @@ test('no holdings → 404 no_holdings (no_series_id / none_complete); unknown mo
   assert.equal(r.res.headers.get('Cache-Control'), 'no-store');
 });
 
-test('A1 (measured cap): 10,001 holdings → 422 too_large before aggregating; exactly 10,000 served; COUNT fallback without snapshot', async () => {
+test('A1 (measured cap): 10,001 holdings → 422 too_large before aggregating; exactly 10,000 served; COUNT fallback without a snapshot count', async () => {
   logs.length = 0;
   let r = await get('/api/exposure/etf/BIG');
   assert.equal(r.res.status, 422);
@@ -271,7 +271,7 @@ test('Cache API: 200 stored 24 h at the edge (browser 1 h); 404 no_holdings stor
     assert.equal(first.res.headers.get('Cache-Control'), 'public, max-age=3600');
     assert.equal(first.res.headers.get('x-exp-cache'), 'miss');
     const key = [...store.keys()].find(k => k.includes('/AAA/'));
-    assert.equal(key, 'https://exp-cache.meridian.internal/exp-1/g3/AAA/latest', 'W1R4 key = origin + contract + gen + symbol + month');
+    assert.equal(key, 'https://exp-cache.meridian.internal/exp-1/g4/AAA/latest', 'W1R4 key = origin + contract + gen + symbol + month');
     assert.equal(store.get(key).headers['cache-control'], 'public, max-age=86400');
     const second = await get('/api/exposure/etf/AAA');
     assert.equal(second.calls.length, 0, 'cached: 0 D1 calls');
@@ -341,8 +341,8 @@ test('W1R4 key: month vs no month differ; key carries contract and EXP_CACHE_GEN
     await get('/api/exposure/etf/AAA');
     await get('/api/exposure/etf/AAA?month=2026-03');
     assert.notEqual(seen[0], seen[1]);
-    assert.equal(seen[0], 'https://exp-cache.meridian.internal/exp-1/g3/AAA/latest');
-    assert.equal(seen[1], 'https://exp-cache.meridian.internal/exp-1/g3/AAA/2026-03');
+    assert.equal(seen[0], 'https://exp-cache.meridian.internal/exp-1/g4/AAA/latest');
+    assert.equal(seen[1], 'https://exp-cache.meridian.internal/exp-1/g4/AAA/2026-03');
     const src = readFileSync(new URL('../src/entities-api.js', import.meta.url), 'utf8');
     const gen = src.match(/const EXP_CACHE_GEN = '([^']+)'/)[1];
     for (const k of seen) assert.ok(k.includes(`/${gen}/`), `key contains EXP_CACHE_GEN (${gen})`);
@@ -600,6 +600,8 @@ test('W1R5 newest_stored_month: newest COMPLETE month across all ETFs; partial m
   assert.equal(r.body.newest_stored_month, '2026-04');
   db3.exec(`INSERT INTO fhm_base (series_id, report_month, security_name, isin, weight_pct, snapshot_status)
             VALUES ('S0FIRST', '2026-08', 'Row', 'ZN0000000002', 1, 'complete'), ('S0FIRST', '2026-01', 'Row', 'ZN0000000003', 1, 'complete')`);
+  // MA-DEC-HLD.COST: a month counts only with its header (written last by meridian-holdings).
+  db3.exec(`INSERT INTO fund_snapshot_monthly (series_id, report_month, holdings_count) VALUES ('S0FIRST', '2026-08', 1), ('S0FIRST', '2026-01', 1)`);
   r = await call('/api/exposure/etf/BBB');
   assert.equal(r.body.newest_stored_month, '2026-08', 'series sorting first (lowest id) is still reached by the skip-scan');
   assert.match(r.body.newest_stored_month, /^\d{4}-\d{2}$/);
@@ -621,3 +623,88 @@ test('W1R5 newest_stored_month: newest COMPLETE month across all ETFs; partial m
 
 // Note: newest_stored_month cannot be null on a 200 or 422 — those need a resolved complete month, which the
 // skip-scan always reaches. The SQL still yields NULL (not a bad string) if a stored month is not 'YYYY-MM'.
+
+// ---------- MA-DEC-HLD.COST (option 2): header-gated month probes — review §8 items 5, 6, 14; M2, M5 ----------
+
+function costDb() {
+  const d = new DatabaseSync(':memory:');
+  d.exec(SCHEMA);
+  d.exec(SEED);
+  return d;
+}
+const costCall = async (database, p) => {
+  calls = [];
+  const res = await worker.fetch(new Request(`https://api.test${p}`), { DB: d1(database) }, { waitUntil() {} });
+  return { res, body: await res.json(), calls: calls.slice() };
+};
+
+test('COST: old-writer state (header written first, rows still NULL) moves neither report_month nor newest_stored_month', async () => {
+  const d = costDb();
+  // OLD: complete 2026-03 with header; the old writer then starts 2026-09: header first, rows NULL (in progress).
+  d.exec(`INSERT INTO etf_master (ticker, name, series_id) VALUES ('OLD', 'Old-writer ETF', 'SZOLD');
+    INSERT INTO fund_snapshot_monthly (series_id, report_month, holdings_count) VALUES ('SZOLD', '2026-03', 1), ('SZOLD', '2026-09', 2);
+    INSERT INTO fund_holdings_monthly (series_id, report_month, security_name, isin, weight_pct, snapshot_status) VALUES
+      ('SZOLD', '2026-03', 'X Corp ord', 'US0000000X01', 100, 'complete'),
+      ('SZOLD', '2026-09', 'X Corp ord', 'US0000000X01', 60, NULL),
+      ('SZOLD', '2026-09', 'W Corp ord', 'US0000000W01', 40, NULL);`);
+  let r = await costCall(d, '/api/exposure/etf/OLD');
+  assert.equal(r.res.status, 200);
+  assert.equal(r.body.report_month, '2026-03', 'the in-progress header month is skipped (no complete row)');
+  assert.equal(r.body.previous_month, null);
+  assert.equal(r.body.newest_stored_month, '2026-04', 'the in-progress 2026-09 header does not move newest_stored_month');
+  assert.equal(r.body.holdings_count, 1, 'header of the served month, not of the in-progress one');
+  r = await costCall(d, '/api/exposure/etf/OLD?month=2026-09');
+  assert.equal(r.res.status, 404);
+  assert.equal(r.body.error, 'month_not_stored');
+  assert.equal(r.body.latest_month, '2026-03');
+  // The old writer finishes (UPDATE … 'complete'): now it is served and newest.
+  d.exec(`UPDATE fund_holdings_monthly SET snapshot_status = 'complete' WHERE series_id = 'SZOLD' AND report_month = '2026-09'`);
+  r = await costCall(d, '/api/exposure/etf/OLD');
+  assert.equal(r.body.report_month, '2026-09');
+  assert.equal(r.body.previous_month, '2026-03');
+  assert.equal(r.body.newest_stored_month, '2026-09');
+});
+
+test('COST: new-writer held month (rows complete, no header yet) is invisible to every probe until its header lands', async () => {
+  const d = costDb();
+  d.exec(`INSERT INTO etf_master (ticker, name, series_id) VALUES ('HLD', 'Held ETF', 'SZHLD'), ('NEWF', 'New fund', 'SZNEWF');
+    INSERT INTO fund_snapshot_monthly (series_id, report_month, holdings_count) VALUES ('SZHLD', '2026-02', 1);
+    INSERT INTO fund_holdings_monthly (series_id, report_month, security_name, isin, weight_pct, snapshot_status) VALUES
+      ('SZHLD', '2026-02', 'X Corp ord', 'US0000000X01', 100, 'complete'),
+      ('SZHLD', '2026-10', 'X Corp ord', 'US0000000X01', 100, 'complete'),
+      ('SZNEWF', '2026-11', 'X Corp ord', 'US0000000X01', 100, 'complete');`);
+  let r = await costCall(d, '/api/exposure/etf/HLD');
+  assert.equal(r.res.status, 200);
+  assert.equal(r.body.report_month, '2026-02', 'held 2026-10 (no header) is not served');
+  assert.equal(r.body.newest_stored_month, '2026-04', 'header-less complete rows never move newest_stored_month');
+  r = await costCall(d, '/api/exposure/etf/HLD?month=2026-10');
+  assert.equal(r.res.status, 404);
+  assert.equal(r.body.error, 'month_not_stored');
+  r = await costCall(d, '/api/exposure/etf/NEWF');
+  assert.equal(r.res.status, 404);
+  assert.deepEqual([r.body.error, r.body.reason], ['no_holdings', 'none_complete'], 'a fund with only a held month has nothing served');
+  // The writer finishes: header written last.
+  d.exec(`INSERT INTO fund_snapshot_monthly (series_id, report_month, holdings_count) VALUES ('SZHLD', '2026-10', 1)`);
+  r = await costCall(d, '/api/exposure/etf/HLD');
+  assert.equal(r.body.report_month, '2026-10');
+  assert.equal(r.body.previous_month, '2026-02');
+  assert.equal(r.body.newest_stored_month, '2026-10');
+});
+
+test('COST: plans — every month probe reads the header index + one covering EXISTS seek; ns first step is bounded (SEARCH, not SCAN)', async () => {
+  const r = await get('/api/exposure/etf/AAA');
+  const sql = r.calls[0].sql;
+  const plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...r.calls[0].params).map(p => p.detail);
+  assert.ok(!plan.some(d => /\bSCAN (fund_snapshot_monthly|s)\b/.test(d)), plan.join(' | '));
+  assert.ok(plan.some(d => /SEARCH s USING COVERING INDEX \w+ \(series_id>\?\)/.test(d)), 'ns first step: SEARCH (series_id>?)');
+  assert.ok(plan.some(d => /SEARCH s USING COVERING INDEX \w+ \(series_id<\?\)/.test(d)), 'ns step: SEARCH (series_id<?)');
+  assert.ok(plan.filter(d => /SEARCH f (EXISTS )?USING COVERING INDEX idx_holdings_status_series_month \(snapshot_status=\? AND series_id=\? AND report_month=\?\)/.test(d)).length >= 4,
+    'EXISTS complete-row probes are covering equality seeks');
+  assert.match(sql, /series_id > ''/);
+  assert.equal((sql.match(/FROM fund_snapshot_monthly s/g) || []).length, 5, 'latest, asked, ns ×2, previous_month');
+});
+
+test('COST: EXP_CACHE_GEN is g4 (R-EXP1 SQL changed)', () => {
+  const src = readFileSync(new URL('../src/entities-api.js', import.meta.url), 'utf8');
+  assert.equal(src.match(/const EXP_CACHE_GEN = '([^']+)'/)[1], 'g4');
+});

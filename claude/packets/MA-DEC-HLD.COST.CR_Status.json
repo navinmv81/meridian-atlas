@@ -1,0 +1,76 @@
+{
+  "packet": "MA-DEC-HLD.COST.CR",
+  "title": "Change request: cut writes per holding (index audit + status-UPDATE removal) — analysis only",
+  "state": "CLOSED",
+  "phase": "SPEC",
+  "rev": 7,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-DATA / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "ETF Product Lead — CR + report only",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-HLD.COST.CR_Control_v1.md",
+    "sha256": "4c9f5e3c55fd4549aee7e0b59f36663d14e4260be878a2947eae14c13e325a70"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-HLD.COST.CR_Task_v1.md",
+    "sha256": "987500512cb7362f54df9dd09efc1465b6d52a8b47bd62a07b865068b916e5b8"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-HLD.COST_Change_Request.md",
+      "claude/packets/MA-DEC-HLD.COST.CR_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "requirements": [
+    "C1b D1 cost cut",
+    "CLAUDE.md change-request rule"
+  ],
+  "reviewer": "MA-DEC-HLD.COST.CR.REVIEW, then Founder decision",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-03T21:05:57Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-03T20:25Z",
+    "words": "approve MA-DEC-HLD.COST.CR",
+    "control_sha256": "4c9f5e3c55fd4549aee7e0b59f36663d14e4260be878a2947eae14c13e325a70",
+    "task_sha256": "987500512cb7362f54df9dd09efc1465b6d52a8b47bd62a07b865068b916e5b8",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261203T202609Z-c005",
+    "mode": "interactive",
+    "session_id": "9cbafa9c-f304-49b0-8d85-5e7319c8300f",
+    "started": "2026-12-03T20:26:09Z",
+    "ended_by_session": "9cbafa9c-f304-49b0-8d85-5e7319c8300f",
+    "ended": "2026-12-03T20:35:54Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-HLD.COST.CR_Report.md",
+    "report_sha256": "e20381a8715a2986b869f8179a004c6f49b5b538f5de48e0070c5f96c62e9e6b"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1203-6. Read budget 2,000 rows; EXPLAIN + sqlite_master/sqlite_stat1 only.",
+  "main_lane_verification": {
+    "at": "2026-12-03T20:37:00Z",
+    "result": "Complete; 501 rows read (budget 2,000), 0 written, no table rows read; 0 scope violations; CR claude/packets/MA-DEC-HLD.COST_Change_Request.md + report e20381a8… . Recommends drop 4 zero-reader indexes + header-gated completion (c 11 → ≈5); all 4 drops effectively irreversible on Free (rebuild ≈0.7M writes, one statement, ≈7× the hard limit); reversible part alone c 11 → 9. Out-of-scope X1 High: public /api/etf-exposure plans a whole-table scan with a correlated MAX, uncached, est. ≥0.7M reads per call (not measured) — site-wide outage risk under the 5M hard limit; X2 partial months served by changes/overlap/compare."
+  },
+  "review": {
+    "by": "MA-DEC-HLD.COST.CR.REVIEW (Architect + ETF PL + Entities PL, session 5ad7f4c8…)",
+    "verdict": "PASS_WITH_NOTES",
+    "report_sha256_prefix": "f0bcecd5132e",
+    "sign_offs": "ETF PL SIGNED WITH CONDITIONS; Entities PL SIGNED WITH CONDITIONS",
+    "must_fix_into_build": "M1 sweep before header; M2 dual-condition month resolution (header + EXISTS complete row); M3 resume path checks header; M4 rollback order writer→readers (runbook); M5 bounded ns first step; M6 data-driven migration",
+    "copied_by": "Main Lane",
+    "at": "2026-12-03T21:05:57Z"
+  },
+  "closed_at": "2026-12-03T21:05:57Z",
+  "outcome": "CR delivered; option 2 chosen (DML-1203-8); reviewed PASS_WITH_NOTES; build packet carries M1–M6"
+}

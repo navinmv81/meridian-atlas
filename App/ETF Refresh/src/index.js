@@ -16,6 +16,29 @@ const CACHE_VERSION = "v9";
 // news.yahoo.com for the /search and /symbol routes further down).
 const PFETCH_ALLOWED_HOSTS = ['feeds.finance.yahoo.com', 'query2.finance.yahoo.com'];
 
+// MA-DEC-HLD.COST (option 2, header-gated completion; review M2). A fund-month is served only when its
+// fund_snapshot_monthly header exists AND it has 'complete' rows. meridian-holdings writes the header LAST
+// (after every row is in), so a held or in-progress month has no header and is skipped here. The EXISTS
+// half keeps this correct under the OLD writer too (header written first, rows NULL until the end), which is
+// live in the readers-first deploy window and after a writer-only rollback. Plans (D1): SEARCH
+// fund_snapshot_monthly COVERING idx_snapshot_series (series_id=?) + one covering EXISTS seek on
+// idx_holdings_status_series_month per header probed. Newest first; bind (series_id, how many months).
+const COMPLETE_MONTHS_SQL = `
+  SELECT s.report_month FROM fund_snapshot_monthly s
+  WHERE s.series_id = ?
+    AND EXISTS (SELECT 1 FROM fund_holdings_monthly f
+                WHERE f.snapshot_status = 'complete' AND f.series_id = s.series_id AND f.report_month = s.report_month)
+  ORDER BY s.report_month DESC LIMIT ?`;
+// Same rule for every series at once (exposure routes): each series' newest served month. One pass over the
+// header index; never a per-holding-row correlated MAX.
+const LATEST_COMPLETE_CTE = `
+  lm AS (
+    SELECT s.series_id, MAX(s.report_month) AS report_month
+    FROM fund_snapshot_monthly s
+    WHERE EXISTS (SELECT 1 FROM fund_holdings_monthly f
+                  WHERE f.snapshot_status = 'complete' AND f.series_id = s.series_id AND f.report_month = s.report_month)
+    GROUP BY s.series_id)`;
+
 /**
  * Builds meta.freshness and meta.coverage for a single ETF.
  * No additional D1 queries — all inputs come from fields already fetched.
@@ -292,17 +315,22 @@ export default {
 
         if (!etfRow) return json({ error: 'ETF not found' }, 404, corsHeaders);
 
-        // A1: latest month filtered to snapshot_status = 'complete'
+        // A1: latest served month (MA-DEC-HLD.COST: header + complete rows, COMPLETE_MONTHS_SQL)
         let targetMonth = month;
         if (!targetMonth) {
-          const latest = await env.DB.prepare(`
-            SELECT report_month FROM fund_holdings_monthly
-            WHERE series_id = ? AND snapshot_status = 'complete'
-            ORDER BY report_month DESC LIMIT 1
-          `).bind(etfRow.series_id).first();
+          const latest = await env.DB.prepare(COMPLETE_MONTHS_SQL).bind(etfRow.series_id, 1).first();
           if (!latest) return json({ error: 'No stored holdings yet', ticker: sym }, 404, corsHeaders);
           targetMonth = latest.report_month;
         }
+
+        const snapshot = await env.DB.prepare(`
+          SELECT net_assets, total_assets, holdings_count,
+                 monthly_return_1, filing_date, period_end
+          FROM fund_snapshot_monthly
+          WHERE series_id = ? AND report_month = ?
+        `).bind(etfRow.series_id, targetMonth).first();
+        // MA-DEC-HLD.COST review N1: ?month= names a month with no header → not served (held / in progress).
+        if (!snapshot) return json({ error: 'Month not stored', ticker: sym, month: targetMonth }, 404, corsHeaders);
 
         // A1: no LIMIT — full set. A2: include asset_cat for bond detection.
         const { results: holdings } = await env.DB.prepare(`
@@ -313,13 +341,6 @@ export default {
           WHERE series_id = ? AND report_month = ?
           ORDER BY weight_pct DESC
         `).bind(etfRow.series_id, targetMonth).all();
-
-        const snapshot = await env.DB.prepare(`
-          SELECT net_assets, total_assets, holdings_count,
-                 monthly_return_1, filing_date, period_end
-          FROM fund_snapshot_monthly
-          WHERE series_id = ? AND report_month = ?
-        `).bind(etfRow.series_id, targetMonth).first();
 
         // A4: data freshness based on filing date
         const holdingsAsOf = snapshot?.filing_date || null;
@@ -367,13 +388,9 @@ export default {
 
         if (!etfRow) return json({ error: 'ETF not found' }, 404, corsHeaders);
 
-        const months = await env.DB.prepare(`
-          SELECT DISTINCT report_month
-          FROM fund_holdings_monthly
-          WHERE series_id = ?
-          ORDER BY report_month DESC
-          LIMIT 2
-        `).bind(etfRow.series_id).all();
+        // MA-DEC-HLD.COST: the two newest served months (header + complete rows), not the newest two in
+        // fund_holdings_monthly whatever their state — that served partial months (CR §5, pre-existing).
+        const months = await env.DB.prepare(COMPLETE_MONTHS_SQL).bind(etfRow.series_id, 2).all();
 
         const monthList = (months.results || []).map(r => r.report_month);
         if (monthList.length < 2) {
@@ -487,9 +504,10 @@ export default {
         if (!etfA.series_id) return json({ error: `${symA} has no N-PORT data` }, 400, corsHeaders);
         if (!etfB.series_id) return json({ error: `${symB} has no N-PORT data` }, 400, corsHeaders);
 
+        // MA-DEC-HLD.COST: newest served month per fund (header + complete rows).
         const [monthA, monthB] = await Promise.all([
-          env.DB.prepare(`SELECT report_month FROM fund_holdings_monthly WHERE series_id = ? ORDER BY report_month DESC LIMIT 1`).bind(etfA.series_id).first(),
-          env.DB.prepare(`SELECT report_month FROM fund_holdings_monthly WHERE series_id = ? ORDER BY report_month DESC LIMIT 1`).bind(etfB.series_id).first(),
+          env.DB.prepare(COMPLETE_MONTHS_SQL).bind(etfA.series_id, 1).first(),
+          env.DB.prepare(COMPLETE_MONTHS_SQL).bind(etfB.series_id, 1).first(),
         ]);
 
         if (!monthA) return json({ error: `No stored holdings for ${symA} yet` }, 404, corsHeaders);
@@ -581,6 +599,7 @@ export default {
           return json({ error: 'At least 2 symbols required: ?symbols=SPY,IVV' }, 400, corsHeaders);
         }
 
+        const servedMonth = {};   // MA-DEC-HLD.COST: ticker → newest served month (header + complete rows)
         const results = await Promise.all(symbols.map(async sym => {
           const etf = await env.DB.prepare(
             `SELECT ticker, name, issuer, asset_class, index_name, series_id, net_assets, coverage_status, coverage_depth
@@ -597,29 +616,27 @@ export default {
              ORDER BY report_month DESC LIMIT 1`
           ).bind(etf.series_id || '').first();
 
+          // MA-DEC-HLD.COST: one month pick (header + complete rows) for top10 / countries / concentration and
+          // the pairwise overlap below — was a newest-month-of-any-status subquery in each statement.
+          const served = await env.DB.prepare(COMPLETE_MONTHS_SQL).bind(etf.series_id || '', 1).first();
+          const month = served?.report_month ?? null;
+          servedMonth[etf.ticker] = month;
+
           const top10 = await env.DB.prepare(
             `SELECT security_name, security_ticker, cusip, weight_pct, asset_cat
              FROM fund_holdings_monthly
-             WHERE series_id = ?
-               AND report_month = (
-                 SELECT report_month FROM fund_holdings_monthly
-                 WHERE series_id = ? ORDER BY report_month DESC LIMIT 1
-               )
+             WHERE series_id = ? AND report_month = ?
              ORDER BY weight_pct DESC LIMIT 10`
-          ).bind(etf.series_id || '', etf.series_id || '').all();
+          ).bind(etf.series_id || '', month).all();
 
           const countries = await env.DB.prepare(
             `SELECT issuer_country, SUM(weight_pct) as total_weight
              FROM fund_holdings_monthly
-             WHERE series_id = ?
-               AND report_month = (
-                 SELECT report_month FROM fund_holdings_monthly
-                 WHERE series_id = ? ORDER BY report_month DESC LIMIT 1
-               )
+             WHERE series_id = ? AND report_month = ?
                AND issuer_country IS NOT NULL
              GROUP BY issuer_country
              ORDER BY total_weight DESC LIMIT 5`
-          ).bind(etf.series_id || '', etf.series_id || '').all();
+          ).bind(etf.series_id || '', month).all();
 
           const concentration = await env.DB.prepare(
             `SELECT
@@ -629,14 +646,10 @@ export default {
              FROM (
                SELECT weight_pct, ROW_NUMBER() OVER (ORDER BY weight_pct DESC) as rn
                FROM fund_holdings_monthly
-               WHERE series_id = ?
-                 AND report_month = (
-                   SELECT report_month FROM fund_holdings_monthly
-                   WHERE series_id = ? ORDER BY report_month DESC LIMIT 1
-                 )
+               WHERE series_id = ? AND report_month = ?
                  AND weight_pct > 0
              )`
-          ).bind(etf.series_id || '', etf.series_id || '').first();
+          ).bind(etf.series_id || '', month).first();
 
           const etfOut = {
             ticker:          etf.ticker,
@@ -668,8 +681,10 @@ export default {
             const etfB = await env.DB.prepare(`SELECT series_id FROM etf_master WHERE ticker = ?`).bind(b.ticker).first();
             if (!etfA?.series_id || !etfB?.series_id) continue;
 
-            const monthA = a.snapshot.report_month;
-            const monthB = b.snapshot.report_month;
+            // MA-DEC-HLD.COST: the served month, not the newest header (which the old writer wrote first).
+            const monthA = servedMonth[a.ticker];
+            const monthB = servedMonth[b.ticker];
+            if (!monthA || !monthB) continue;
 
             const overlap = await env.DB.prepare(`
               SELECT SUM(MIN(aa.weight_pct, bb.weight_pct)) as overlap_pct
@@ -709,8 +724,9 @@ export default {
         }
 
         // Check that any holdings data exists at all
+        // MA-DEC-HLD.COST: any served month at all ⇔ any header (rows never precede a header being servable).
         const anyHoldings = await env.DB.prepare(
-          `SELECT 1 FROM fund_holdings_monthly WHERE snapshot_status = 'complete' LIMIT 1`
+          `SELECT 1 FROM fund_snapshot_monthly LIMIT 1`
         ).first();
 
         if (!anyHoldings) {
@@ -736,6 +752,9 @@ export default {
           } catch (_) { /* etf_aliases table may not exist yet — fall back to original */ }
 
           const rows = await env.DB.prepare(`
+            -- MA-DEC-HLD.COST: each series' newest served month (header + complete rows), resolved once
+            -- from the header index; replaces a per-row correlated MAX over fund_holdings_monthly.
+            WITH ${LATEST_COMPLETE_CTE}
             SELECT
               h.ticker        as etf_ticker,
               m.name          as etf_name,
@@ -747,14 +766,10 @@ export default {
               h.security_name,
               h.cusip,
               h.report_month
-            FROM fund_holdings_monthly h
+            FROM lm
+            CROSS JOIN fund_holdings_monthly h ON h.series_id = lm.series_id AND h.report_month = lm.report_month
             JOIN etf_master m ON m.ticker = h.ticker
-            WHERE h.report_month = (
-                SELECT MAX(report_month)
-                FROM fund_holdings_monthly
-                WHERE series_id = h.series_id
-                AND snapshot_status = 'complete'
-              )
+            WHERE 1
               AND (
                 UPPER(h.security_ticker) = ?
                 OR UPPER(h.security_name) LIKE ?
@@ -767,17 +782,16 @@ export default {
           exposureRows = rows.results || [];
 
           const agg = await env.DB.prepare(`
+            -- MA-DEC-HLD.COST: each series' newest served month (header + complete rows), resolved once
+            -- from the header index; replaces a per-row correlated MAX over fund_holdings_monthly.
+            WITH ${LATEST_COMPLETE_CTE}
             SELECT
               COUNT(DISTINCT h.ticker) as fund_count,
               SUM(m.net_assets)        as total_assets
-            FROM fund_holdings_monthly h
+            FROM lm
+            CROSS JOIN fund_holdings_monthly h ON h.series_id = lm.series_id AND h.report_month = lm.report_month
             JOIN etf_master m ON m.ticker = h.ticker
-            WHERE h.report_month = (
-                SELECT MAX(report_month)
-                FROM fund_holdings_monthly
-                WHERE series_id = h.series_id
-                AND snapshot_status = 'complete'
-              )
+            WHERE 1
               AND (
                 UPPER(h.security_ticker) = ?
                 OR UPPER(h.security_name) LIKE ?
@@ -830,6 +844,9 @@ export default {
 
         } else {
           const rows = await env.DB.prepare(`
+            -- MA-DEC-HLD.COST: each series' newest served month (header + complete rows), resolved once
+            -- from the header index; replaces a per-row correlated MAX over fund_holdings_monthly.
+            WITH ${LATEST_COMPLETE_CTE}
             SELECT
               h.ticker        as etf_ticker,
               m.name          as etf_name,
@@ -839,14 +856,10 @@ export default {
               SUM(h.weight_pct)     as country_weight,
               COUNT(*)              as holding_count,
               h.report_month
-            FROM fund_holdings_monthly h
+            FROM lm
+            CROSS JOIN fund_holdings_monthly h ON h.series_id = lm.series_id AND h.report_month = lm.report_month
             JOIN etf_master m ON m.ticker = h.ticker
-            WHERE h.report_month = (
-                SELECT MAX(report_month)
-                FROM fund_holdings_monthly
-                WHERE series_id = h.series_id
-                AND snapshot_status = 'complete'
-              )
+            WHERE 1
               AND UPPER(h.issuer_country) = ?
               AND h.weight_pct > 0
             GROUP BY h.ticker
@@ -857,17 +870,16 @@ export default {
           exposureRows = rows.results || [];
 
           const agg = await env.DB.prepare(`
+            -- MA-DEC-HLD.COST: each series' newest served month (header + complete rows), resolved once
+            -- from the header index; replaces a per-row correlated MAX over fund_holdings_monthly.
+            WITH ${LATEST_COMPLETE_CTE}
             SELECT
               COUNT(DISTINCT h.ticker) as fund_count,
               SUM(m.net_assets)        as total_assets
-            FROM fund_holdings_monthly h
+            FROM lm
+            CROSS JOIN fund_holdings_monthly h ON h.series_id = lm.series_id AND h.report_month = lm.report_month
             JOIN etf_master m ON m.ticker = h.ticker
-            WHERE h.report_month = (
-                SELECT MAX(report_month)
-                FROM fund_holdings_monthly
-                WHERE series_id = h.series_id
-                AND snapshot_status = 'complete'
-              )
+            WHERE 1
               AND UPPER(h.issuer_country) = ?
               AND h.weight_pct > 0
             GROUP BY h.ticker

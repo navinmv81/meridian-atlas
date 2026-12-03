@@ -1,0 +1,1064 @@
+const SEC_UA = "MeridianAtlas contact@meridianatlas.com";
+const SLEEP_MS = 200;             // delay between EDGAR HTTP fetches only
+const REPORT_MONTH_LOOKBACK = 1;  // newest public NPORT-P filing only (MA-DEC-HLD.CURSOR, C1b D1a; was 2)
+const PIPELINE_BATCH_SIZE = 20;    // ETFs per cron invocation
+
+// D1 db.batch() sends up to D1_BATCH_SIZE statements per HTTP round-trip (one subrequest).
+// 100 is the documented D1 batch ceiling per call.
+const D1_BATCH_SIZE = 100;
+
+// Free tier Workers: 50 subrequests per invocation (covers fetch + D1 calls combined).
+// Per-ETF overhead: ~2 fetch (EFTS + XML) + ~4 D1 checks + ~2 D1 writes = ~8 subrequests.
+// Fixed invocation overhead: ~4 (SELECTs, state writes) — reduced from ~5 8
+// August 2026 after removing the redundant per-invocation ALTER TABLE
+// (MA-AUG-004 root-cause fix, see runHoldingsPipeline() above).
+// That leaves ~37 batch slots per ETF per invocation = 3,700 rows max.
+// Using 35 as a safe margin — covers AGG (13,186 rows) in 4 cron cycles (~8 h).
+const MAX_BATCHES_PER_RUN = 35;
+
+const DAILY_WRITE_LIMIT = 80_000;
+const WRITE_COUNTER_PREFIX = 'writes_today_';
+
+// MA-DEC-HLD.CURSOR (C1b D1): the cursor is the series_id of the next fund to process, not a position.
+// etf_offset is still written (= the resolved position) for the heartbeat and the Ops views.
+// Fixed invocation overhead change: the cursor read is one IN query (was one key) → +0; the
+// etf_cursor_series save → +1; etf_cursor_stall / stall_<series> saves only on a zero-progress
+// hold or a stall (≤ +2 more). A partial fund now ends the batch, so no later fund's cost follows it.
+const CURSOR_SERIES_KEY = 'etf_cursor_series';
+const CURSOR_STALL_KEY = 'etf_cursor_stall';   // {"s": series_id, "n": consecutive zero-progress partial runs}
+const STALL_KEY_PREFIX = 'stall_';             // stall_<series_id>: errored for this pass by the stall breaker
+const STALL_RUNS = 3;
+
+function decodeXmlEntities(str) {
+  if (!str) return str;
+  return str
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'");
+}
+
+// ── Exports ───────────────────────────────────────────────────────────────────
+
+import { heartbeat, cronTrigger } from './ops-heartbeat.js';   // MA-OCT-002b B2
+export default {
+  async scheduled(event, env, ctx) {
+    // MA-OCT-002b B2/B3 (spec 002 §12, §9): end-only by default (1 subrequest); OPS_HEARTBEAT_START="true"
+    // adds the start event once B-2 has measured room. Inert until the ingest secret is set.
+    const hb = heartbeat(env, ctx, { jobId: 'cf.meridian-holdings', trigger: cronTrigger(event), endOnly: env.OPS_HEARTBEAT_START !== 'true' });
+    hb.start();
+    ctx.waitUntil(runHoldingsPipeline(env, { measure: hb.enabled })
+      .then(r => hb.end(...holdingsEvent(r)), err => { hb.fail(err); throw err; }));
+  },
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (url.pathname === '/run') {
+      // Known Issue 22.18 fix (2026-08-30 Known Issue 22.12 review): shared-secret
+      // header check, checked before any hold/budget logic so an unauthenticated
+      // caller learns nothing about either — same pattern as entities-enrich's
+      // RUN_AUTH_SECRET (MA-SEP-010, Known Issue 22.13), distinct secret/header
+      // name so the two Workers' secrets are never interchangeable.
+      // `!env.HOLDINGS_RUN_AUTH_SECRET` fails closed if the binding is ever
+      // missing (misconfigured deploy), rather than two undefined values
+      // comparing equal and letting an unauthenticated call through.
+      const providedSecret = request.headers.get('X-Holdings-Run-Secret');
+      if (!env.HOLDINGS_RUN_AUTH_SECRET || providedSecret !== env.HOLDINGS_RUN_AUTH_SECRET) {
+        return new Response(JSON.stringify({ ok: false, message: 'Unauthorized' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+      ctx.waitUntil(runHoldingsPipeline(env));
+      return new Response(JSON.stringify({ ok: true, message: 'Pipeline triggered' }), {
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    return new Response('Holdings Pipeline Worker', { status: 200 });
+  }
+};
+
+// ── Main pipeline ─────────────────────────────────────────────────────────────
+
+export async function runHoldingsPipeline(env, { measure = false } = {}) {
+  const db = env.DB;
+
+  // Emergency stop — checked first, before any other work. See checkHold() above.
+  if (await checkHold(db)) {
+    console.log('holdings-pipeline: hold_all_jobs is set — skipping run.');
+    return { skipped: 'hold' };
+  }
+
+  const startTime = new Date().toISOString();
+
+  // REMOVED 8 August 2026 (MA-AUG-004 root-cause fix): this Worker ran an
+  // unconditional `ALTER TABLE ... ADD COLUMN snapshot_status` on every single
+  // invocation (scheduled and /run), relying on the try/catch to silently
+  // swallow the "duplicate column" error after the column's first successful
+  // add. The column has been live since then and is now tracked properly in
+  // migrations/a1-a4-upgrade.sql (line 8) — this runtime ALTER TABLE was pure
+  // redundant defensive code, not the real mechanism, and had been a no-op
+  // costing one wasted subrequest/write-attempt on every invocation since.
+  // Verified via a read-only SELECT against the live column before removal.
+
+  await setPipelineState(db, 'last_full_run', startTime);
+
+  // Get all deep-coverage ETFs with series_id from etf_master
+  const { results: etfs } = await db.prepare(`
+    SELECT ticker, series_id, cik, name
+    FROM etf_master
+    WHERE has_nport = 1
+      AND series_id IS NOT NULL
+      AND LOWER(coverage_status) = 'deep'
+    ORDER BY net_assets DESC NULLS LAST
+  `).all();
+
+  const total = etfs.length;
+
+  // MA-DEC-HLD.CURSOR item 1: resolve the cursor by series_id in today's order, so an etf_master
+  // order change (new fund, downgrade, net_assets move) neither skips nor re-checks funds.
+  // One query reads the cursor series, the legacy offset and the stall counter.
+  const { results: cursorRows } = await db.prepare(
+    `SELECT key, value FROM holdings_pipeline_state WHERE key IN ('etf_offset', '${CURSOR_SERIES_KEY}', '${CURSOR_STALL_KEY}')`
+  ).all();
+  const cursorState = Object.fromEntries((cursorRows || []).map(r => [r.key, r.value]));
+  const { offset, fallback: cursorFallback } = resolveCursor(etfs, cursorState);
+  if (cursorFallback) {
+    console.log(`Holdings cursor: series ${cursorFallback === 'unset' ? 'unset' : `${cursorState[CURSOR_SERIES_KEY]} not in the list`}` +
+      ` — fell back to etf_offset ${cursorState.etf_offset ?? '(none)'} → position ${offset}`);
+  }
+  const stallBefore = parseStall(cursorState[CURSOR_STALL_KEY]);
+
+  const batch = etfs.slice(offset, offset + PIPELINE_BATCH_SIZE);
+  console.log(`Holdings pipeline: processing ETFs ${offset}–${offset + batch.length} of ${total}`);
+
+  // Invocation-level write guard — skip if daily budget already approached
+  // FIXED 2 August 2026 (Fix 2 / MA-AUG-004, Architect review completed):
+  // this check alone only ran once per ETF, before it starts, which was the
+  // gap flagged here since 28 July — a single large ETF's full insert loop
+  // in storeHoldings() (up to 35 batches x ~9x multiplier, ~31,500 real
+  // rows_written) had no checkpoint inside it, so one big ETF could carry
+  // the day's total well past DAILY_WRITE_LIMIT before the next ETF's
+  // pre-check ever fired. storeHoldings()'s own insert loop now checks the
+  // real running total after every batch (via incrementWriteCount()'s
+  // returned value) and breaks early if the limit is hit — see that
+  // function for the actual mid-loop checkpoint. This outer check remains
+  // as the cheap first line of defense before even starting a new ETF.
+  const todayWrites = await getTodayWriteCount(db);
+  if (todayWrites >= DAILY_WRITE_LIMIT) {
+    console.log(
+      `Daily write limit approached (${todayWrites} rows). ` +
+      `Skipping new ETF processing until UTC reset.`
+    );
+    await setPipelineState(
+      db,
+      'last_run_status',
+      `write_limit:${todayWrites}:skipped`
+    );
+    return { skipped: 'budget', offset, total, writes_today: todayWrites };
+  }
+
+  let completedCount = 0; // positions the cursor moves past this invocation (done, no filings, errored, stalled)
+  let errors = 0;
+  const perEtf = [];      // MA-OCT-002b B3 (b): [{t, w}] from the counter reads this loop already makes
+  const noFilings = [];   // item 4: tickers whose EFTS search had no NPORT-P hit
+  let held = null;        // item 2: the partial fund the cursor stays on, {etf, rows}
+
+  for (const etf of batch) {
+    // Per-ETF write guard — stop starting new ETFs if limit reached mid-batch
+    const writesBeforeEtf = await getTodayWriteCount(db);
+    if (perEtf.length) perEtf[perEtf.length - 1].w = writesBeforeEtf - perEtf[perEtf.length - 1].before;
+    if (writesBeforeEtf >= DAILY_WRITE_LIMIT) {
+      console.log(
+        `Write limit reached mid-batch at ${writesBeforeEtf} rows. ` +
+        `Completing current ETF only — no new ETFs this invocation.`
+      );
+      break;
+    }
+
+    perEtf.push({ t: etf.ticker, before: writesBeforeEtf, w: null });
+    try {
+      const res = await processEtfHoldings(db, etf);
+      if (!res.done) {
+        // MA-DEC-HLD.CURSOR item 2: a partial fund ends the batch. It has a saved resume key
+        // (offset_<ticker>_<month>); the cursor stays on it, so the next run resumes it first.
+        held = { etf, rows: res.rows };
+        break;
+      }
+      completedCount++;
+      if (res.noFilings) noFilings.push(etf.ticker);
+    } catch (e) {
+      console.error(`Pipeline error for ${etf.ticker}:`, e.message);
+      errors++;
+      completedCount++; // advance past a hard-errored ETF to avoid an infinite retry loop
+    }
+    // Rate limit between EDGAR fetches
+    await new Promise(r => setTimeout(r, SLEEP_MS));
+  }
+
+  // MA-DEC-HLD.CURSOR item 3 — stall breaker. The same fund held with zero new rows in
+  // STALL_RUNS consecutive runs is marked errored for this pass (stall_<series>) and passed.
+  // A hold with progress resets the count; a run that never reached the fund leaves it as is.
+  let stallAfter = stallBefore;
+  let stalled = null;
+  if (held) {
+    const s = held.etf.series_id;
+    const n = held.rows > 0 ? 0 : (stallBefore && stallBefore.s === s ? stallBefore.n : 0) + 1;
+    if (n >= STALL_RUNS) {
+      stalled = { t: held.etf.ticker, s };
+      console.log(`Stall: ${held.etf.ticker} (${s}) held with 0 new rows for ${n} runs — errored for this pass, cursor moves past it.`);
+      await setPipelineState(db, STALL_KEY_PREFIX + s, JSON.stringify({ at: startTime, runs: n, ticker: held.etf.ticker }));
+      errors++;
+      completedCount++;
+      held = null;
+      stallAfter = null;
+    } else {
+      stallAfter = n > 0 ? { s, n } : null;
+    }
+  } else if (completedCount > 0) {
+    stallAfter = null;   // the cursor moved: any count belonged to a fund now behind it
+  }
+  if (JSON.stringify(stallAfter) !== JSON.stringify(stallBefore)) {
+    await setPipelineState(db, CURSOR_STALL_KEY, stallAfter ? JSON.stringify(stallAfter) : '');
+  }
+
+  // Funds are processed in order and the batch ends at the first partial one, so the
+  // positions moved past are contiguous: offset + completedCount is the first unfinished fund.
+  const newOffset = offset + completedCount;
+  const passComplete = completedCount > 0 && newOffset >= total;
+  await setPipelineState(db, 'etfs_processed', completedCount.toString());
+  await setPipelineState(db, CURSOR_SERIES_KEY, etfs[passComplete ? 0 : newOffset]?.series_id ?? '');
+  if (passComplete) {
+    await setPipelineState(db, 'etf_offset', '0');
+    await setPipelineState(db, 'last_run_status', `complete:${completedCount}ok:${errors}err`);
+    console.log(`Pipeline pass complete. Total ETFs: ${total}. Offset reset to 0.`);
+  } else {
+    await setPipelineState(db, 'etf_offset', newOffset.toString());
+    await setPipelineState(db, 'last_run_status', `running:${newOffset}/${total}:partial:${batch.length - completedCount}`);
+    console.log(`Batch done. Offset: ${newOffset}/${total}. Moved past: ${completedCount}, Held: ${held ? held.etf.ticker : 'none'}, Errors: ${errors}, No filings: ${noFilings.length}`);
+  }
+
+  // One extra counter read, only when a heartbeat will carry it: last ETF's cost + writes_today_after (B3 (a)/(b)).
+  // ETF-PL C-1 (MA-OCT-002b.SIGNE): AFTER the etf_offset / last_run_status saves, so near the 50-subrequest limit
+  // it can never cost the cursor save; a failure only drops the measurement.
+  let writesAfter = null;
+  if (measure && perEtf.length) {
+    try { writesAfter = await getTodayWriteCount(db); perEtf[perEtf.length - 1].w = writesAfter - perEtf[perEtf.length - 1].before; }
+    catch (err) { console.log(`holdings-pipeline: post-run counter read failed (${err && err.message}); heartbeat sent without it.`); }
+  }
+
+  return { offset, offset_after: passComplete ? 0 : newOffset, total, attempted: batch.length, completed: completedCount,
+           errors, complete: passComplete, writes_today: todayWrites, writes_today_after: writesAfter,
+           per_etf: perEtf.map(({ t, w }) => ({ t, w })),
+           // B3 (b): the next batch's tickers, so Ops can predict its cost without reading ETF tables.
+           next: (passComplete ? etfs.slice(0, PIPELINE_BATCH_SIZE) : etfs.slice(newOffset, newOffset + PIPELINE_BATCH_SIZE)).map(e => e.ticker),
+           // MA-DEC-HLD.CURSOR: what the cursor did this run (items 1–4).
+           held: held ? held.etf.ticker : null, stalled, no_filings: noFilings, cursor_fallback: cursorFallback };
+}
+
+// MA-DEC-HLD.CURSOR item 1: position of the cursor fund in today's order. The saved series wins;
+// if it is unset or no longer in the list, fall back to etf_offset clamped to the list.
+export function resolveCursor(etfs, state) {
+  const total = etfs.length;
+  const series = state?.[CURSOR_SERIES_KEY];
+  if (series) {
+    const i = etfs.findIndex(e => e.series_id === series);
+    if (i >= 0) return { offset: i, fallback: null };
+  }
+  const raw = parseInt(state?.etf_offset || '0', 10);
+  const offset = total === 0 ? 0 : Math.min(Math.max(Number.isFinite(raw) ? raw : 0, 0), total - 1);
+  return { offset, fallback: series ? 'missing' : 'unset' };
+}
+
+function parseStall(v) {
+  if (!v) return null;
+  try { const o = JSON.parse(v); return o && typeof o.s === 'string' && Number.isInteger(o.n) ? { s: o.s, n: o.n } : null; }
+  catch { return null; }
+}
+
+// ── Per-ETF processing ────────────────────────────────────────────────────────
+
+// Returns { done, rows, noFilings }. done === false only when the newest month was left partial
+// (it has a saved resume key); rows = holdings rows inserted for it this run.
+async function processEtfHoldings(db, etf) {
+  const { ticker, series_id, cik } = etf;
+
+  // Find latest NPORT-P filings via EFTS
+  const eftsUrl = `https://efts.sec.gov/LATEST/search-index?q=%22${series_id}%22&forms=NPORT-P&dateRange=custom&startdt=2024-01-01`;
+  const searchRes = await fetch(eftsUrl, {
+    headers: { "User-Agent": SEC_UA, "Accept": "application/json" }
+  });
+
+  if (!searchRes.ok) {
+    throw new Error(`EFTS search failed: ${searchRes.status}`);
+  }
+
+  const searchData = await searchRes.json();
+  const hits = searchData?.hits?.hits;
+  if (!hits || hits.length === 0) {
+    // MA-DEC-HLD.CURSOR item 4: no NPORT-P hit (e.g. the C… pseudo series of SPY, DIA, MDY) is done
+    // for this pass. It used to return undefined, which never counted as complete.
+    console.log(`no_filings: ${ticker} (${series_id}) — no NPORT-P hit on EFTS; done for this pass`);
+    return { done: true, rows: 0, noFilings: true };
+  }
+
+  // Sort by date descending — process latest N months
+  hits.sort((a, b) =>
+    new Date(b._source.file_date) - new Date(a._source.file_date)
+  );
+
+  for (const hit of hits.slice(0, REPORT_MONTH_LOOKBACK)) {
+    const adsh = hit._source.adsh;
+    const fileDate = hit._source.file_date;
+    const periodEnding = hit._source.period_ending || '';
+
+    // Derive report_month from period_ending (YYYY-MM-DD → YYYY-MM)
+    const reportMonth = periodEnding
+      ? periodEnding.substring(0, 7)
+      : fileDate.substring(0, 7);
+
+    // Per-ETF-month resume offset key: 'offset_{ticker}_{reportMonth}'
+    // Exists and > 0 while an insert is in progress across cron cycles.
+    const offsetKey = `offset_${ticker}_${reportMonth}`;
+    const offsetRow = await db.prepare(
+      `SELECT value FROM holdings_pipeline_state WHERE key = ?`
+    ).bind(offsetKey).first();
+    const insertOffset = parseInt(offsetRow?.value || '0', 10);
+
+    if (insertOffset === 0 && !offsetRow) {
+      // No resume in progress — check if this ETF/month is already fully complete
+      const existing = await db.prepare(`
+        SELECT series_id, holdings_count FROM fund_snapshot_monthly
+        WHERE series_id = ? AND report_month = ?
+      `).bind(series_id, reportMonth).first();
+
+      if (existing) {
+        const storedRow = await db.prepare(`
+          SELECT COUNT(*) as n FROM fund_holdings_monthly
+          WHERE series_id = ? AND report_month = ?
+        `).bind(series_id, reportMonth).first();
+        const storedCount   = storedRow?.n              || 0;
+        const expectedCount = existing.holdings_count   || 0;
+        if (expectedCount > 0 && storedCount >= expectedCount) continue; // fully complete
+        console.log(`Incomplete snapshot for ${ticker} ${reportMonth}: ${storedCount}/${expectedCount} — re-fetching`);
+      }
+    } else {
+      console.log(`Resuming ${ticker} ${reportMonth} from row ${insertOffset}`);
+    }
+
+    // Fetch the holdings XML
+    const filerCik = parseInt(hit._source.ciks[0], 10).toString();
+    const accNoDashes = adsh.replace(/-/g, '');
+    const xmlUrl = `https://www.sec.gov/Archives/edgar/data/${filerCik}/${accNoDashes}/primary_doc.xml`;
+
+    await new Promise(r => setTimeout(r, SLEEP_MS));
+    const xmlRes = await fetch(xmlUrl, { headers: { "User-Agent": SEC_UA } });
+    if (!xmlRes.ok) continue;
+
+    const xml = await xmlRes.text();
+    if (!xml.includes(series_id)) continue;
+
+    const { done, nextOffset } = await storeHoldings(
+      db, series_id, ticker, reportMonth, fileDate, xml, insertOffset
+    );
+
+    if (done) {
+      // Clear the resume offset key — this ETF/month is complete
+      await db.prepare(
+        `DELETE FROM holdings_pipeline_state WHERE key = ?`
+      ).bind(offsetKey).run();
+      return { done: true, rows: nextOffset - insertOffset, noFilings: false };
+    } else {
+      // Save progress so the next cron cycle resumes from here
+      await setPipelineState(db, offsetKey, nextOffset.toString());
+      console.log(`${ticker} ${reportMonth}: inserted up to row ${nextOffset}, will resume next cycle`);
+      return { done: false, rows: nextOffset - insertOffset, noFilings: false };
+    }
+  }
+
+  return { done: true, rows: 0, noFilings: false }; // all months skipped (complete, XML unavailable) — counts as complete for cursor purposes
+}
+
+// ── Parse & store ─────────────────────────────────────────────────────────────
+
+export async function storeHoldings(db, series_id, ticker, reportMonth, fileDate, xml, insertOffset = 0) {
+  // Lightweight tag extractor — text content only
+  const getTag = (src, tag) => {
+    const m = src.match(
+      new RegExp(`<(?:[\\w-]+:)?${tag}(?:\\s[^>]*)?>([^<]*)</(?:[\\w-]+:)?${tag}>`, 'i')
+    );
+    return m ? m[1].trim() : null;
+  };
+
+  // ── Fund-level data ──
+  const netAssets = parseFloat(getTag(xml, 'netAssets') || '0') || 0;
+  const totAssets = parseFloat(getTag(xml, 'totAssets') || '0') || 0;
+  const totLiabs  = parseFloat(getTag(xml, 'totLiabs')  || '0') || 0;
+  const repPdEnd  = getTag(xml, 'repPdEnd') || '';
+
+  // Monthly returns — rtn1/rtn2/rtn3 attributes on monthlyTotReturn elements
+  const returnMatches = [...xml.matchAll(/rtn1="([^"]+)"/g)];
+  const rtn1 = returnMatches[0] ? parseFloat(returnMatches[0][1]) : null;
+  const rtn2Match = xml.match(/rtn2="([^"]+)"/);
+  const rtn3Match = xml.match(/rtn3="([^"]+)"/);
+  const rtn2 = rtn2Match ? parseFloat(rtn2Match[1]) : null;
+  const rtn3 = rtn3Match ? parseFloat(rtn3Match[1]) : null;
+
+  const derivativesFlag = xml.includes('<derivativeInfo>') ? 1 : 0;
+  const lendingFlag     = xml.includes('<securityLending>') ? 1 : 0;
+
+  // ── Parse holdings ──
+  const holdingsRegex = /<(?:[\w-]+:)?invstOrSec(?:\s[^>]*)?>([\s\S]*?)<\/(?:[\w-]+:)?invstOrSec>/gi;
+  const holdings = [];
+  let match;
+
+  while ((match = holdingsRegex.exec(xml)) !== null) {
+    const block = match[1];
+
+    const secName   = decodeXmlEntities(getTag(block, 'name') || getTag(block, 'title') || 'Unknown');
+    const cusip     = getTag(block, 'cusip');
+    const isinMatch = block.match(/isin\s+value="([^"]+)"/i);
+    const isin      = isinMatch ? isinMatch[1] : null;
+    const secTicker = getTag(block, 'ticker');
+    const balance   = parseFloat(getTag(block, 'balance') || '0') || null;
+    const valUSD    = parseFloat(getTag(block, 'valUSD')   || '0') || null;
+    const pctVal    = parseFloat(getTag(block, 'pctVal')   || '0') || null;
+
+    // Asset category — attribute format takes priority over child tag
+    const assetCondMatch = block.match(
+      /<(?:[\w-]+:)?assetConditional[^>]*\sassetCat="([^"]+)"/i
+    );
+    const assetCat = assetCondMatch
+      ? assetCondMatch[1]
+      : getTag(block, 'assetCat');
+
+    const country    = getTag(block, 'invCountry');
+    const restricted = getTag(block, 'isRestrictedSec') === 'Y' ? 1 : 0;
+
+    holdings.push({
+      security_name:   secName,
+      cusip,
+      isin,
+      security_ticker: secTicker ? secTicker.toUpperCase() : null,
+      position_value:  valUSD,
+      weight_pct:      pctVal,
+      shares:          balance,
+      asset_cat:       assetCat || 'OTHER',
+      issuer_country:  country,
+      is_restricted:   restricted
+    });
+  }
+
+  if (holdings.length === 0) return { done: true, nextOffset: 0 };
+
+  // First run only (insertOffset === 0): write the snapshot header and clear any
+  // stale rows. On resume runs these are already in place — skip to save subrequests.
+  if (insertOffset === 0) {
+    await db.prepare(`
+      INSERT OR REPLACE INTO fund_snapshot_monthly
+        (series_id, report_month, ticker, net_assets, total_assets,
+         total_liabilities, holdings_count, monthly_return_1,
+         monthly_return_2, monthly_return_3, derivatives_flag,
+         securities_lending_flag, filing_date, period_end)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).bind(
+      series_id, reportMonth, ticker, netAssets, totAssets,
+      totLiabs, holdings.length, rtn1, rtn2, rtn3,
+      derivativesFlag, lendingFlag, fileDate, repPdEnd
+    ).run();
+
+    await db.prepare(`
+      DELETE FROM fund_holdings_monthly WHERE series_id = ? AND report_month = ?
+    `).bind(series_id, reportMonth).run();
+  }
+
+  // Insert holdings[insertOffset..] in batches of D1_BATCH_SIZE (one subrequest per batch).
+  // snapshot_status is NULL during insert — the API's WHERE snapshot_status = 'complete'
+  // filter returns nothing until the final UPDATE, so partial data is never served.
+  // Stop after MAX_BATCHES_PER_RUN batch calls to stay within free-tier subrequest limit.
+  let batchesUsed = 0;
+  let rowCursor = insertOffset;
+
+  while (rowCursor < holdings.length && batchesUsed < MAX_BATCHES_PER_RUN) {
+    const chunk = holdings.slice(rowCursor, rowCursor + D1_BATCH_SIZE);
+    const batchResults = await db.batch(
+      chunk.map(h =>
+        db.prepare(`
+          INSERT INTO fund_holdings_monthly
+            (series_id, report_month, ticker, security_name, cusip, isin,
+             security_ticker, position_value, weight_pct, shares,
+             asset_cat, issuer_country, is_restricted, snapshot_status)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+        `).bind(
+          series_id, reportMonth, ticker,
+          h.security_name, h.cusip, h.isin, h.security_ticker,
+          h.position_value, h.weight_pct, h.shares,
+          h.asset_cat, h.issuer_country, h.is_restricted
+        )
+      )
+    );
+    // FIXED 2026-07-25: was incrementing by chunk.length (logical rows),
+    // not Cloudflare's actual billed rows_written. Confirmed empirically
+    // that D1 meters ~9 rows_written per logical row on this table (index
+    // maintenance + the snapshot_status update below), so the guard was
+    // comparing the wrong unit against DAILY_WRITE_LIMIT and never tripped
+    // until real usage was ~7x the free-tier daily cap. Sum the batch's own
+    // reported meta.rows_written instead — same unit the cap is defined in.
+    const realWritten = batchResults.reduce((sum, r) => sum + (r?.meta?.rows_written || 0), 0);
+    const runningTotal = await incrementWriteCount(db, realWritten);
+    rowCursor += chunk.length;
+    batchesUsed++;
+
+    // FIXED 2 August 2026 (Fix 2 / MA-AUG-004): mid-loop write checkpoint —
+    // the two existing guards (once per batch-of-ETFs, once per ETF) only
+    // check headroom BEFORE a large ETF's insert loop starts. A single large
+    // ETF (e.g. AGG, 13,186 rows) can still carry the day's total well past
+    // DAILY_WRITE_LIMIT inside this while loop before either outer guard
+    // ever runs again. Using the real ground-truth runningTotal returned by
+    // incrementWriteCount() (same D1-metered meta.rows_written this file
+    // already fixed once before, not an estimate) — stop immediately if the
+    // limit is hit, leaving rowCursor short of holdings.length so the
+    // existing done/nextOffset/offsetKey resume path (below) picks this
+    // exact position back up next invocation. No data loss, no duplicate
+    // inserts — this is the same resumable mechanism already used when
+    // MAX_BATCHES_PER_RUN is hit, just triggered by a real budget check
+    // instead of a fixed batch count.
+    if (runningTotal >= DAILY_WRITE_LIMIT) {
+      console.log(
+        `[holdings-pipeline] Daily write limit reached mid-run (${runningTotal}/${DAILY_WRITE_LIMIT}) ` +
+        `after batch ${batchesUsed} for ${ticker} ${reportMonth} — stopping at row ${rowCursor} of ` +
+        `${holdings.length}. Will resume from this offset next invocation.`
+      );
+      break;
+    }
+  }
+
+  const done = rowCursor >= holdings.length;
+
+  // Known Issue 22.19 fix (2026-08-30 Known Issue 22.12 review): pre-check before
+  // the mark-complete UPDATE, not just an after-the-fact count.
+  //
+  // ACTUAL FAILURE MODE (diagnosed this session, not just flagged): `done` is
+  // computed purely from rowCursor vs holdings.length — it has no idea whether
+  // the mid-loop budget checkpoint above just fired on this exact last batch.
+  // When an ETF/month's FINAL insert batch (the one that makes rowCursor reach
+  // holdings.length) is also the batch whose runningTotal crosses
+  // DAILY_WRITE_LIMIT, the `if (runningTotal >= DAILY_WRITE_LIMIT) break;` above
+  // fires, but `done` still evaluates true (rowCursor already reached the end),
+  // so this UPDATE — which was never itself budget-checked, only counted after
+  // — ran unconditionally immediately after the guard had just signaled the
+  // day's budget was exhausted. This is the concrete mechanism, not a guess:
+  // the guard's granularity is per-100-row-insert-batch, but this one
+  // all-rows-at-once UPDATE sits entirely outside that granularity.
+  //
+  // Fix: check real current budget before issuing the UPDATE. If already at/over
+  // limit, defer — return done:false with the same rowCursor (already at
+  // holdings.length), so the resume path re-enters this exact function next cron
+  // cycle, skips the insert while loop entirely (rowCursor is already at the
+  // end), and retries just this mark-complete step once budget resets.
+  if (done) {
+    const writesBeforeMarkComplete = await getTodayWriteCount(db);
+    if (writesBeforeMarkComplete >= DAILY_WRITE_LIMIT) {
+      console.log(
+        `[holdings-pipeline] Deferring mark-complete for ${ticker} ${reportMonth} — ` +
+        `${writesBeforeMarkComplete}/${DAILY_WRITE_LIMIT} writes today, all ${holdings.length} ` +
+        `rows already inserted but snapshot_status stays NULL until budget resets.`
+      );
+      return { done: false, nextOffset: rowCursor };
+    }
+
+    // All rows inserted — atomically mark complete. Only now does the API serve them.
+    // FIXED 2026-07-25: this single UPDATE touches every holdings row for
+    // this ETF/month, so its rows_written is not negligible — confirmed via
+    // Cloudflare dashboard that this one statement accounted for ~102,480 of
+    // a day's rows_written across just 30 executions (~3,416/call), yet it
+    // was never counted toward the write guard at all. Now counted.
+    const markCompleteResult = await db.prepare(`
+      UPDATE fund_holdings_monthly
+      SET snapshot_status = 'complete'
+      WHERE series_id = ? AND report_month = ?
+    `).bind(series_id, reportMonth).run();
+    await incrementWriteCount(db, markCompleteResult?.meta?.rows_written || 0);
+    console.log(`Stored all ${holdings.length} holdings for ${ticker} ${reportMonth}`);
+
+    // AUM boundary check — downgrade sub-$200M ETFs after first successful ingestion
+    if (netAssets > 0 && netAssets < 200_000_000) {
+      await db.prepare(`
+        UPDATE etf_master
+        SET coverage_status = 'directory'
+        WHERE series_id = ?
+        AND LOWER(coverage_status) = 'deep'
+      `).bind(series_id).run();
+      console.log(
+        `Downgraded ${series_id} to directory — ` +
+        `net_assets ${netAssets} below $200M threshold`
+      );
+    }
+
+    // v2: Update coverage_depth after successful ingestion
+    // Runs once per ETF per ingestion cycle — never inside the holding-row insert loop
+    try {
+      const monthResult = await db.prepare(
+        `SELECT COUNT(DISTINCT report_month) as month_count
+         FROM fund_holdings_monthly
+         WHERE series_id = ?`
+      ).bind(series_id).first();
+
+      const monthCount = monthResult?.month_count ?? 0;
+      const coverageDepth = monthCount === 0 ? null
+        : monthCount === 1 ? 1
+        : monthCount < 6  ? 2
+        : 3;
+
+      if (coverageDepth !== null) {
+        await db.prepare(
+          `UPDATE etf_master SET coverage_depth = ? WHERE series_id = ?`
+        ).bind(coverageDepth, series_id).run();
+      }
+    } catch (err) {
+      // Non-fatal: log and continue. coverage_depth will be corrected on next run.
+      console.error(`coverage_depth update failed for ${series_id}:`, err.message);
+    }
+  } else {
+    console.log(`${ticker} ${reportMonth}: inserted rows ${insertOffset}–${rowCursor - 1} of ${holdings.length} (budget exhausted)`);
+  }
+
+  return { done, nextOffset: rowCursor };
+}
+
+// ── Phase readiness cache ─────────────────────────────────────────────────────
+
+/**
+ * Computes phase readiness metrics and writes them to holdings_pipeline_state.
+ * Called once per cron run after ingestion completes. Non-fatal.
+ */
+async function refreshPhaseReadinessCache(env) {
+  const db = env.DB;
+  try {
+    const existingCache = await db.prepare(
+      'SELECT value FROM holdings_pipeline_state WHERE key = ?'
+    ).bind('phase_readiness_cache').first();
+
+    let cachedMaxMonth = null;
+    if (existingCache) {
+      try {
+        const parsed = JSON.parse(existingCache.value);
+        const computedAt = new Date(parsed.computedAt);
+        const ageHours = (Date.now() - computedAt.getTime()) / 3600000;
+        if (ageHours < 6) {
+          cachedMaxMonth = parsed.pipeline?.maxEtfsInSingleMonth ?? null;
+        }
+      } catch(e) {}
+    }
+
+    const [pctRow, twoMonthRow, maxMonthRow, deepRow] = await Promise.all([
+      db.prepare(`
+        SELECT
+          ROUND(100.0 * COUNT(CASE WHEN coverage_depth >= 1 THEN 1 END) / COUNT(*), 1) as pct
+        FROM etf_master WHERE coverage_status = 'deep'
+      `).first(),
+
+      db.prepare(`
+        SELECT COUNT(*) as cnt FROM etf_master
+        WHERE coverage_depth >= 2
+      `).first(),
+
+      cachedMaxMonth !== null
+        ? Promise.resolve({ max_cnt: cachedMaxMonth })
+        : db.prepare(`
+            SELECT MAX(cnt) as max_cnt FROM (
+              SELECT report_month, COUNT(DISTINCT series_id) as cnt
+              FROM fund_holdings_monthly
+              GROUP BY report_month
+            )
+          `).first(),
+
+      db.prepare(`
+        SELECT COUNT(*) as cnt FROM etf_master WHERE coverage_status = 'deep'
+      `).first()
+    ]);
+
+    const summary = {
+      status: 'ok',
+      stale: false,
+      pipeline: {
+        holdingsCompletePct: pctRow?.pct ?? 0,
+        etfsWith2PlusMonths: twoMonthRow?.cnt ?? 0,
+        maxEtfsInSingleMonth: maxMonthRow?.max_cnt ?? 0
+      },
+      phases: {
+        B: {
+          name: 'ETF Briefing Narrative Intelligence',
+          requiredEtfsWith2PlusMonths: 20,
+          currentEtfsWith2PlusMonths: twoMonthRow?.cnt ?? 0,
+          ready: (twoMonthRow?.cnt ?? 0) >= 20
+        },
+        C: {
+          name: 'Flow Pressure Index',
+          requiredEtfsWith2PlusMonths: 10,
+          currentEtfsWith2PlusMonths: twoMonthRow?.cnt ?? 0,
+          ready: (twoMonthRow?.cnt ?? 0) >= 10
+        },
+        D: {
+          name: 'Implied Conviction View',
+          requiredDeepEtfs: 100,
+          currentDeepEtfs: deepRow?.cnt ?? 0,
+          ready: (deepRow?.cnt ?? 0) >= 100
+        },
+        E: {
+          name: 'ETF DNA Fingerprint',
+          requiredEtfsInSingleMonth: 150,
+          currentMaxEtfsInSingleMonth: maxMonthRow?.max_cnt ?? 0,
+          ready: (maxMonthRow?.max_cnt ?? 0) >= 150
+        }
+      },
+      computedAt: new Date().toISOString()
+    };
+
+    await db.prepare(
+      `INSERT OR REPLACE INTO holdings_pipeline_state (key, value)
+       VALUES ('phase_readiness_cache', ?)`
+    ).bind(JSON.stringify(summary)).run();
+
+  } catch (err) {
+    console.error('Phase readiness cache refresh failed:', err.message);
+    // Non-fatal: pipeline continues
+  }
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+async function setPipelineState(db, key, value) {
+  await db.prepare(`
+    INSERT OR REPLACE INTO holdings_pipeline_state (key, value, updated_at)
+    VALUES (?, ?, datetime('now'))
+  `).bind(key, String(value)).run();
+}
+
+// ── Write budget tracking ─────────────────────────────────────────────────────
+
+async function getTodayWriteCount(db) {
+  const today = new Date().toISOString().slice(0, 10);
+  const key = WRITE_COUNTER_PREFIX + today;
+  const row = await db.prepare(
+    'SELECT value FROM holdings_pipeline_state WHERE key = ?'
+  ).bind(key).first();
+  return row ? parseInt(row.value || '0', 10) : 0;
+}
+
+async function incrementWriteCount(db, count) {
+  const today = new Date().toISOString().slice(0, 10);
+  const key = WRITE_COUNTER_PREFIX + today;
+  const current = await getTodayWriteCount(db);
+  const newTotal = current + count;
+  await db.prepare(
+    `INSERT INTO holdings_pipeline_state (key, value)
+     VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).bind(key, String(newTotal)).run();
+  // FIXED 2 August 2026 (Fix 2 / MA-AUG-004, Architect review completed):
+  // returns the post-increment running total so callers can check it
+  // immediately without a second read — see storeHoldings()'s insert loop
+  // below, the mid-loop checkpoint this was added for.
+  return newTotal;
+}
+
+// FIXED 3 August 2026 (MA-AUG-002 follow-up, safety-net audit): this Worker
+// never had a hold_all_jobs kill switch — a real, pre-existing gap found
+// while double-checking every D1-writing pipeline before resuming work after
+// the 2 August incident. holdings-pipeline.js has the largest observed write
+// multiplier of any pipeline (~9x on fund_holdings_monthly) and runs
+// autonomously on a weekly cron, so of everything audited, this was the
+// worst place to be missing the same emergency stop entities-seed.js,
+// entities-enrich.js, and entities-figi.js already had.
+async function checkHold(db) {
+  const row = await db.prepare(
+    `SELECT value FROM holdings_pipeline_state WHERE key = 'hold_all_jobs'`
+  ).first();
+  return row?.value === 'true';
+}
+
+// ── Universe changes pre-computation ─────────────────────────────────────────
+
+async function computeUniverseChanges(db) {
+  // FLOW STEP A — Count ETFs with 2+ months (cheap indexed query)
+  const countRow = await db.prepare(`
+    SELECT COUNT(DISTINCT series_id) as cnt
+    FROM (
+      SELECT series_id
+      FROM fund_holdings_monthly
+      WHERE snapshot_status = 'complete'
+      GROUP BY series_id
+      HAVING COUNT(DISTINCT report_month) >= 2
+    )
+  `).first();
+
+  const currentCount = countRow?.cnt || 0;
+
+  if (currentCount === 0) {
+    const cached = await db.prepare(
+      'SELECT value FROM holdings_pipeline_state WHERE key = ?'
+    ).bind('universe_month_pair_cache').first();
+
+    if (cached) {
+      try {
+        const cacheData = JSON.parse(cached.value);
+        if (cacheData.etf_count === 0) {
+          console.log('Universe changes: no ETF has 2 months yet (cached)');
+          return;
+        }
+      } catch(e) {}
+    }
+
+    await db.prepare(
+      'INSERT INTO holdings_pipeline_state (key, value) VALUES (?, ?) ' +
+      'ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+    ).bind(
+      'universe_month_pair_cache',
+      JSON.stringify({
+        etf_count: 0,
+        cached_at: new Date().toISOString()
+      })
+    ).run();
+
+    console.log('Universe changes: no ETF has 2 months yet — cached');
+    return;
+  }
+
+  // FLOW STEP B — Check cache in holdings_pipeline_state
+  const cacheRow = await db.prepare(
+    `SELECT value FROM holdings_pipeline_state WHERE key = 'universe_month_pair_cache'`
+  ).first();
+
+  let currentMonth, previousMonth;
+
+  if (cacheRow) {
+    try {
+      const cacheData = JSON.parse(cacheRow.value);
+      if (cacheData.etf_count === currentCount) {
+        // Cache is valid — ETF count unchanged, use cached pair
+        currentMonth  = cacheData.current_month;
+        previousMonth = cacheData.previous_month;
+        console.log(`Universe changes: using cached month pair ${currentMonth} vs ${previousMonth} (${currentCount} ETFs)`);
+      }
+    } catch (_) { /* corrupt cache — fall through to rediscovery */ }
+  }
+
+  // FLOW STEP C — Discover best month pair (only on cache miss or count change)
+  if (!currentMonth) {
+    const pairResult = await db.prepare(`
+      SELECT
+        h1.report_month as current_month,
+        h2.report_month as previous_month,
+        COUNT(DISTINCT h1.series_id) as etf_count
+      FROM fund_holdings_monthly h1
+      JOIN fund_holdings_monthly h2
+        ON h2.series_id = h1.series_id
+        AND h2.snapshot_status = 'complete'
+        AND h2.report_month = (
+          SELECT MAX(f.report_month)
+          FROM fund_holdings_monthly f
+          WHERE f.series_id = h1.series_id
+          AND f.snapshot_status = 'complete'
+          AND f.report_month < h1.report_month
+        )
+      WHERE h1.snapshot_status = 'complete'
+      AND h1.report_month = (
+        SELECT MAX(f2.report_month)
+        FROM fund_holdings_monthly f2
+        WHERE f2.series_id = h1.series_id
+        AND f2.snapshot_status = 'complete'
+      )
+      GROUP BY h1.report_month, h2.report_month
+      ORDER BY etf_count DESC
+      LIMIT 1
+    `).first();
+
+    if (!pairResult) {
+      console.log('Universe changes: month pair discovery returned no result');
+      return;
+    }
+
+    currentMonth  = pairResult.current_month;
+    previousMonth = pairResult.previous_month;
+
+    // Save discovered pair to cache
+    await db.prepare(
+      `INSERT INTO holdings_pipeline_state (key, value)
+       VALUES ('universe_month_pair_cache', ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+    ).bind(JSON.stringify({
+      current_month:  currentMonth,
+      previous_month: previousMonth,
+      etf_count:      currentCount,
+      cached_at:      new Date().toISOString()
+    })).run();
+
+    console.log(`Universe changes: discovered and cached month pair ${currentMonth} vs ${previousMonth} for ${currentCount} ETFs`);
+  }
+
+  // FLOW STEP D — Idempotency check
+  const existing = await db.prepare(`
+    SELECT id FROM universe_changes_monthly
+    WHERE current_month = ? AND previous_month = ?
+    LIMIT 1
+  `).bind(currentMonth, previousMonth).first();
+
+  if (existing) {
+    console.log(`Universe changes: already computed for this pair — skipping`);
+    return;
+  }
+
+  // FLOW STEP E — Run computation (unchanged from original implementation)
+
+  // new_positions: securities in current month NOT in previous month (by CUSIP)
+  const { results: newPositions } = await db.prepare(`
+    SELECT security_name, cusip, security_ticker, asset_cat,
+      COUNT(DISTINCT series_id) as fund_count,
+      SUM(weight_pct)           as total_weight,
+      AVG(weight_pct)           as avg_weight,
+      NULL                      as total_change
+    FROM fund_holdings_monthly
+    WHERE report_month = ?
+      AND weight_pct > 0
+      AND snapshot_status = 'complete'
+      AND cusip IS NOT NULL
+      AND cusip != '000000000'
+      AND cusip NOT IN (
+        SELECT cusip FROM fund_holdings_monthly
+        WHERE report_month = ?
+          AND weight_pct > 0
+          AND snapshot_status = 'complete'
+          AND cusip IS NOT NULL
+          AND cusip != '000000000'
+      )
+    GROUP BY security_name, cusip
+    ORDER BY fund_count DESC, total_weight DESC
+    LIMIT 50
+  `).bind(currentMonth, previousMonth).all();
+
+  // Step D — exited_positions: securities in previous month NOT in current month (by CUSIP)
+  const { results: exitedPositions } = await db.prepare(`
+    SELECT security_name, cusip, security_ticker, asset_cat,
+      COUNT(DISTINCT series_id) as fund_count,
+      SUM(weight_pct)           as total_weight,
+      AVG(weight_pct)           as avg_weight,
+      NULL                      as total_change
+    FROM fund_holdings_monthly
+    WHERE report_month = ?
+      AND weight_pct > 0
+      AND snapshot_status = 'complete'
+      AND cusip IS NOT NULL
+      AND cusip != '000000000'
+      AND cusip NOT IN (
+        SELECT cusip FROM fund_holdings_monthly
+        WHERE report_month = ?
+          AND weight_pct > 0
+          AND snapshot_status = 'complete'
+          AND cusip IS NOT NULL
+          AND cusip != '000000000'
+      )
+    GROUP BY security_name, cusip
+    ORDER BY fund_count DESC, total_weight DESC
+    LIMIT 50
+  `).bind(previousMonth, currentMonth).all();
+
+  // Step E — top_increases: weight grew from previous to current month (CUSIP join only)
+  const { results: topIncreases } = await db.prepare(`
+    SELECT c.security_name, c.cusip, c.security_ticker, c.asset_cat,
+      COUNT(DISTINCT c.series_id)       as fund_count,
+      SUM(c.weight_pct)                 as total_weight,
+      AVG(c.weight_pct)                 as avg_weight,
+      SUM(c.weight_pct - p.weight_pct)  as total_change
+    FROM fund_holdings_monthly c
+    JOIN fund_holdings_monthly p
+      ON p.series_id    = c.series_id
+      AND p.report_month = ?
+      AND p.cusip        = c.cusip
+      AND p.cusip IS NOT NULL
+      AND p.cusip != '000000000'
+    WHERE c.report_month      = ?
+      AND c.weight_pct        > p.weight_pct
+      AND c.snapshot_status   = 'complete'
+    GROUP BY c.security_name, c.cusip
+    ORDER BY total_change DESC
+    LIMIT 50
+  `).bind(previousMonth, currentMonth).all();
+
+  // Step F — top_decreases: weight fell from previous to current month (CUSIP join only)
+  const { results: topDecreases } = await db.prepare(`
+    SELECT c.security_name, c.cusip, c.security_ticker, c.asset_cat,
+      COUNT(DISTINCT c.series_id)       as fund_count,
+      SUM(c.weight_pct)                 as total_weight,
+      AVG(c.weight_pct)                 as avg_weight,
+      SUM(c.weight_pct - p.weight_pct)  as total_change
+    FROM fund_holdings_monthly c
+    JOIN fund_holdings_monthly p
+      ON p.series_id    = c.series_id
+      AND p.report_month = ?
+      AND p.cusip        = c.cusip
+      AND p.cusip IS NOT NULL
+      AND p.cusip != '000000000'
+    WHERE c.report_month      = ?
+      AND c.weight_pct        < p.weight_pct
+      AND c.snapshot_status   = 'complete'
+    GROUP BY c.security_name, c.cusip
+    ORDER BY total_change ASC
+    LIMIT 50
+  `).bind(previousMonth, currentMonth).all();
+
+  // Step G — write all results to universe_changes_monthly in one batch
+  const computedAt = new Date().toISOString();
+  const allRows = [
+    ...(newPositions  || []).map(r => ({ ...r, change_type: 'new_position' })),
+    ...(exitedPositions || []).map(r => ({ ...r, change_type: 'exited' })),
+    ...(topIncreases  || []).map(r => ({ ...r, change_type: 'increased' })),
+    ...(topDecreases  || []).map(r => ({ ...r, change_type: 'decreased' })),
+  ];
+
+  if (allRows.length === 0) {
+    console.log('computeUniverseChanges: no rows to insert (no matching securities between months)');
+    return;
+  }
+
+  // Insert in chunks of D1_BATCH_SIZE to respect D1 batch ceiling
+  for (let i = 0; i < allRows.length; i += D1_BATCH_SIZE) {
+    const chunk = allRows.slice(i, i + D1_BATCH_SIZE);
+    await db.batch(
+      chunk.map(r =>
+        db.prepare(`
+          INSERT OR IGNORE INTO universe_changes_monthly
+            (computed_at, current_month, previous_month, change_type,
+             security_name, cusip, security_ticker, asset_cat,
+             fund_count, total_weight, avg_weight, total_change)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).bind(
+          computedAt, currentMonth, previousMonth, r.change_type,
+          r.security_name || null, r.cusip || null,
+          r.security_ticker || null, r.asset_cat || null,
+          r.fund_count || 0, r.total_weight || 0,
+          r.avg_weight || 0, r.total_change || null
+        )
+      )
+    );
+  }
+
+  console.log(`computeUniverseChanges: inserted ${allRows.length} rows for ${previousMonth} → ${currentMonth}`);
+}
+
+// MA-OCT-002b B2/B3: the run summary → one contract-v1 end event (detail ≤ 2 KB: ≤ 20 per_etf entries).
+export function holdingsEvent(r) {
+  if (!r) return ['success', {}];
+  if (r.skipped) return ['skipped', { detail: { reason: r.skipped, ...(r.writes_today != null ? { metrics: { writes_today: r.writes_today } } : {}) } }];
+  const metrics = { errors: r.errors, total_etfs: r.total, writes_today_before: r.writes_today };
+  if (r.writes_today_after != null) { metrics.writes_today_after = r.writes_today_after; metrics.rows_written_run = r.writes_today_after - r.writes_today; }
+  return [r.completed < r.attempted ? 'partial' : 'success', {
+    items_attempted: r.attempted, items_progressed: r.completed,
+    ...(r.writes_today_after != null ? { rows_written: Math.max(0, r.writes_today_after - r.writes_today) } : {}),
+    cursor: { before: String(r.offset), after: r.complete ? `complete:${r.total}` : String(r.offset_after) },
+    detail: { per_etf: r.per_etf.slice(0, 20), ...(r.next ? { next: r.next.slice(0, 20) } : {}), metrics, ...(r.complete ? { pass_complete: true } : {}),
+              // MA-DEC-HLD.CURSOR (inside detail only; bounded so detail stays ≤ 2 KB): held fund, stall, no-filing funds, cursor fallback.
+              ...(r.held ? { held: r.held } : {}), ...(r.stalled ? { stalled: r.stalled } : {}),
+              ...(r.no_filings && r.no_filings.length ? { no_filings: r.no_filings.slice(0, 20) } : {}),
+              ...(r.cursor_fallback ? { cursor_fallback: r.cursor_fallback } : {}) } }];
+}

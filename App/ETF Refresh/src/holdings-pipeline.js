@@ -343,6 +343,17 @@ async function processEtfHoldings(db, etf) {
         console.log(`Incomplete snapshot for ${ticker} ${reportMonth}: ${storedCount}/${expectedCount} — re-fetching`);
       }
     } else {
+      // MA-DEC-HLD.COST (review M3): the header is written last and the key deleted after it, so a run that
+      // died between the two leaves a key for a month that is already complete and served. Resuming it would
+      // re-insert rows key..end while the header is live (duplicates served). Header present ⇒ clear the key.
+      const header = await db.prepare(
+        `SELECT 1 AS h FROM fund_snapshot_monthly WHERE series_id = ? AND report_month = ?`
+      ).bind(series_id, reportMonth).first();
+      if (header) {
+        await db.prepare(`DELETE FROM holdings_pipeline_state WHERE key = ?`).bind(offsetKey).run();
+        console.log(`Resume key for ${ticker} ${reportMonth} found with its header already written — key cleared, nothing re-inserted`);
+        return { done: true, rows: 0, noFilings: false };
+      }
       console.log(`Resuming ${ticker} ${reportMonth} from row ${insertOffset}`);
     }
 
@@ -451,30 +462,27 @@ export async function storeHoldings(db, series_id, ticker, reportMonth, fileDate
 
   if (holdings.length === 0) return { done: true, nextOffset: 0 };
 
-  // First run only (insertOffset === 0): write the snapshot header and clear any
-  // stale rows. On resume runs these are already in place — skip to save subrequests.
+  // MA-DEC-HLD.COST (option 2, header-gated completion). Contract shared with every reader:
+  //   a (series_id, report_month) is served only when its fund_snapshot_monthly header exists AND it has
+  //   'complete' rows. The header is deleted FIRST on a (re-)fetch and written LAST, after every row is in,
+  //   so a month without a header is invisible however many rows it has.
+  // First run only (insertOffset === 0): delete the header, then any stale rows. On resume runs the header is
+  // already absent and the rows are kept — skip both to save subrequests.
+  // Review N4: both deletes are counted by the write guard (the rows DELETE costs ≈ 9 per deleted row).
   if (insertOffset === 0) {
-    await db.prepare(`
-      INSERT OR REPLACE INTO fund_snapshot_monthly
-        (series_id, report_month, ticker, net_assets, total_assets,
-         total_liabilities, holdings_count, monthly_return_1,
-         monthly_return_2, monthly_return_3, derivatives_flag,
-         securities_lending_flag, filing_date, period_end)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).bind(
-      series_id, reportMonth, ticker, netAssets, totAssets,
-      totLiabs, holdings.length, rtn1, rtn2, rtn3,
-      derivativesFlag, lendingFlag, fileDate, repPdEnd
-    ).run();
+    const headerDel = await db.prepare(`
+      DELETE FROM fund_snapshot_monthly WHERE series_id = ? AND report_month = ?
+    `).bind(series_id, reportMonth).run();
 
-    await db.prepare(`
+    const rowsDel = await db.prepare(`
       DELETE FROM fund_holdings_monthly WHERE series_id = ? AND report_month = ?
     `).bind(series_id, reportMonth).run();
+    await incrementWriteCount(db, (headerDel?.meta?.rows_written || 0) + (rowsDel?.meta?.rows_written || 0));
   }
 
   // Insert holdings[insertOffset..] in batches of D1_BATCH_SIZE (one subrequest per batch).
-  // snapshot_status is NULL during insert — the API's WHERE snapshot_status = 'complete'
-  // filter returns nothing until the final UPDATE, so partial data is never served.
+  // Rows are inserted as 'complete' (no per-row mark-complete UPDATE any more: −2 writes per row). They are
+  // still never served early: every reader requires the header, which is written only after the last row.
   // Stop after MAX_BATCHES_PER_RUN batch calls to stay within free-tier subrequest limit.
   let batchesUsed = 0;
   let rowCursor = insertOffset;
@@ -488,7 +496,7 @@ export async function storeHoldings(db, series_id, ticker, reportMonth, fileDate
             (series_id, report_month, ticker, security_name, cusip, isin,
              security_ticker, position_value, weight_pct, shares,
              asset_cat, issuer_country, is_restricted, snapshot_status)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'complete')
         `).bind(
           series_id, reportMonth, ticker,
           h.security_name, h.cusip, h.isin, h.security_ticker,
@@ -556,29 +564,54 @@ export async function storeHoldings(db, series_id, ticker, reportMonth, fileDate
   // holdings.length), so the resume path re-enters this exact function next cron
   // cycle, skips the insert while loop entirely (rowCursor is already at the
   // end), and retries just this mark-complete step once budget resets.
+  //
+  // MA-DEC-HLD.COST: the deferred step is now "legacy sweep + header write". Order (review M1): pre-check,
+  // then the sweep, then the header — never the header before the sweep, or a resumed legacy month (rows
+  // 0..k NULL from the old writer, k..end 'complete') would be served partial between the two statements, or
+  // for good if the sweep failed. Review N4: the pre-check also needs headroom for the sweep itself
+  // (2 writes per NULL row: the row + its idx_holdings_status_series_month entry).
   if (done) {
     const writesBeforeMarkComplete = await getTodayWriteCount(db);
-    if (writesBeforeMarkComplete >= DAILY_WRITE_LIMIT) {
+    // Legacy rows only (months the old writer left NULL); a month this writer inserted has none, ≈ 1 read.
+    const legacy = await db.prepare(`
+      SELECT COUNT(*) AS n FROM fund_holdings_monthly
+      WHERE snapshot_status IS NULL AND series_id = ? AND report_month = ?
+    `).bind(series_id, reportMonth).first();
+    const legacyNull = legacy?.n || 0;
+    if (writesBeforeMarkComplete >= DAILY_WRITE_LIMIT ||
+        DAILY_WRITE_LIMIT - writesBeforeMarkComplete < 2 * legacyNull) {
       console.log(
-        `[holdings-pipeline] Deferring mark-complete for ${ticker} ${reportMonth} — ` +
-        `${writesBeforeMarkComplete}/${DAILY_WRITE_LIMIT} writes today, all ${holdings.length} ` +
-        `rows already inserted but snapshot_status stays NULL until budget resets.`
+        `[holdings-pipeline] Deferring header write for ${ticker} ${reportMonth} — ` +
+        `${writesBeforeMarkComplete}/${DAILY_WRITE_LIMIT} writes today, legacy NULL rows ${legacyNull}; all ` +
+        `${holdings.length} rows already inserted but the month stays unserved (no header) until budget resets.`
       );
       return { done: false, nextOffset: rowCursor };
     }
 
-    // All rows inserted — atomically mark complete. Only now does the API serve them.
-    // FIXED 2026-07-25: this single UPDATE touches every holdings row for
-    // this ETF/month, so its rows_written is not negligible — confirmed via
-    // Cloudflare dashboard that this one statement accounted for ~102,480 of
-    // a day's rows_written across just 30 executions (~3,416/call), yet it
-    // was never counted toward the write guard at all. Now counted.
-    const markCompleteResult = await db.prepare(`
-      UPDATE fund_holdings_monthly
-      SET snapshot_status = 'complete'
-      WHERE series_id = ? AND report_month = ?
-    `).bind(series_id, reportMonth).run();
-    await incrementWriteCount(db, markCompleteResult?.meta?.rows_written || 0);
+    // Legacy sweep, before the header (M1). Only when the old writer left NULL rows in this month.
+    if (legacyNull > 0) {
+      const sweep = await db.prepare(`
+        UPDATE fund_holdings_monthly SET snapshot_status = 'complete'
+        WHERE snapshot_status IS NULL AND series_id = ? AND report_month = ?
+      `).bind(series_id, reportMonth).run();
+      await incrementWriteCount(db, sweep?.meta?.rows_written || 0);
+    }
+
+    // All rows in and complete — write the header LAST. Only now does any reader serve the month.
+    // Values are the ones parsed from this run's XML (as the old first-chunk write used).
+    const headerWrite = await db.prepare(`
+      INSERT OR REPLACE INTO fund_snapshot_monthly
+        (series_id, report_month, ticker, net_assets, total_assets,
+         total_liabilities, holdings_count, monthly_return_1,
+         monthly_return_2, monthly_return_3, derivatives_flag,
+         securities_lending_flag, filing_date, period_end)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).bind(
+      series_id, reportMonth, ticker, netAssets, totAssets,
+      totLiabs, holdings.length, rtn1, rtn2, rtn3,
+      derivativesFlag, lendingFlag, fileDate, repPdEnd
+    ).run();
+    await incrementWriteCount(db, headerWrite?.meta?.rows_written || 0);
     console.log(`Stored all ${holdings.length} holdings for ${ticker} ${reportMonth}`);
 
     // AUM boundary check — downgrade sub-$200M ETFs after first successful ingestion

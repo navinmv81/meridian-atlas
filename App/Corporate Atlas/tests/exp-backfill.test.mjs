@@ -399,3 +399,25 @@ test('B10 local: holder-driven batch plans; candidates probe pinned to idx_holdi
   const nx = makeDb(); nx.exec('DROP INDEX idx_holdings_status_series_month');
   assert.throws(() => nx.prepare(SQL.candidates).all(), /no such index/);
 });
+
+// MA-DEC-HLD.COST.BUILD (review §8 item 15; Entities PL sign-off): expbf is unchanged by header-gated completion.
+// Its candidates already come from headers AND keep the INDEXED BY … EXISTS complete-row probe, so a new-writer
+// held month (rows 'complete', no header yet) is not a candidate, an old-writer in-progress month (header, rows
+// NULL) is not one either (B7), and a month the new writer finished (header written last) is one — read-only.
+test('COST: candidates unchanged under the header-gated writer; INDEXED BY … EXISTS kept', () => {
+  assert.match(SQL.candidates, /FROM fund_snapshot_monthly s/);
+  assert.match(SQL.candidates, /EXISTS \(SELECT 1 FROM fund_holdings_monthly f INDEXED BY idx_holdings_status_series_month\s+WHERE f\.snapshot_status = 'complete' AND f\.series_id = s\.series_id AND f\.report_month = s\.report_month\)/);
+  const db = makeDb(); enable(db);
+  const before = db.prepare(SQL.candidates).all();
+  // New writer, S02 2026-07: rows in as 'complete', header not yet written (held) → not a candidate.
+  db.exec(`INSERT INTO fund_holdings_monthly (series_id, report_month, security_name, isin, weight_pct, snapshot_status)
+           VALUES ('S02', '2026-07', 'x', 'US0000000001', 1, 'complete'), ('S02', '2026-07', 'y', 'US0000000002', 1, 'complete')`);
+  assert.deepEqual(db.prepare(SQL.candidates).all(), before, 'held month (no header) adds no candidate');
+  // The writer finishes: header written last → candidate, exactly as an old-writer completed month was.
+  db.exec(`INSERT INTO fund_snapshot_monthly (series_id, report_month, holdings_count) VALUES ('S02', '2026-07', 2)`);
+  const after = db.prepare(SQL.candidates).all();
+  const holder = db.prepare(`SELECT entity_id e FROM fund_entity_link WHERE series_id = 'S02'`).get().e;
+  assert.deepEqual(after.filter(c => c.m === '2026-07').map(c => ({ ...c })), [{ m: '2026-07', holder, n: 2 }]);
+  assert.equal(after.length, before.length + 1);
+  assert.ok(!after.some(c => c.m === '2026-05' && c.holder === 38), 'old-writer NULL month (B7) still excluded');
+});

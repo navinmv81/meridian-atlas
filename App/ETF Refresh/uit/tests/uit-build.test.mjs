@@ -27,8 +27,16 @@ const FIX0_PIPELINE_SHA = '43d163658cf3099319cccab453e2cb110ed5d97dcf08118a971ee
 // so instead its storeHoldings() (the only function the UIT apply SQL depends on) must be byte-identical to
 // the UIT/FIX0 one: STORE_HOLDINGS_SLICE_SHA pins that slice in all three states.
 const CURSOR_PIPELINE_SHA = 'b504fb9f56f6a3feaf07fab87b30a28e87b55b621e2fceef22014e5ed0c30839';
-const ACCEPTED_PIPELINE_SHAS = [UIT_PIPELINE_SHA, FIX0_PIPELINE_SHA, CURSOR_PIPELINE_SHA];
+// MA-DEC-HLD.COST.BUILD (review §8 item 16, N5): a fourth accepted state — the cursor file plus header-gated
+// completion (rows inserted 'complete', header deleted first / written last, legacy sweep, M3 resume check).
+// Its storeHoldings() is deliberately NOT the UIT slice any more, so the UIT loader (uit-nport-load.mjs) is
+// bound to the pre-CR writer: replayed against this file its recording rules no longer match and it throws
+// (fails closed). Provenance is kept through PRE_CR_WRITER, a byte copy of the f099080 file (= CURSOR_PIPELINE_SHA),
+// which is what the deterministic rebuild below now replays. Any other edit to holdings-pipeline.js still fails.
+const COST_PIPELINE_SHA = 'dbc7444d510d67c2d211f89cb1fc0a28a3e53431a37636499ab77208a85c39cf';
+const ACCEPTED_PIPELINE_SHAS = [UIT_PIPELINE_SHA, FIX0_PIPELINE_SHA, CURSOR_PIPELINE_SHA, COST_PIPELINE_SHA];
 const STORE_HOLDINGS_SLICE_SHA = '433d13c411abd5d618d715ea40b7cc988e8fb1052f3aa0b71904a9f2484e665b';
+const PRE_CR_WRITER = path.join(UIT, '..', 'tests', 'fixtures', 'uit-writer-f099080', 'holdings-pipeline.js');
 const storeHoldingsSlice = (src) => src.slice(src.indexOf('export async function storeHoldings('), src.indexOf('// ── Phase readiness cache'));
 // The exact text MA-DEC-SEC.FIX0 removed, used to rebuild the UIT file from the FIX0 file.
 const FIX0_REMOVED_STATUS_BRANCH = "    if (url.pathname === '/status') {\n      return pipelineStatus(env);\n    }\n";
@@ -82,6 +90,14 @@ function directD1(db) {
 test('holdings-pipeline.js: UIT build (only `export` on storeHoldings), plus the MA-DEC-SEC.FIX0 /status removal, plus the MA-DEC-HLD.CURSOR cursor fix', () => {
   const cur = fs.readFileSync(L.PATHS.pipeline, 'utf8');
   assert.ok(ACCEPTED_PIPELINE_SHAS.includes(sha(cur)), `unexpected holdings-pipeline.js sha ${sha(cur)}`);
+  // MA-DEC-HLD.COST: the pre-CR writer the UIT apply was built from is kept, byte-pinned, as the fixture.
+  const pre = fs.readFileSync(PRE_CR_WRITER, 'utf8');
+  assert.equal(sha(pre), CURSOR_PIPELINE_SHA, 'pre-CR writer fixture = the f099080 cursor file');
+  assert.equal(sha(storeHoldingsSlice(pre)), STORE_HOLDINGS_SLICE_SHA, 'pre-CR writer fixture carries the UIT storeHoldings()');
+  if (sha(cur) === COST_PIPELINE_SHA) {
+    assert.notEqual(sha(storeHoldingsSlice(cur)), STORE_HOLDINGS_SLICE_SHA, 'COST writer: storeHoldings() is the header-gated one');
+    return;
+  }
   assert.equal(sha(storeHoldingsSlice(cur)), STORE_HOLDINGS_SLICE_SHA, 'storeHoldings() changed');
   if (sha(cur) === CURSOR_PIPELINE_SHA) return;   // not rebuildable into the UIT file; storeHoldings pinned above
   const src = uitPipelineSource(cur);
@@ -150,7 +166,7 @@ test('apply file: batches ≤ 100, no holdings_pipeline_state, no DELETE, determ
   assert.ok(batches.every((b) => b.stmts.length <= 100));
   assert.ok(!/holdings_pipeline_state/.test(applyText.split('\n').filter((l) => !l.startsWith('--')).join('\n')));
   assert.ok(!/^DELETE/m.test(applyText));
-  const b = await L.buildAll();
+  const b = await L.buildAll({ pipelineSrc: PRE_CR_WRITER });   // MA-DEC-HLD.COST: the loader is bound to the pre-CR writer
   const again = L.renderFile(applyText.split('\n').slice(0, 4).map((l) => l.slice(3)), b.applyLines, b.applyBatches);
   assert.equal(again, applyText);
   assert.ok(!/holdings_pipeline_state/.test(rollbackText));
@@ -200,7 +216,7 @@ test('classify refuses unknown statements and a coverage downgrade', async () =>
   const s2 = structuredClone(seed);
   s2.etf_master.push({ ...seed.etf_master[0], ticker: 'TNY', cik: '0000000001' });
   const f = { ticker: 'TNY', cik: '0000000001', etfMasterCik: '0000000001', accession: 'x', fileDate: '2026-11-01', period: '2026-09-30' };
-  const r = await L.recordFund(f, tiny, s2);
+  const r = await L.recordFund(f, tiny, s2, PRE_CR_WRITER);   // MA-DEC-HLD.COST: loader bound to the pre-CR writer
   assert.throws(() => L.planFund(r, 0, s2), /coverage downgrade/);
 });
 
@@ -214,6 +230,20 @@ test('summary matches files on disk (pipeline_sha256 = UIT build, MA-DEC-SEC.FIX
   assert.equal(s.pipeline_sha256, UIT_PIPELINE_SHA);
   const cur = fs.readFileSync(L.PATHS.pipeline, 'utf8');
   assert.ok(ACCEPTED_PIPELINE_SHAS.includes(sha(cur)), `unexpected holdings-pipeline.js sha ${sha(cur)}`);
-  if (sha(cur) !== CURSOR_PIPELINE_SHA) assert.equal(sha(uitPipelineSource(cur)), UIT_PIPELINE_SHA);
+  if (sha(cur) === COST_PIPELINE_SHA) assert.equal(sha(storeHoldingsSlice(fs.readFileSync(PRE_CR_WRITER, 'utf8'))), STORE_HOLDINGS_SLICE_SHA);
+  else if (sha(cur) !== CURSOR_PIPELINE_SHA) assert.equal(sha(uitPipelineSource(cur)), UIT_PIPELINE_SHA);
   else assert.equal(sha(storeHoldingsSlice(cur)), STORE_HOLDINGS_SLICE_SHA);
+});
+
+// MA-DEC-HLD.COST.BUILD (review N5, item 16): uit-nport-load.mjs is bound to the pre-CR writer. Replayed against the
+// header-gated writer its recording rules (R3–R6) no longer match, so it refuses instead of building wrong SQL.
+test('UIT loader fails closed on the header-gated writer (bound to the pre-CR storeHoldings slice)', async () => {
+  const cur = fs.readFileSync(L.PATHS.pipeline, 'utf8');
+  if (sha(cur) !== COST_PIPELINE_SHA) return;
+  const f = L.FUNDS[0];
+  const r = await L.recordFund(f, L.readXml(f), seed);
+  assert.throws(() => L.classify(r.log), /unrecognised statement from storeHoldings/);
+  await assert.rejects(() => L.buildAll(), /unrecognised statement from storeHoldings/);
+  const pre = await L.recordFund(f, L.readXml(f), seed, PRE_CR_WRITER);
+  assert.ok(L.classify(pre.log).complete, 'the pre-CR writer still records the UIT statement set');
 });

@@ -48,8 +48,11 @@ INSERT INTO fund_snapshot_monthly (series_id, report_month, net_assets, holdings
   ('SR', '2026-04', 1.0e8, 5, '2026-06-21', '2026-04-30'),
   ('SBIG', '2026-04', 3.0e10, 10001, '2026-06-21', '2026-04-30'),
   ('SEDGE', '2026-04', 3.0e10, 10000, '2026-06-21', '2026-04-30'),
-  ('SU', '2026-04', 1.0e8, 31, '2026-06-21', '2026-04-30');
--- SNOSNAP has no snapshot row on purpose (A1 falls back to COUNT(*) on the index range).
+  ('SU', '2026-04', 1.0e8, 31, '2026-06-21', '2026-04-30'),
+  -- MA-DEC-HLD.COST: a month is served only with a header, so SDOT and SNOSNAP now have one. SNOSNAP's header
+  -- carries no holdings_count on purpose (A1 falls back to COUNT(*) on the index range).
+  ('SDOT', '2026-04', 1.0e8, 1, '2026-06-21', '2026-04-30'),
+  ('SNOSNAP', '2026-04', 1.0e8, NULL, '2026-06-21', '2026-04-30');
 
 INSERT INTO fund_holdings_monthly (series_id, report_month, security_name, cusip, isin, security_ticker, weight_pct, snapshot_status) VALUES
   -- ETF A, 2026-04 (F1): X 10, Y 8, Z 5 (heuristic), W 74, one unmapped 3 → total 100

@@ -1,0 +1,93 @@
+{
+  "packet": "MA-DEC-OPS.FROZEN",
+  "title": "Ops: held-with-progress holdings run is not frozen (C1) + CLAUDE.md facts — build only",
+  "state": "CLOSED",
+  "phase": "BUILD",
+  "rev": 7,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-OPS / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Operations Lead",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-OPS.FROZEN_Control_v1.md",
+    "sha256": "9edc3895089b36e1a82873e44698f4d6312e699f91d3c249e1ab5396a6c4c0e9"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-OPS.FROZEN_Task_v1.md",
+    "sha256": "5f086a7419793370a46747be394169393934b8eed874a31751f109a18d33a6a0"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "App/Ops/src/lateness.js",
+      "App/Ops/src/sweep-ext.js",
+      "App/Ops/src/etf-cycle.js",
+      "App/Ops/tests/",
+      "CLAUDE.md",
+      "claude/packets/MA-DEC-OPS.FROZEN_Control_v1.md",
+      "claude/packets/MA-DEC-OPS.FROZEN_Task_v1.md",
+      "claude/packets/MA-DEC-OPS.FROZEN_Report.md",
+      "claude/December_Decisions_Log.md",
+      "claude/packets/MA-DEC-HLD.CURSOR.REVIEW_Control_v1.md",
+      "claude/packets/MA-DEC-HLD.CURSOR.REVIEW_Control_v2.md",
+      "claude/packets/MA-DEC-HLD.CURSOR.REVIEW_Report.md",
+      "claude/packets/MA-DEC-HLD.CURSOR.REVIEW_Status.json",
+      "claude/packets/MA-DEC-HLD.CURSOR.REVIEW_Task_v1.md",
+      "claude/packets/MA-DEC-HLD.CURSOR.REVIEW_Task_v2.md",
+      "claude/packets/MA-DEC-HLD.CURSOR_Report.md",
+      "claude/packets/MA-DEC-HLD.CURSOR_Status.json"
+    ],
+    "allow_commits": true,
+    "allow_push": true
+  },
+  "requirements": [
+    "CURSOR.REVIEW C1",
+    "C1b D3 (false alarms, part)",
+    "CLAUDE.md D1 hard limits"
+  ],
+  "reviewer": "MA-DEC-OPS.FROZEN.REVIEW",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "light",
+  "updated": "2026-12-03T20:21:00Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-03T19:28Z",
+    "words": "approve MA-DEC-OPS.FROZEN",
+    "control_sha256": "9edc3895089b36e1a82873e44698f4d6312e699f91d3c249e1ab5396a6c4c0e9",
+    "task_sha256": "5f086a7419793370a46747be394169393934b8eed874a31751f109a18d33a6a0",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261203T193213Z-a85a",
+    "mode": "interactive",
+    "session_id": "85802cb5-2c78-429b-89b0-0262d6c19a68",
+    "started": "2026-12-03T19:32:13Z",
+    "ended_by_session": "85802cb5-2c78-429b-89b0-0262d6c19a68",
+    "ended": "2026-12-03T19:39:40Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-OPS.FROZEN_Report.md",
+    "report_sha256": "78e89b58be0348c5ae963a34627be6c5e1fb1ae88a6b59b94c5d1aa14a9b6809"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1203-3. No deploy, no D1.",
+  "main_lane_verification": {
+    "at": "2026-12-03T19:46:52Z",
+    "commits": "f099080 (parent 4ef2203) = origin",
+    "result": "0 scope violations; report 78e89b58…; 3 Ops sources (lateness, sweep-ext, etf-cycle) + 3 test files + CLAUDE.md (D1 hard limits; December Worker versions; last-updated) + pinned records; Main Lane re-ran lateness ALL PASSED, sweep-contract ALL PASSED, heartbeats-contract 39/0; meridian-ops rollback target d9c3c386-e6e1-45bd-afd9-26cc3a06d409; dry run OK, +1.04 KiB"
+  },
+  "review": {
+    "by": "MA-DEC-OPS.FROZEN.REVIEW (Architect, session 00d11649…)",
+    "verdict": "PASS_WITH_NOTES",
+    "report_sha256_prefix": "2fc7f86dadcd",
+    "blocking": "none",
+    "notes": "N1 no limit on a held-with-progress streak (bounded in practice; residual accepted); N2 stalled clause only for runs holdings never sends; N3 remaining false cases are cautious (w null, midnight crossing, per_etf missing); N4 other emitters also carry `held`; N5 optional parity tests; N6 D1 hard-limit statement accurate; N7 rollback d9c3c386 sufficient — re-record if a meridian-ops secret is rotated first",
+    "copied_by": "Main Lane",
+    "at": "2026-12-03T20:21:00Z"
+  },
+  "closed_at": "2026-12-03T20:21:00Z",
+  "outcome": "Built f099080; reviewed PASS_WITH_NOTES; deploys first in the holdings release (CURSOR.REVIEW C1 met in code)"
+}

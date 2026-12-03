@@ -1,0 +1,65 @@
+{
+  "packet": "MA-DEC-OPS.FROZEN.REVIEW",
+  "title": "Independent review of the Ops frozen-signal change",
+  "state": "CLOSED",
+  "phase": "REVIEW",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "REVIEW-A / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Architect (REVIEW-A) — report only",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-OPS.FROZEN.REVIEW_Control_v1.md",
+    "sha256": "3743e3c43ba462e1eaa5ca0ade6a8f8e8563b55623e93be4f832c85e28ab3c41"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-OPS.FROZEN.REVIEW_Task_v1.md",
+    "sha256": "c54fa4d607730f57e7d0578362ff9c25281c4438f13e3a89602d71bbcfcbcd2a"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-OPS.FROZEN.REVIEW_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "reviews": [
+    "MA-DEC-OPS.FROZEN"
+  ],
+  "reviewer": "—",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "light",
+  "updated": "2026-12-03T20:21:00Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-03T19:55Z",
+    "words": "approve MA-DEC-OPS.FROZEN.REVIEW",
+    "control_sha256": "3743e3c43ba462e1eaa5ca0ade6a8f8e8563b55623e93be4f832c85e28ab3c41",
+    "task_sha256": "c54fa4d607730f57e7d0578362ff9c25281c4438f13e3a89602d71bbcfcbcd2a",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261203T195743Z-4101",
+    "mode": "interactive",
+    "session_id": "00d11649-90c3-4905-a214-9be93b957d09",
+    "started": "2026-12-03T19:57:43Z",
+    "ended_by_session": "00d11649-90c3-4905-a214-9be93b957d09",
+    "ended": "2026-12-03T20:03:22Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-OPS.FROZEN.REVIEW_Report.md",
+    "report_sha256": "2fc7f86dadcd2a3bb38e8670e661d1363e0fb25547f331141dd545f2a642e6f6"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1203-4.",
+  "main_lane_verification": {
+    "at": "2026-12-03T20:21:00Z",
+    "result": "0 scope violations; report only; HEAD unchanged f099080"
+  },
+  "closed_at": "2026-12-03T20:21:00Z",
+  "outcome": "PASS_WITH_NOTES"
+}

@@ -21,6 +21,7 @@ CREATE TABLE fund_snapshot_monthly (
   period_end     TEXT,
   PRIMARY KEY (series_id, report_month)
 );
+CREATE INDEX idx_snapshot_series ON fund_snapshot_monthly(series_id, report_month);   -- live (MA-DEC-HLD.COST)
 
 CREATE TABLE fund_holdings_monthly (
   id              INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -1,0 +1,65 @@
+{
+  "packet": "MA-DEC-HLD.COST.CR.REVIEW",
+  "title": "Independent review of the cost-cut CR, option 2 (header-gated completion)",
+  "state": "CLOSED",
+  "phase": "REVIEW",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "REVIEW-A / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Architect (REVIEW-A) — report only",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-HLD.COST.CR.REVIEW_Control_v1.md",
+    "sha256": "f5b09101cba6db729987e29cc1dd2e1c0145101eeefbda1b7d1c0d041b4ddcc0"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-HLD.COST.CR.REVIEW_Task_v1.md",
+    "sha256": "5d769ea63a3da72757cb3f2c8dc38b3ddb7a49c7203a16b5d4207d4773c2b08f"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-HLD.COST.CR.REVIEW_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "reviews": [
+    "MA-DEC-HLD.COST.CR"
+  ],
+  "reviewer": "—",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "light",
+  "updated": "2026-12-03T21:05:57Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-03T20:48Z",
+    "words": "approve MA-DEC-HLD.COST.CR.REVIEW",
+    "control_sha256": "f5b09101cba6db729987e29cc1dd2e1c0145101eeefbda1b7d1c0d041b4ddcc0",
+    "task_sha256": "5d769ea63a3da72757cb3f2c8dc38b3ddb7a49c7203a16b5d4207d4773c2b08f",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261203T204900Z-5046",
+    "mode": "interactive",
+    "session_id": "5ad7f4c8-5c6b-4b5d-8ba0-a5940a6c811a",
+    "started": "2026-12-03T20:49:00Z",
+    "ended_by_session": "5ad7f4c8-5c6b-4b5d-8ba0-a5940a6c811a",
+    "ended": "2026-12-03T20:55:41Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-HLD.COST.CR.REVIEW_Report.md",
+    "report_sha256": "f0bcecd5132e56a386325b3608597759fa40b1e9903f098d30ca1e499872efd1"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1203-8. EXPLAIN + system tables only, ≤1,000 rows.",
+  "main_lane_verification": {
+    "at": "2026-12-03T21:05:57Z",
+    "result": "0 scope violations; report only; 10 EXPLAINs, 0 rows read"
+  },
+  "closed_at": "2026-12-03T21:05:57Z",
+  "outcome": "PASS_WITH_NOTES; build spec §8"
+}

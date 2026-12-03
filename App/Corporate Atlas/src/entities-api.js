@@ -1001,10 +1001,17 @@ const EXP_TE = new TextEncoder();
 //     Each entity's tier list is alphabetical (deterministic), e.g. "heuristic,isin_tier1".
 //   * b: the 200 body, in the spec §4.2 field order. It is the right side of a LEFT JOIN and itself a join,
 //     so SQLite does not flatten it and the body is built once even though the last SELECT reads it twice.
-//   * ns (W1R5): recursive skip-scan for `newest_stored_month`. Each step is ONE reverse covering-index seek
-//     (snapshot_status = 'complete' AND series_id < previous) that lands on the previous series' newest complete
-//     month, returned as series_id || report_month (report_month is fixed 7 chars). Runs only when a month was
+//   * ns (W1R5): recursive skip-scan for `newest_stored_month`. Each step is ONE reverse covering seek on the
+//     header index (series_id < previous) that lands on the previous series' newest served month, returned as
+//     series_id || report_month (report_month is fixed 7 chars). The first step is bounded (series_id > '') so
+//     it plans as a SEARCH, never a SCAN of fund_snapshot_monthly (review M5). Runs only when a month was
 //     resolved (so 404s skip it); read once, inside the materialized i.
+//   * MA-DEC-HLD.COST (option 2, header-gated completion; review M2): every month probe (latest, asked,
+//     previous_month, ns) reads fund_snapshot_monthly AND requires EXISTS a 'complete' row of that month (one
+//     covering seek on idx_holdings_status_series_month). meridian-holdings writes the header LAST, so a held or
+//     partial load has no header and never moves report_month or newest_stored_month (the W1R5 rule); the
+//     EXISTS half keeps this right under the old writer (header first, rows NULL until done) in the
+//     readers-first deploy window and after a writer-only rollback. h is unchanged (status + series + month).
 //   * Last SELECT: body only when its UTF-8 byte count is ≤ ?4; body_bytes always (NULL if not built).
 const EXP_SQL = `
 WITH RECURSIVE e AS (
@@ -1012,27 +1019,39 @@ WITH RECURSIVE e AS (
   FROM (SELECT ?1 sym) p LEFT JOIN etf_master ON etf_master.ticker = p.sym),
 mm AS (
   SELECT e.*,
-    (SELECT report_month FROM fund_holdings_monthly
-      WHERE snapshot_status = 'complete' AND series_id = e.series_id ORDER BY report_month DESC LIMIT 1) latest,
-    (SELECT report_month FROM fund_holdings_monthly
-      WHERE snapshot_status = 'complete' AND series_id = e.series_id AND report_month = ?2 LIMIT 1) asked
+    (SELECT report_month FROM fund_snapshot_monthly s
+      WHERE series_id = e.series_id
+        AND EXISTS (SELECT 1 FROM fund_holdings_monthly f
+                    WHERE f.snapshot_status = 'complete' AND f.series_id = s.series_id AND f.report_month = s.report_month)
+      ORDER BY report_month DESC LIMIT 1) latest,
+    (SELECT report_month FROM fund_snapshot_monthly s
+      WHERE series_id = e.series_id AND report_month = ?2
+        AND EXISTS (SELECT 1 FROM fund_holdings_monthly f
+                    WHERE f.snapshot_status = 'complete' AND f.series_id = s.series_id AND f.report_month = s.report_month) LIMIT 1) asked
   FROM e),
 m AS MATERIALIZED (SELECT mm.*, CASE WHEN ?2 IS NULL THEN latest ELSE asked END rm FROM mm),
 ns(k) AS (
-  SELECT (SELECT series_id || report_month FROM fund_holdings_monthly
-           WHERE snapshot_status = 'complete' ORDER BY series_id DESC, report_month DESC LIMIT 1)
+  SELECT (SELECT series_id || report_month FROM fund_snapshot_monthly s
+           WHERE series_id > ''
+             AND EXISTS (SELECT 1 FROM fund_holdings_monthly f
+                    WHERE f.snapshot_status = 'complete' AND f.series_id = s.series_id AND f.report_month = s.report_month)
+           ORDER BY series_id DESC, report_month DESC LIMIT 1)
   WHERE (SELECT rm FROM m) IS NOT NULL
   UNION ALL
-  SELECT (SELECT series_id || report_month FROM fund_holdings_monthly
-           WHERE snapshot_status = 'complete' AND series_id < substr(ns.k, 1, length(ns.k) - 7)
+  SELECT (SELECT series_id || report_month FROM fund_snapshot_monthly s
+           WHERE series_id < substr(ns.k, 1, length(ns.k) - 7)
+             AND EXISTS (SELECT 1 FROM fund_holdings_monthly f
+                    WHERE f.snapshot_status = 'complete' AND f.series_id = s.series_id AND f.report_month = s.report_month)
            ORDER BY series_id DESC, report_month DESC LIMIT 1)
   FROM ns WHERE ns.k IS NOT NULL),
 i AS MATERIALIZED (
   SELECT m.ticker, m.name, m.series_id, m.latest, m.rm report_month,
     (SELECT CASE WHEN x GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]' THEN x END
        FROM (SELECT MAX(substr(k, -7)) x FROM ns)) newest_stored_month,
-    (SELECT report_month FROM fund_holdings_monthly
-      WHERE snapshot_status = 'complete' AND series_id = m.series_id AND report_month < m.rm
+    (SELECT report_month FROM fund_snapshot_monthly s
+      WHERE series_id = m.series_id AND report_month < m.rm
+        AND EXISTS (SELECT 1 FROM fund_holdings_monthly f
+                    WHERE f.snapshot_status = 'complete' AND f.series_id = s.series_id AND f.report_month = s.report_month)
       ORDER BY report_month DESC LIMIT 1) previous_month,
     s.filing_date, s.period_end, s.net_assets, s.holdings_count,
     CASE WHEN m.rm IS NULL THEN NULL ELSE COALESCE(s.holdings_count,
@@ -1115,7 +1134,7 @@ function expResponse(body, status, cacheControl, extra = {}) {
 // raw URL, so case and extra query parameters cannot fork the cache.
 // Bump `EXP_CACHE_GEN` with every change to R-EXP1's SQL or body, so no build serves another build's cache.
 const EXP_CACHE_ORIGIN = 'https://exp-cache.meridian.internal';
-const EXP_CACHE_GEN = 'g3';              // g3: MA-NOV-EXP.W1R5 newest_stored_month
+const EXP_CACHE_GEN = 'g4';              // g4: MA-DEC-HLD.COST header-gated month probes (g3: MA-NOV-EXP.W1R5 newest_stored_month)
 function expCacheKey(symbol, month) {
   const path = `/${EXP_CONTRACT}/${EXP_CACHE_GEN}/${encodeURIComponent(symbol)}/${month ?? 'latest'}`;
   return new Request(EXP_CACHE_ORIGIN + path, { method: 'GET' });
