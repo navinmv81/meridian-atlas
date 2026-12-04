@@ -77,8 +77,25 @@ function buildFcMeta(asOfDate, coverageStatus, coverageDepth) {
 //  • the response is cached in caches.default under a normalised key (gen + kind + term + limit + fc) for
 //    EXPOSURE_TTL; empty results and the no-data 404 for EXPOSURE_SHORT_TTL; errors never.
 // Bump EXPOSURE_CACHE_GEN with every change to this route's SQL or body, so no build serves another build's cache.
+// MA-DEC-ETF.EXPOSURE2 (gen x2): metered daily miss budget (b′), CUSIP trend bound (F1), smart apostrophes (F2).
+//  • (b′) every cache MISS first reads today's counter (holdings_pipeline_state key exposure_rows_YYYY-MM-DD, UTC;
+//    it sorts before offset_, so rollback R0's offset_ range never sees it) and refuses with 503 + Retry-After
+//    (to 00:00 UTC) once the day's metered rows ≥ EXPOSURE_DAILY_ROWS_BUDGET; otherwise it computes and adds the
+//    exposure statement's meta.rows_read (or EXPOSURE_ROWS_FALLBACK) in ONE UPSERT. Hits never touch the counter.
+//    Fail closed: a counter read error → 503 before any compute; an UPSERT error → 503, nothing served or cached,
+//    and this isolate refuses further misses until 00:00 UTC. One row per day; old keys are left (no clean-up).
+//  • (F1) the trend's CUSIP branch drops placeholder CUSIPs (all one character, e.g. 000000000/999999999, or any
+//    character outside 0-9A-Za-z) and runs only when ALL its CUSIPs together hold ≤ EXPOSURE_TREND_CUSIP_MAX_ROWS rows
+//    (counted with a LIMIT, so the check itself reads ≤ cap + 1 index entries).
+//  • (F2) ‘ ’ ʼ (U+2018, U+2019, U+02BC) → ' before validation and keying.
 const EXPOSURE_CACHE_ORIGIN = 'https://meridian-cache';
-const EXPOSURE_CACHE_GEN = 'x1';
+const EXPOSURE_CACHE_GEN = 'x2';
+const EXPOSURE_DAILY_ROWS_BUDGET = 1500000;   // 30% of D1's 5M rows-read/day account hard limit
+const EXPOSURE_ROWS_FALLBACK = 250000;        // charged when D1 returns no meta.rows_read
+const EXPOSURE_TREND_CUSIP_MAX_ROWS = 13000;  // = 13 months × EXPOSURE_TREND_MAX_HITS, the ticker/name branches' bound
+const EXPOSURE_BUSY_ERROR = 'busy: exposure search is resting until 00:00 UTC — try a recent search or later';
+const EXPOSURE_METER_ERROR = 'busy: exposure search is unavailable right now — try a recent search or later';
+let exposureMeterDownUntil = 0;               // per isolate: set by an UPSERT failure, cleared at 00:00 UTC
 const EXPOSURE_TTL = 43200;          // 12 h: holdings change at most 3× a week (Sun/Wed/Fri at the most)
 const EXPOSURE_SHORT_TTL = 300;      // empty result / no data yet
 const EXPOSURE_TREND_MAX_HITS = 1000;
@@ -98,7 +115,7 @@ const EXPOSURE_LM_CTE = `
                   WHERE f.snapshot_status = 'complete' AND f.series_id = s.series_id AND f.report_month = s.report_month)
     GROUP BY s.series_id)`;
 
-// Stock: ?1 term, ?2 '%term%', ?3 limit, ?4 trend cap. Output rows tagged k = 'r' (etfs, in order), 'a' (one row:
+// Stock: ?1 term, ?2 '%term%', ?3 limit, ?4 trend cap, ?5 CUSIP-branch row cap (F1). Output rows tagged k = 'r' (etfs, in order), 'a' (one row:
 // fund_count, total_assets, filing_date), 't' (trend, newest month first).
 const EXPOSURE_STOCK_SQL = `
 WITH ${EXPOSURE_LM_CTE},
@@ -120,11 +137,14 @@ tk AS (SELECT DISTINCT hit.security_ticker AS k FROM agg CROSS JOIN hit
 tn AS (SELECT DISTINCT UPPER(TRIM(hit.security_name)) AS k FROM agg CROSS JOIN hit
        WHERE agg.n <= ?4 AND UPPER(hit.security_name) LIKE ?2),
 tc AS (SELECT DISTINCT hit.cusip AS k FROM agg CROSS JOIN hit
-       WHERE agg.n <= ?4 AND length(hit.cusip) = 9 AND hit.cusip <> '000000000'),
+       WHERE agg.n <= ?4 AND length(hit.cusip) = 9
+         AND hit.cusip NOT GLOB '*[^0-9A-Za-z]*'
+         AND replace(hit.cusip, substr(hit.cusip, 1, 1), '') <> ''),
+tcn AS (SELECT COUNT(*) AS n FROM (SELECT 1 FROM tc CROSS JOIN fund_holdings_monthly c ON c.cusip = tc.k LIMIT ?5 + 1)),
 cand AS (
   SELECT x.id FROM fund_holdings_monthly x WHERE x.security_ticker IN (SELECT k FROM tk)
   UNION SELECT y.id FROM fund_holdings_monthly y WHERE UPPER(TRIM(y.security_name)) IN (SELECT k FROM tn)
-  UNION SELECT z.id FROM fund_holdings_monthly z WHERE z.cusip IN (SELECT k FROM tc)),
+  UNION SELECT z.id FROM fund_holdings_monthly z WHERE z.cusip IN (SELECT k FROM tc WHERE (SELECT n FROM tcn) <= ?5)),
 tr AS (
   SELECT t.report_month, COUNT(DISTINCT t.ticker) AS fund_count, AVG(t.weight_pct) AS avg_weight
   FROM cand JOIN fund_holdings_monthly t ON t.id = cand.id
@@ -171,7 +191,8 @@ function exposureParams(params) {
   const fc = params.get('meta') === 'fc';
   const rawLimit = parseInt(params.get('limit') || '50', 10);
   const topN = Number.isFinite(rawLimit) ? Math.max(0, Math.min(rawLimit, EXPOSURE_MAX_LIMIT)) : 50;
-  const stock = (params.get('stock') || '').trim().replace(/\s+/g, ' ').toUpperCase();
+  const stock = (params.get('stock') || '').replace(/[\u2018\u2019\u02BC]/g, "'")   // F2: smart apostrophes
+    .trim().replace(/\s+/g, ' ').toUpperCase();
   if (stock) {
     if (!EXPOSURE_STOCK_RE.test(stock)) return { error: 'Invalid stock: 1–64 letters, digits, spaces or . , & \' ( ) / + ! : -' };
     return { kind: 'stock', term: stock, topN, fc };
@@ -184,11 +205,17 @@ function exposureParams(params) {
   return { error: 'Provide ?stock=NVDA or ?country=US' };
 }
 
-// → { status, body, ttl } — ttl 0 = do not cache.
+// D1 meta.rows_read of one .all() result, or the fixed estimate when D1 gives none.
+function exposureRowsRead(rs) {
+  const n = rs && rs.meta && rs.meta.rows_read;
+  return Number.isFinite(n) && n >= 0 ? n : EXPOSURE_ROWS_FALLBACK;
+}
+
+// → { status, body, ttl, rows } — ttl 0 = do not cache; rows = metered D1 rows read (the exposure statement).
 async function exposureBuild(env, q) {
   // MA-DEC-HLD.COST: any served month at all ⇔ any header (rows never precede a header being servable).
   const anyHoldings = await env.DB.prepare(`SELECT 1 FROM fund_snapshot_monthly LIMIT 1`).first();
-  if (!anyHoldings) return { status: 404, body: { error: 'No holdings data available yet' }, ttl: EXPOSURE_SHORT_TTL };
+  if (!anyHoldings) return { status: 404, body: { error: 'No holdings data available yet' }, ttl: EXPOSURE_SHORT_TTL, rows: 1 };
 
   if (q.kind === 'stock') {
     // A3: alias lookup — resolve company-name aliases before searching holdings
@@ -207,7 +234,7 @@ async function exposureBuild(env, q) {
     } catch (_) { /* etf_aliases table may not exist yet — fall back to original */ }
 
     const rs = await env.DB.prepare(EXPOSURE_STOCK_SQL)
-      .bind(searchTerm, `%${searchTerm}%`, q.topN, EXPOSURE_TREND_MAX_HITS).all();
+      .bind(searchTerm, `%${searchTerm}%`, q.topN, EXPOSURE_TREND_MAX_HITS, EXPOSURE_TREND_CUSIP_MAX_ROWS).all();
     const etfs = [], trend = [];
     let agg = null;
     for (const r of rs.results || []) {
@@ -231,7 +258,7 @@ async function exposureBuild(env, q) {
       trend
     };
     if (q.fc) body.meta = buildFcMeta(agg?.filing_date ?? null, null, null);
-    return { status: 200, body, ttl: etfs.length ? EXPOSURE_TTL : EXPOSURE_SHORT_TTL };
+    return { status: 200, body, ttl: etfs.length ? EXPOSURE_TTL : EXPOSURE_SHORT_TTL, rows: exposureRowsRead(rs) };
   }
 
   const rs = await env.DB.prepare(EXPOSURE_COUNTRY_SQL).bind(q.term, q.topN).all();
@@ -254,7 +281,29 @@ async function exposureBuild(env, q) {
     trend:                []
   };
   if (q.fc) body.meta = buildFcMeta(agg?.filing_date ?? null, null, null);
-  return { status: 200, body, ttl: etfs.length ? EXPOSURE_TTL : EXPOSURE_SHORT_TTL };
+  return { status: 200, body, ttl: etfs.length ? EXPOSURE_TTL : EXPOSURE_SHORT_TTL, rows: exposureRowsRead(rs) };
+}
+
+// (b′) metered miss budget — see the EXPOSURE2 note above EXPOSURE_CACHE_GEN.
+function exposureSecondsToUtcMidnight(nowMs) {
+  const d = new Date(nowMs);
+  return Math.max(1, Math.ceil((Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1) - nowMs) / 1000));
+}
+
+function exposureBusy(corsHeaders, error, retryAfter, used) {
+  const headers = { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store',
+                    'Retry-After': String(retryAfter), 'x-exposure-cache': 'miss' };
+  if (used !== null) headers['x-exposure-budget'] = `${used}/${EXPOSURE_DAILY_ROWS_BUDGET}`;
+  return new Response(JSON.stringify({ ok: false, error }), { status: 503, headers });
+}
+
+const EXPOSURE_METER_READ_SQL = `SELECT value FROM holdings_pipeline_state WHERE key = ?`;
+const EXPOSURE_METER_ADD_SQL = `
+INSERT INTO holdings_pipeline_state (key, value, updated_at) VALUES (?1, CAST(CAST(?2 AS INTEGER) AS TEXT), datetime('now'))
+ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + CAST(?2 AS INTEGER) AS TEXT), updated_at = excluded.updated_at`;
+
+async function exposureMeterAdd(env, meterKey, rows) {
+  await env.DB.prepare(EXPOSURE_METER_ADD_SQL).bind(meterKey, Math.round(rows)).run();
 }
 
 async function handleEtfExposure(env, params, corsHeaders, ctx) {
@@ -275,7 +324,35 @@ async function handleEtfExposure(env, params, corsHeaders, ctx) {
       return new Response(hit.body, { status: hit.status, headers: h });
     }
   }
-  const out = await exposureBuild(env, q);
+  // MISS: (b′) the day's meter decides whether this call may compute. Fail closed on any counter error.
+  const nowMs = Date.now();
+  const toMidnight = exposureSecondsToUtcMidnight(nowMs);
+  if (nowMs < exposureMeterDownUntil) return exposureBusy(corsHeaders, EXPOSURE_METER_ERROR, toMidnight, null);
+  const meterKey = `exposure_rows_${new Date(nowMs).toISOString().slice(0, 10)}`;
+  let used;
+  try {
+    const row = await env.DB.prepare(EXPOSURE_METER_READ_SQL).bind(meterKey).first();
+    used = row ? Number(row.value) : 0;
+    if (!Number.isFinite(used)) throw new Error(`exposure meter: bad value ${row.value}`);
+  } catch (_) {
+    return exposureBusy(corsHeaders, EXPOSURE_METER_ERROR, 60, null);
+  }
+  if (used >= EXPOSURE_DAILY_ROWS_BUDGET) return exposureBusy(corsHeaders, EXPOSURE_BUSY_ERROR, toMidnight, used);
+
+  let out;
+  try {
+    out = await exposureBuild(env, q);
+  } catch (e) {
+    // A failed statement may still have read rows: charge the estimate (best effort), then the route's 500.
+    try { await exposureMeterAdd(env, meterKey, EXPOSURE_ROWS_FALLBACK); } catch (_) { /* the 500 stands */ }
+    throw e;
+  }
+  try {
+    await exposureMeterAdd(env, meterKey, out.rows);
+  } catch (_) {
+    exposureMeterDownUntil = nowMs + toMidnight * 1000;   // unmetered: refuse further misses here until 00:00 UTC
+    return exposureBusy(corsHeaders, EXPOSURE_METER_ERROR, toMidnight, used);
+  }
   const text = JSON.stringify(out.body);
   const headers = { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': `public, s-maxage=${out.ttl}`,
                     'x-exposure-cache': 'miss' };
@@ -283,7 +360,9 @@ async function handleEtfExposure(env, params, corsHeaders, ctx) {
     const put = cache.put(key, new Response(text, { status: out.status, headers }));
     if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(put); else await put;
   }
-  return new Response(text, { status: out.status, headers });
+  // The meter reading belongs to this miss only: it is not stored with the cached copy.
+  return new Response(text, { status: out.status, headers: {
+    ...headers, 'x-exposure-budget': `${used + Math.round(out.rows)}/${EXPOSURE_DAILY_ROWS_BUDGET}` } });
 }
 
 export default {

@@ -1,0 +1,65 @@
+{
+  "packet": "MA-DEC-ETF.EXPOSURE.REVIEW",
+  "title": "Independent review of the exposure cache/bound (X1) and COST rollback R1",
+  "state": "CLOSED",
+  "phase": "REVIEW",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "REVIEW-A / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Architect (REVIEW-A) — report only",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-ETF.EXPOSURE.REVIEW_Control_v1.md",
+    "sha256": "15185ea55124cc5a343f5d02fadf4ece2eed0b569eb72a418d0bf90a9b07e684"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-ETF.EXPOSURE.REVIEW_Task_v1.md",
+    "sha256": "0ebc2f19c1a49e54c81d0eef03b296cff1dcaa5a43e5cd424bcf97bd844aa072"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-ETF.EXPOSURE.REVIEW_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "reviews": [
+    "MA-DEC-ETF.EXPOSURE"
+  ],
+  "reviewer": "—",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-04T18:26:10Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-04T17:34Z",
+    "words": "approve MA-DEC-ETF.EXPOSURE.REVIEW",
+    "control_sha256": "15185ea55124cc5a343f5d02fadf4ece2eed0b569eb72a418d0bf90a9b07e684",
+    "task_sha256": "0ebc2f19c1a49e54c81d0eef03b296cff1dcaa5a43e5cd424bcf97bd844aa072",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261204T181505Z-ea43",
+    "mode": "interactive",
+    "session_id": "bb3d57f7-ebf3-4a2f-a77b-3cf15000fc76",
+    "started": "2026-12-04T18:15:05Z",
+    "ended_by_session": "bb3d57f7-ebf3-4a2f-a77b-3cf15000fc76",
+    "ended": "2026-12-04T18:24:42Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-ETF.EXPOSURE.REVIEW_Report.md",
+    "report_sha256": "0a90cd06e6ed2410c5a1863507c11e5ab9468971cfd17212307d6e412b919c9d"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1204-3.",
+  "main_lane_verification": {
+    "at": "2026-12-04T18:26:10Z",
+    "result": "0 scope violations; report only; HEAD unchanged 0d0ff32"
+  },
+  "closed_at": "2026-12-04T18:26:10Z",
+  "outcome": "PASS_WITH_NOTES; (b′) recommended as go-live condition"
+}

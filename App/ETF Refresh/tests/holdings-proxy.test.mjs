@@ -31,7 +31,10 @@ CREATE INDEX idx_holdings_cusip ON fund_holdings_monthly(cusip, report_month);
 CREATE INDEX idx_holdings_month ON fund_holdings_monthly(report_month);
 CREATE INDEX idx_holdings_status_series_month ON fund_holdings_monthly(snapshot_status, series_id, report_month);
 CREATE INDEX idx_holdings_security_name ON fund_holdings_monthly(UPPER(TRIM(security_name)));
-CREATE INDEX idx_fhm_isin ON fund_holdings_monthly(isin) WHERE isin IS NOT NULL;`;
+CREATE INDEX idx_fhm_isin ON fund_holdings_monthly(isin) WHERE isin IS NOT NULL;
+CREATE TABLE holdings_pipeline_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT (datetime('now')));`;
+// ↑ MA-DEC-ETF.EXPOSURE2: /api/etf-exposure meters its misses in holdings_pipeline_state (live table,
+//   schema-phase1-holdings.sql); without it the route fails closed with 503 by design.
 
 // AAA: 2026-07 and 2026-08 served; 2026-09 HELD by the new writer (rows 'complete', no header yet).
 // BBB: 2026-08 served; 2026-09 IN PROGRESS under the OLD writer (header written first, rows NULL).

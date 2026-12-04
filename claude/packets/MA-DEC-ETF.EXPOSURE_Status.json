@@ -1,0 +1,93 @@
+{
+  "packet": "MA-DEC-ETF.EXPOSURE",
+  "title": "Bound and cache /api/etf-exposure (X1) + HLD.COST rollback R1 — build only",
+  "state": "CLOSED",
+  "phase": "BUILD",
+  "rev": 7,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-ENG / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Engineering Lead (ETF domain rules)",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-ETF.EXPOSURE_Control_v1.md",
+    "sha256": "06c029d5e01e2b60024339e7295d1714452eb760f22055dce86ccf64bbd5b49a"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-ETF.EXPOSURE_Task_v1.md",
+    "sha256": "26331aa6c9cc305b3eb0b8d70d8cbc84e8da082e5571463e0925650db160d8d1"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "App/ETF Refresh/src/index.js",
+      "App/ETF Refresh/tests/",
+      "App/ma-etf.js",
+      "App/ETF Refresh/migrations/ma-dec-hld-cost-rollback.sql",
+      "claude/packets/MA-DEC-HLD.COST_Runbook.md",
+      "claude/packets/MA-DEC-ETF.EXPOSURE_Control_v1.md",
+      "claude/packets/MA-DEC-ETF.EXPOSURE_Task_v1.md",
+      "claude/packets/MA-DEC-ETF.EXPOSURE_Report.md",
+      "claude/December_Decisions_Log.md",
+      "claude/packets/MA-DEC-HLD.COST.BUILD_Report.md",
+      "claude/packets/MA-DEC-HLD.COST.BUILD_Status.json",
+      "claude/packets/MA-DEC-HLD.COST.REVIEW_Control_v1.md",
+      "claude/packets/MA-DEC-HLD.COST.REVIEW_Report.md",
+      "claude/packets/MA-DEC-HLD.COST.REVIEW_Status.json",
+      "claude/packets/MA-DEC-HLD.COST.REVIEW_Task_v1.md"
+    ],
+    "allow_commits": true,
+    "allow_push": true
+  },
+  "requirements": [
+    "COST.CR X1 (High)",
+    "D1 hard daily limits (DML-1203-1)",
+    "COST.REVIEW R1 (must-fix before release)"
+  ],
+  "reviewer": "MA-DEC-ETF.EXPOSURE.REVIEW",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-04T18:26:10Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-04T10:12Z",
+    "words": "approve MA-DEC-ETF.EXPOSURE",
+    "control_sha256": "06c029d5e01e2b60024339e7295d1714452eb760f22055dce86ccf64bbd5b49a",
+    "task_sha256": "26331aa6c9cc305b3eb0b8d70d8cbc84e8da082e5571463e0925650db160d8d1",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261204T124927Z-e84e",
+    "mode": "interactive",
+    "session_id": "632f007a-da99-4b75-878f-a7154623c891",
+    "started": "2026-12-04T12:49:27Z",
+    "ended_by_session": "632f007a-da99-4b75-878f-a7154623c891",
+    "ended": "2026-12-04T13:10:07Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-ETF.EXPOSURE_Report.md",
+    "report_sha256": "2da0c1d04edb4e135a32b6d3e1d2fbc28b80b98244a0377adddb66851172b4e4"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1204-2 (draft content revised before issue: Part B added; never given to a lane).",
+  "main_lane_verification": {
+    "at": "2026-12-04T14:34:01Z",
+    "commits": "0d0ff32 (parent daae367) = origin",
+    "result": "Run 12:49–13:10Z (waited out 11:40–12:10Z), 0 scope violations, report 2da0c1d0…. Part A: edge cache 12 h (empty/404 5 min, errors never), one statement per call, no full scan of fund_holdings_monthly; uncached UI stock search ≈1.92M → ≈0.25M rows, country ≈1.2M → ≈0.24M; ≤50k not reachable on this schema (contains-match/no country index; new index = 7× the write limit); golden byte-equal on 22 queries; narrowings D2 trend, D3 meta, D4 trend cap 1,000, D5 new 400s. Residual: ≈20 distinct uncached searches/day still reach 5M (cache per colo). Part B: R0b in rollback SQL, union R0∪R0b, runbook release steps, failed-first-chunk test."
+  },
+  "review": {
+    "by": "MA-DEC-ETF.EXPOSURE.REVIEW (Architect + ETF PL, session bb3d57f7…)",
+    "verdict": "PASS_WITH_NOTES",
+    "etf_pl": "SIGNED WITH CONDITIONS",
+    "report_sha256_prefix": "0a90cd06e6ed",
+    "go_live_conditions": "(b′) metered miss budget in D1 + F1 CUSIP trend bound + F2 smart apostrophes, gen x2 — built, reviewed, deployed before 17 Dec",
+    "release_conditions": "X1 ships inside COST runbook step 4a; step-4a checks (200 + shape, repeat = cache hit, record rows_read for a cold search) before step 5; runbook wording N7",
+    "follow_ups": "N4 totals double count; January entity_exposure_monthly serving; COST R2",
+    "copied_by": "Main Lane",
+    "at": "2026-12-04T18:26:10Z"
+  },
+  "closed_at": "2026-12-04T18:26:10Z",
+  "outcome": "0d0ff32 reviewed PASS_WITH_NOTES; ships in the holdings release (step 4a); (b′)+F1+F2 required before go-live"
+}

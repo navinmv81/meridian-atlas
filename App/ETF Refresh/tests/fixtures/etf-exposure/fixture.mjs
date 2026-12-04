@@ -4,7 +4,8 @@
 // handler (see gen-golden.mjs); the new handler must return the same bodies for the same queries.
 import { DatabaseSync } from 'node:sqlite';
 
-// Live schema (CR §3) + etf_aliases as created by migrations/a1-a4-upgrade.sql.
+// Live schema (CR §3) + etf_aliases as created by migrations/a1-a4-upgrade.sql + holdings_pipeline_state
+// (schema-phase1-holdings.sql; MA-DEC-ETF.EXPOSURE2's exposure_rows_YYYY-MM-DD meter lives there).
 export const SCHEMA = `
 CREATE TABLE etf_master (ticker TEXT PRIMARY KEY, name TEXT, issuer TEXT, asset_class TEXT, index_name TEXT, cik TEXT,
   series_id TEXT, has_nport INTEGER DEFAULT 1, net_assets REAL, coverage_status TEXT DEFAULT 'deep', coverage_depth INTEGER, notes TEXT);
@@ -25,7 +26,8 @@ CREATE INDEX idx_holdings_security_name ON fund_holdings_monthly(UPPER(TRIM(secu
 CREATE INDEX idx_fhm_isin ON fund_holdings_monthly(isin) WHERE isin IS NOT NULL;
 CREATE TABLE etf_aliases (id INTEGER PRIMARY KEY AUTOINCREMENT, alias TEXT NOT NULL, canonical_name TEXT NOT NULL,
   created_at TEXT DEFAULT (datetime('now')));
-CREATE UNIQUE INDEX idx_etf_aliases_alias ON etf_aliases(UPPER(TRIM(alias)));`;
+CREATE UNIQUE INDEX idx_etf_aliases_alias ON etf_aliases(UPPER(TRIM(alias)));
+CREATE TABLE holdings_pipeline_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT (datetime('now')));`;
 
 // Funds: [ticker, series, net_assets (non-round on purpose: float sums must match bit for bit)]
 const FUNDS = [['QQQX', 'S1', 1234567890.12], ['VTIX', 'S2', 987654321.98], ['EFAX', 'S3', 333333333.33],
