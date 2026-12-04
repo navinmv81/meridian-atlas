@@ -1,0 +1,103 @@
+{
+  "packet": "MA-DEC-HLD.COST.BUILD",
+  "title": "Header-gated completion (cost-cut option 2) — writer, readers, migration files, tests — build only",
+  "state": "CLOSED",
+  "phase": "BUILD",
+  "rev": 7,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-ENG / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Engineering Lead (ETF + Entities domain rules)",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-HLD.COST.BUILD_Control_v1.md",
+    "sha256": "69b632a0b43eed1706e033f494f139aa0cacf7ed6249a940f9ad30325b217e48"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-HLD.COST.BUILD_Task_v1.md",
+    "sha256": "715421fad7fb2c68ab8b98b51e38d20ee72e279280e2645b262acdb14b8890a8"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "App/ETF Refresh/src/holdings-pipeline.js",
+      "App/ETF Refresh/src/index.js",
+      "App/Corporate Atlas/src/entities-api.js",
+      "App/ETF Refresh/migrations/",
+      "App/ETF Refresh/tests/",
+      "App/ETF Refresh/uit/tests/uit-build.test.mjs",
+      "App/Corporate Atlas/tests/",
+      "claude/packets/MA-DEC-HLD.COST_Runbook.md",
+      "claude/packets/MA-DEC-HLD.COST.BUILD_Control_v1.md",
+      "claude/packets/MA-DEC-HLD.COST.BUILD_Task_v1.md",
+      "claude/packets/MA-DEC-HLD.COST.BUILD_Report.md",
+      "claude/December_Decisions_Log.md",
+      "claude/packets/MA-DEC-HLD.COST.CR.REVIEW_Control_v1.md",
+      "claude/packets/MA-DEC-HLD.COST.CR.REVIEW_Report.md",
+      "claude/packets/MA-DEC-HLD.COST.CR.REVIEW_Status.json",
+      "claude/packets/MA-DEC-HLD.COST.CR.REVIEW_Task_v1.md",
+      "claude/packets/MA-DEC-HLD.COST.CR_Control_v1.md",
+      "claude/packets/MA-DEC-HLD.COST.CR_Report.md",
+      "claude/packets/MA-DEC-HLD.COST.CR_Status.json",
+      "claude/packets/MA-DEC-HLD.COST.CR_Task_v1.md",
+      "claude/packets/MA-DEC-HLD.COST_Change_Request.md",
+      "claude/packets/MA-DEC-OPS.FROZEN.REVIEW_Control_v1.md",
+      "claude/packets/MA-DEC-OPS.FROZEN.REVIEW_Report.md",
+      "claude/packets/MA-DEC-OPS.FROZEN.REVIEW_Status.json",
+      "claude/packets/MA-DEC-OPS.FROZEN.REVIEW_Task_v1.md",
+      "claude/packets/MA-DEC-OPS.FROZEN_Report.md",
+      "claude/packets/MA-DEC-OPS.FROZEN_Status.json"
+    ],
+    "allow_commits": true,
+    "allow_push": true
+  },
+  "requirements": [
+    "C1b D1 cost cut (option 2)",
+    "COST.CR.REVIEW §8, M1–M6"
+  ],
+  "reviewer": "MA-DEC-HLD.COST.REVIEW (Architect + ETF PL + Entities PL)",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "heavy",
+  "updated": "2026-12-04T09:53:44Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-03T21:07Z",
+    "words": "approve MA-DEC-HLD.COST.BUILD",
+    "control_sha256": "69b632a0b43eed1706e033f494f139aa0cacf7ed6249a940f9ad30325b217e48",
+    "task_sha256": "715421fad7fb2c68ab8b98b51e38d20ee72e279280e2645b262acdb14b8890a8",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261203T210746Z-8238",
+    "mode": "interactive",
+    "session_id": "0ef47daf-b9a3-49fb-8145-6f14cda8690d",
+    "started": "2026-12-03T21:07:46Z",
+    "ended_by_session": "0ef47daf-b9a3-49fb-8145-6f14cda8690d",
+    "ended": "2026-12-03T21:31:53Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-HLD.COST.BUILD_Report.md",
+    "report_sha256": "98008d51f0ca1670e76e7300fb69e43394d836ee7e1b3a121e41156c46c29e28"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1203-9. Build only; EXPLAIN-only D1 (0 rows).",
+  "main_lane_verification": {
+    "at": "2026-12-03T21:45:18Z",
+    "commits": "daae367 (parent f099080) = origin",
+    "result": "0 scope violations; report 98008d51…; build complete, M1–M6 met per report, c = 9.003 (was 11.0); no SCAN of fund_holdings_monthly in any changed reader; one finding for the review: R-EXP1 previous_month EXISTS plans non-covering (SEARCH). Files: writer, proxy, entities-api R-EXP1, 5 migration/rollback SQL files, tests (incl. a test fixture copy of the f099080 writer). Not deployed, no D1 writes."
+  },
+  "review": {
+    "by": "MA-DEC-HLD.COST.REVIEW (Architect + ETF PL + Entities PL)",
+    "verdict": "PASS_WITH_NOTES",
+    "report_sha256": "2cc0379c36bab448764422fc585908064178b0bca9afc1e9822bc6ae36bade72",
+    "must_fix": "R1 data-driven R0b in the rollback SQL + runbook §4 before the release",
+    "release_conditions": "order migration → readers (proxy, entities-api) → writer; post-check 3a=0, 3b=0 hard gate before writer; holdings held steps 1–5; never roll back readers alone while new writer live; 13/14 Dec checks incl. w/rows≈9.0 and newest_stored_month not earlier; previous_month stays bound via m.rm",
+    "follow_ups": "R2 stale-key duplicates (pre-existing) → follow-up packet; N3/N4/N6 optional",
+    "copied_by": "Main Lane",
+    "at": "2026-12-04T09:53:44Z"
+  },
+  "closed_at": "2026-12-04T09:53:44Z",
+  "outcome": "daae367 reviewed PASS_WITH_NOTES; R1 fix in MA-DEC-ETF.EXPOSURE Part B; deploys in the holdings release"
+}

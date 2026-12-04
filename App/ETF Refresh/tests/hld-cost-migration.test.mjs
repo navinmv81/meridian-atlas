@@ -18,11 +18,16 @@ function fixture({ extra = false } = {}) {
   const db = new DatabaseSync(':memory:');
   for (const s of stmts('ma-dec-hld-cost-0-live-schema.sql')) db.exec(s);
   db.exec(`CREATE TABLE holdings_pipeline_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT (datetime('now')))`);
+  // etf_master (live column set) — rollback R0b reads it (MA-DEC-ETF.EXPOSURE Part B).
+  db.exec(`CREATE TABLE etf_master (ticker TEXT PRIMARY KEY, name TEXT, issuer TEXT, asset_class TEXT, index_name TEXT, cik TEXT,
+    series_id TEXT, has_nport INTEGER DEFAULT 1, net_assets REAL, coverage_status TEXT DEFAULT 'deep', coverage_depth INTEGER, notes TEXT)`);
+  const fund = db.prepare(`INSERT INTO etf_master (ticker, series_id) VALUES (?, ?)`);
   const snap = db.prepare(`INSERT INTO fund_snapshot_monthly (series_id, report_month, ticker, holdings_count) VALUES (?, ?, ?, ?)`);
   const hold = db.prepare(`INSERT INTO fund_holdings_monthly (series_id, report_month, ticker, security_name, snapshot_status) VALUES (?, ?, ?, 'x', ?)`);
   const key = db.prepare(`INSERT INTO holdings_pipeline_state (key, value) VALUES (?, ?)`);
   for (const [t, m] of STRANDED) {
     const s = `S_${t}`;
+    fund.run(t, s);
     snap.run(s, '2026-04', t, 2); hold.run(s, '2026-04', t, 'complete'); hold.run(s, '2026-04', t, 'complete');   // complete month, kept
     snap.run(s, m, t, 9000); for (let i = 0; i < 3; i++) hold.run(s, m, t, null);                                   // stranded: header + NULL rows
     key.run(`offset_${t}_${m}`, '3500');
@@ -84,4 +89,46 @@ test('rollback file: R1/R2 templates are bounded per key (series + month + statu
   const r1b = r1.replaceAll('S_NEW', 'S_BND').replaceAll('2026-10', '2026-04');
   assert.equal(Number(db.prepare(r1b).run().changes), 0, 'a month with a header is never reset');
   assert.equal(run(db, 'ma-dec-hld-cost-rollback.sql')[0].length, 6, 'R0 lists the keys');
+});
+
+// MA-DEC-ETF.EXPOSURE Part B (COST.REVIEW R1): a fund whose FIRST chunk failed has 'complete' rows, no header and
+// no offset_* key. R0 cannot see it; R0b must, and R1 instantiated from R0b's pair must reset it.
+test('R0b finds a keyless header-less month (first chunk failed) and R1 from its pair resets it; R2 = 0; R0b then empty', () => {
+  const src = read('ma-dec-hld-cost-rollback.sql');
+  const db = fixture();
+  run(db, 'ma-dec-hld-cost-2-delete.sql');   // post-migration state: the 6 strands are header-less with keys (R0's job)
+  db.exec(`INSERT INTO etf_master (ticker, series_id) VALUES ('NEWF', 'S_NEWF'), ('OLDF', 'S_OLDF'), ('NOSR', NULL)`);
+  // NEWF: brand-new fund, first chunk failed → rows only, no header at all, no key.
+  for (let i = 0; i < 3; i++) db.exec(`INSERT INTO fund_holdings_monthly (series_id, report_month, ticker, security_name, snapshot_status) VALUES ('S_NEWF', '2026-11', 'NEWF', 'x', 'complete')`);
+  // OLDF: served 2026-08 (header + rows); its 2026-11 first chunk failed → newer complete rows, no header, no key.
+  db.exec(`INSERT INTO fund_snapshot_monthly (series_id, report_month, ticker, holdings_count) VALUES ('S_OLDF', '2026-08', 'OLDF', 1)`);
+  db.exec(`INSERT INTO fund_holdings_monthly (series_id, report_month, ticker, security_name, snapshot_status) VALUES ('S_OLDF', '2026-08', 'OLDF', 'x', 'complete')`);
+  for (let i = 0; i < 2; i++) db.exec(`INSERT INTO fund_holdings_monthly (series_id, report_month, ticker, security_name, snapshot_status) VALUES ('S_OLDF', '2026-11', 'OLDF', 'x', 'complete')`);
+  const [r0, r0b] = run(db, 'ma-dec-hld-cost-rollback.sql');
+  assert.equal(r0.length, 6, 'R0: the 6 keys only — neither failed fund has a key');
+  assert.deepEqual(r0b.map((r) => [r.ticker, r.series_id, r.report_month, r.mh]),
+    [['NEWF', 'S_NEWF', '2026-11', null], ['OLDF', 'S_OLDF', '2026-11', '2026-08']], 'R0b: exactly the two keyless held months');
+  const tmpl = src.match(/-- (UPDATE fund_holdings_monthly SET snapshot_status = NULL[\s\S]*?\);)/)[1].replace(/\n-- ?/g, '\n');
+  const r2t = src.match(/-- (SELECT COUNT\(\*\) AS n FROM fund_holdings_monthly[\s\S]*?\);)/)[1].replace(/\n-- ?/g, '\n');
+  const inst = (t, s, m) => t.replaceAll('<series_id>', s).replaceAll('<YYYY-MM>', m);
+  // The union: R0 keys (ticker → series via etf_master) + R0b pairs, each pair once.
+  const pairs = new Map();
+  for (const k of r0) { const [, t, m] = k.key.match(/^offset_(.+)_(\d{4}-\d{2})$/); pairs.set(`S_${t}|${m}`, [`S_${t}`, m]); }
+  for (const r of r0b) pairs.set(`${r.series_id}|${r.report_month}`, [r.series_id, r.report_month]);
+  assert.equal(pairs.size, 8);
+  const changes = Object.fromEntries([...pairs.values()].map(([s, m]) => [s, Number(db.prepare(inst(tmpl, s, m)).run().changes)]));
+  assert.equal(changes.S_NEWF, 3);
+  assert.equal(changes.S_OLDF, 2);
+  for (const [s, m] of pairs.values()) assert.equal(db.prepare(inst(r2t, s, m)).get().n, 0, `R2 ${s} ${m}`);
+  assert.equal(db.prepare(`SELECT snapshot_status st FROM fund_holdings_monthly WHERE series_id = 'S_OLDF' AND report_month = '2026-08'`).get().st, 'complete', 'the served month is untouched');
+  assert.equal(run(db, 'ma-dec-hld-cost-rollback.sql')[1].length, 0, 'R0b re-run: nothing left');
+});
+
+test('R0b plan (local, live index set): etf_master scan + covering MAX seeks only — never a scan of fund_holdings_monthly', () => {
+  const db = fixture();
+  const r0b = stmts('ma-dec-hld-cost-rollback.sql')[1];
+  const plan = db.prepare(`EXPLAIN QUERY PLAN ${r0b}`).all().map((x) => x.detail);
+  assert.ok(!plan.some((d) => /^SCAN (f|s|fund_holdings_monthly|fund_snapshot_monthly)\b/.test(d)), plan.join(' | '));
+  assert.ok(plan.some((d) => /^SEARCH f USING COVERING INDEX idx_holdings_status_series_month \(snapshot_status=\? AND series_id=\?\)/.test(d)), plan.join(' | '));
+  assert.ok(plan.some((d) => /^SEARCH s USING COVERING INDEX (idx_snapshot_series|sqlite_autoindex_fund_snapshot_monthly_1) \(series_id=\?\)/.test(d)), plan.join(' | '));
 });

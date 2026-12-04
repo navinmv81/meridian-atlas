@@ -1,0 +1,65 @@
+{
+  "packet": "MA-DEC-HLD.COST.REVIEW",
+  "title": "Independent review of the header-gated completion build, with ETF PL and Entities PL sign-offs",
+  "state": "CLOSED",
+  "phase": "REVIEW",
+  "rev": 9,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "REVIEW-A / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Architect (REVIEW-A) — report only",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-HLD.COST.REVIEW_Control_v1.md",
+    "sha256": "25de1d2720c9344c7fc0a671a19a2bdc995b875634eee87b919417f13c32f103"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-HLD.COST.REVIEW_Task_v1.md",
+    "sha256": "3932ce7ff02ea03ed75be1c652b38bfdb0933a38fbf7002fb20c9575114299e1"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-HLD.COST.REVIEW_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "reviews": [
+    "MA-DEC-HLD.COST.BUILD"
+  ],
+  "reviewer": "—",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-04T09:53:44Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-04T07:17Z",
+    "words": "approve MA-DEC-HLD.COST.REVIEW",
+    "control_sha256": "25de1d2720c9344c7fc0a671a19a2bdc995b875634eee87b919417f13c32f103",
+    "task_sha256": "3932ce7ff02ea03ed75be1c652b38bfdb0933a38fbf7002fb20c9575114299e1",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261204T071838Z-7945",
+    "mode": "interactive",
+    "session_id": "1bcc900c-1a99-4b86-8370-39cc7f86c4f4",
+    "started": "2026-12-04T07:18:38Z",
+    "ended_by_session": "1bcc900c-1a99-4b86-8370-39cc7f86c4f4",
+    "ended": "2026-12-04T07:36:09Z",
+    "outcome": "BLOCKED",
+    "blocked_reason": "scope violation: claude/packets/MA-DEC-ETF.EXPOSURE_Control_v1.md, claude/packets/MA-DEC-ETF.EXPOSURE_Status.json"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1204-1. EXPLAIN + system tables only, ≤1,000 rows.",
+  "main_lane_correction": "Run BLOCKED only by the dispatcher scope check on two files the Main Lane itself created during the run (MA-DEC-ETF.EXPOSURE draft Control/Status, 07:19:03Z). The reviewer wrote only its report. Main Lane fault; cleared by hand (DML-1204-2).",
+  "main_lane_verification": {
+    "at": "2026-12-04T09:53:44Z",
+    "result": "Report 2cc0379c… read; reviewer wrote only its report; HEAD unchanged daae367; the scope-violation paths are Main Lane files (see main_lane_correction)."
+  },
+  "closed_at": "2026-12-04T09:53:44Z",
+  "outcome": "PASS_WITH_NOTES; ETF PL + Entities PL SIGNED WITH CONDITIONS; R1 must-fix before release"
+}

@@ -156,5 +156,6 @@ test('plans (local SQLite, live index set): no changed reader scans fund_holding
     }
   }
   if (process.env.PLAN_REPORT) process.stdout.write(`PLANS ${JSON.stringify([...new Set(seen)])}\n`);
-  assert.ok(seen.length >= 9, `changed statements exercised: ${seen.length}`);
+  // MA-DEC-ETF.EXPOSURE: P15 rows + agg and P18 rows + agg are now one statement each (was 9 → 7 + header picks).
+  assert.ok(seen.length >= 8, `changed statements exercised: ${seen.length}`);
 });

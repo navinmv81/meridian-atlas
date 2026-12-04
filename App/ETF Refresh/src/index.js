@@ -29,16 +29,6 @@ const COMPLETE_MONTHS_SQL = `
     AND EXISTS (SELECT 1 FROM fund_holdings_monthly f
                 WHERE f.snapshot_status = 'complete' AND f.series_id = s.series_id AND f.report_month = s.report_month)
   ORDER BY s.report_month DESC LIMIT ?`;
-// Same rule for every series at once (exposure routes): each series' newest served month. One pass over the
-// header index; never a per-holding-row correlated MAX.
-const LATEST_COMPLETE_CTE = `
-  lm AS (
-    SELECT s.series_id, MAX(s.report_month) AS report_month
-    FROM fund_snapshot_monthly s
-    WHERE EXISTS (SELECT 1 FROM fund_holdings_monthly f
-                  WHERE f.snapshot_status = 'complete' AND f.series_id = s.series_id AND f.report_month = s.report_month)
-    GROUP BY s.series_id)`;
-
 /**
  * Builds meta.freshness and meta.coverage for a single ETF.
  * No additional D1 queries — all inputs come from fields already fetched.
@@ -71,6 +61,229 @@ function buildFcMeta(asOfDate, coverageStatus, coverageDepth) {
       depth: depthLabel
     }
   };
+}
+
+// ═══ MA-DEC-ETF.EXPOSURE (COST.CR X1) — /api/etf-exposure: cached at the edge, every uncached call bounded ═══
+// Before: P15/P18 ran twice per call (rows + agg, each ≈ the latest-month row set), and P16 trend and the meta=fc
+// P17/P19 planned as full index scans of fund_holdings_monthly (≈ 0.7M entries each). Now:
+//  • one statement per call reads each series' newest served month ONCE (header + complete rows, daae367 rule);
+//    rows, aggregates and meta come from that one materialised set;
+//  • the stock trend no longer scans: it seeks idx_holdings_security / idx_holdings_security_name /
+//    idx_holdings_cusip for the identities matched in that set (all months, the old predicate re-applied), and
+//    only when the match set is ≤ EXPOSURE_TREND_MAX_HITS (the cap gates the outer loop: agg CROSS JOIN hit) (a broad substring returns trend [] — the UI shows a
+//    trend only when it has ≥ 2 months);
+//  • meta=fc's as-of date is the newest served header of the matched funds (was: any header of any fund that
+//    matched in any month — a full scan);
+//  • the response is cached in caches.default under a normalised key (gen + kind + term + limit + fc) for
+//    EXPOSURE_TTL; empty results and the no-data 404 for EXPOSURE_SHORT_TTL; errors never.
+// Bump EXPOSURE_CACHE_GEN with every change to this route's SQL or body, so no build serves another build's cache.
+const EXPOSURE_CACHE_ORIGIN = 'https://meridian-cache';
+const EXPOSURE_CACHE_GEN = 'x1';
+const EXPOSURE_TTL = 43200;          // 12 h: holdings change at most 3× a week (Sun/Wed/Fri at the most)
+const EXPOSURE_SHORT_TTL = 300;      // empty result / no data yet
+const EXPOSURE_TREND_MAX_HITS = 1000;
+const EXPOSURE_MAX_LIMIT = 100;
+// Company names, tickers and aliases: letters (any script), digits, space and . , & ' ( ) / + ! : -
+// LIKE wildcards (% _), quotes other than ', backslash and control characters are refused.
+const EXPOSURE_STOCK_RE = /^[\p{L}\p{N} .,&'()\/+!:-]{1,64}$/u;
+const EXPOSURE_COUNTRY_RE = /^[A-Z]{2}$/;
+
+// Each series' newest served month and its newest served header filing date (one pass over the header index,
+// one covering EXISTS seek per header, one header-row read per header for filing_date).
+const EXPOSURE_LM_CTE = `
+  lm AS (
+    SELECT s.series_id, MAX(s.report_month) AS report_month, MAX(s.filing_date) AS filing_date
+    FROM fund_snapshot_monthly s
+    WHERE EXISTS (SELECT 1 FROM fund_holdings_monthly f
+                  WHERE f.snapshot_status = 'complete' AND f.series_id = s.series_id AND f.report_month = s.report_month)
+    GROUP BY s.series_id)`;
+
+// Stock: ?1 term, ?2 '%term%', ?3 limit, ?4 trend cap. Output rows tagged k = 'r' (etfs, in order), 'a' (one row:
+// fund_count, total_assets, filing_date), 't' (trend, newest month first).
+const EXPOSURE_STOCK_SQL = `
+WITH ${EXPOSURE_LM_CTE},
+hit AS MATERIALIZED (
+  SELECT h.ticker AS etf_ticker, m.name AS etf_name, m.net_assets, m.issuer, m.asset_class,
+         h.weight_pct, h.position_value, h.security_name, h.cusip, h.report_month,
+         h.security_ticker, lm.filing_date
+  FROM lm
+  CROSS JOIN fund_holdings_monthly h ON h.series_id = lm.series_id AND h.report_month = lm.report_month
+  JOIN etf_master m ON m.ticker = h.ticker
+  WHERE (UPPER(h.security_ticker) = ?1 OR UPPER(h.security_name) LIKE ?2)
+    AND h.weight_pct > 0),
+agg AS MATERIALIZED (
+  SELECT COUNT(*) AS n, COUNT(DISTINCT etf_ticker) AS fund_count, SUM(net_assets) AS total_assets,
+         MAX(filing_date) AS filing_date
+  FROM hit),
+tk AS (SELECT DISTINCT hit.security_ticker AS k FROM agg CROSS JOIN hit
+       WHERE agg.n <= ?4 AND UPPER(hit.security_ticker) = ?1),
+tn AS (SELECT DISTINCT UPPER(TRIM(hit.security_name)) AS k FROM agg CROSS JOIN hit
+       WHERE agg.n <= ?4 AND UPPER(hit.security_name) LIKE ?2),
+tc AS (SELECT DISTINCT hit.cusip AS k FROM agg CROSS JOIN hit
+       WHERE agg.n <= ?4 AND length(hit.cusip) = 9 AND hit.cusip <> '000000000'),
+cand AS (
+  SELECT x.id FROM fund_holdings_monthly x WHERE x.security_ticker IN (SELECT k FROM tk)
+  UNION SELECT y.id FROM fund_holdings_monthly y WHERE UPPER(TRIM(y.security_name)) IN (SELECT k FROM tn)
+  UNION SELECT z.id FROM fund_holdings_monthly z WHERE z.cusip IN (SELECT k FROM tc)),
+tr AS (
+  SELECT t.report_month, COUNT(DISTINCT t.ticker) AS fund_count, AVG(t.weight_pct) AS avg_weight
+  FROM cand JOIN fund_holdings_monthly t ON t.id = cand.id
+  WHERE (UPPER(t.security_ticker) = ?1 OR UPPER(t.security_name) LIKE ?2)
+    AND t.weight_pct > 0
+  GROUP BY t.report_month
+  ORDER BY t.report_month DESC
+  LIMIT 3)
+SELECT 'r' AS k, etf_ticker AS c1, etf_name AS c2, net_assets AS c3, issuer AS c4, asset_class AS c5,
+       weight_pct AS c6, position_value AS c7, security_name AS c8, cusip AS c9, report_month AS c10
+FROM (SELECT * FROM hit ORDER BY weight_pct DESC LIMIT ?3)
+UNION ALL
+SELECT 'a', fund_count, total_assets, filing_date, NULL, NULL, NULL, NULL, NULL, NULL, NULL FROM agg
+UNION ALL
+SELECT 't', report_month, fund_count, avg_weight, NULL, NULL, NULL, NULL, NULL, NULL, NULL FROM tr`;
+
+// Country: ?1 country, ?2 limit. 'r' = etfs in order; 'a' = (total_assets as the daae367 agg returned it —
+// the first ticker group's SUM(net_assets) — and the newest served header filing date of the matched funds).
+const EXPOSURE_COUNTRY_SQL = `
+WITH ${EXPOSURE_LM_CTE},
+g AS MATERIALIZED (
+  SELECT h.ticker AS etf_ticker, m.name AS etf_name, m.net_assets, m.issuer, m.asset_class,
+         SUM(h.weight_pct) AS country_weight, COUNT(*) AS holding_count, h.report_month,
+         SUM(m.net_assets) AS group_assets, lm.filing_date
+  FROM lm
+  CROSS JOIN fund_holdings_monthly h ON h.series_id = lm.series_id AND h.report_month = lm.report_month
+  JOIN etf_master m ON m.ticker = h.ticker
+  WHERE UPPER(h.issuer_country) = ?1
+    AND h.weight_pct > 0
+  GROUP BY h.ticker)
+SELECT 'r' AS k, etf_ticker AS c1, etf_name AS c2, net_assets AS c3, issuer AS c4, asset_class AS c5,
+       country_weight AS c6, holding_count AS c7, report_month AS c8
+FROM (SELECT * FROM g ORDER BY country_weight DESC LIMIT ?2)
+UNION ALL
+SELECT 'a', (SELECT group_assets FROM g ORDER BY etf_ticker LIMIT 1), (SELECT MAX(filing_date) FROM g),
+       NULL, NULL, NULL, NULL, NULL, NULL`;
+
+function exposureCache() {
+  return typeof caches !== 'undefined' && caches && caches.default ? caches.default : null;
+}
+
+// Validated, normalised request → { kind, term, topN, fc } or { error } (400, never cached, no D1 call).
+function exposureParams(params) {
+  const fc = params.get('meta') === 'fc';
+  const rawLimit = parseInt(params.get('limit') || '50', 10);
+  const topN = Number.isFinite(rawLimit) ? Math.max(0, Math.min(rawLimit, EXPOSURE_MAX_LIMIT)) : 50;
+  const stock = (params.get('stock') || '').trim().replace(/\s+/g, ' ').toUpperCase();
+  if (stock) {
+    if (!EXPOSURE_STOCK_RE.test(stock)) return { error: 'Invalid stock: 1–64 letters, digits, spaces or . , & \' ( ) / + ! : -' };
+    return { kind: 'stock', term: stock, topN, fc };
+  }
+  const country = (params.get('country') || '').trim().toUpperCase();
+  if (country) {
+    if (!EXPOSURE_COUNTRY_RE.test(country)) return { error: 'Invalid country: use a 2-letter ISO 3166-1 code, e.g. US' };
+    return { kind: 'country', term: country, topN, fc };
+  }
+  return { error: 'Provide ?stock=NVDA or ?country=US' };
+}
+
+// → { status, body, ttl } — ttl 0 = do not cache.
+async function exposureBuild(env, q) {
+  // MA-DEC-HLD.COST: any served month at all ⇔ any header (rows never precede a header being servable).
+  const anyHoldings = await env.DB.prepare(`SELECT 1 FROM fund_snapshot_monthly LIMIT 1`).first();
+  if (!anyHoldings) return { status: 404, body: { error: 'No holdings data available yet' }, ttl: EXPOSURE_SHORT_TTL };
+
+  if (q.kind === 'stock') {
+    // A3: alias lookup — resolve company-name aliases before searching holdings
+    let searchTerm = q.term;
+    let aliasUsed = false;
+    let resolvedTo = null;
+    try {
+      const aliasRow = await env.DB.prepare(
+        `SELECT canonical_name FROM etf_aliases WHERE UPPER(TRIM(alias)) = UPPER(TRIM(?))`
+      ).bind(q.term).first();
+      if (aliasRow) {
+        searchTerm = aliasRow.canonical_name;
+        aliasUsed = true;
+        resolvedTo = aliasRow.canonical_name;
+      }
+    } catch (_) { /* etf_aliases table may not exist yet — fall back to original */ }
+
+    const rs = await env.DB.prepare(EXPOSURE_STOCK_SQL)
+      .bind(searchTerm, `%${searchTerm}%`, q.topN, EXPOSURE_TREND_MAX_HITS).all();
+    const etfs = [], trend = [];
+    let agg = null;
+    for (const r of rs.results || []) {
+      if (r.k === 'r') {
+        etfs.push({ etf_ticker: r.c1, etf_name: r.c2, net_assets: r.c3, issuer: r.c4, asset_class: r.c5,
+                    weight_pct: r.c6, position_value: r.c7, security_name: r.c8, cusip: r.c9, report_month: r.c10 });
+      } else if (r.k === 'a') {
+        agg = { fund_count: r.c1, total_assets: r.c2, filing_date: r.c3 };
+      } else if (r.k === 't') {
+        trend.push({ report_month: r.c1, fund_count: r.c2, avg_weight: r.c3 });
+      }
+    }
+    const body = {
+      search_type:          'stock',
+      query:                q.term,
+      alias_used:           aliasUsed,    // A3
+      resolved_to:          resolvedTo,   // A3
+      total_funds_exposed:  agg?.fund_count || 0,
+      total_assets_exposed: agg?.total_assets || 0,
+      etfs,
+      trend
+    };
+    if (q.fc) body.meta = buildFcMeta(agg?.filing_date ?? null, null, null);
+    return { status: 200, body, ttl: etfs.length ? EXPOSURE_TTL : EXPOSURE_SHORT_TTL };
+  }
+
+  const rs = await env.DB.prepare(EXPOSURE_COUNTRY_SQL).bind(q.term, q.topN).all();
+  const etfs = [];
+  let agg = null;
+  for (const r of rs.results || []) {
+    if (r.k === 'r') {
+      etfs.push({ etf_ticker: r.c1, etf_name: r.c2, net_assets: r.c3, issuer: r.c4, asset_class: r.c5,
+                  country_weight: r.c6, holding_count: r.c7, report_month: r.c8 });
+    } else if (r.k === 'a') {
+      agg = { total_assets: r.c1, filing_date: r.c2 };
+    }
+  }
+  const body = {
+    search_type:          'country',
+    query:                q.term,
+    total_funds_exposed:  etfs.length,
+    total_assets_exposed: agg?.total_assets || 0,
+    etfs,
+    trend:                []
+  };
+  if (q.fc) body.meta = buildFcMeta(agg?.filing_date ?? null, null, null);
+  return { status: 200, body, ttl: etfs.length ? EXPOSURE_TTL : EXPOSURE_SHORT_TTL };
+}
+
+async function handleEtfExposure(env, params, corsHeaders, ctx) {
+  const q = exposureParams(params);
+  if (q.error) {
+    return new Response(JSON.stringify({ error: q.error }), {
+      status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+    });
+  }
+  const cache = exposureCache();
+  const key = new Request(`${EXPOSURE_CACHE_ORIGIN}/etf-exposure/${EXPOSURE_CACHE_GEN}/${q.kind}/` +
+    `${encodeURIComponent(q.term)}/${q.topN}/${q.fc ? 'fc' : 'plain'}`, { method: 'GET' });
+  if (cache) {
+    const hit = await cache.match(key);
+    if (hit) {
+      const h = new Headers(hit.headers);
+      h.set('x-exposure-cache', 'hit');
+      return new Response(hit.body, { status: hit.status, headers: h });
+    }
+  }
+  const out = await exposureBuild(env, q);
+  const text = JSON.stringify(out.body);
+  const headers = { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': `public, s-maxage=${out.ttl}`,
+                    'x-exposure-cache': 'miss' };
+  if (cache && out.ttl) {
+    const put = cache.put(key, new Response(text, { status: out.status, headers }));
+    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(put); else await put;
+  }
+  return new Response(text, { status: out.status, headers });
 }
 
 export default {
@@ -715,199 +928,7 @@ export default {
       }
 
       if (url.pathname === '/api/etf-exposure') {
-        const stockTicker = params.get('stock')?.toUpperCase().trim();
-        const country     = params.get('country')?.toUpperCase().trim();
-        const topN        = Math.min(parseInt(params.get('limit') || '50', 10), 100);
-
-        if (!stockTicker && !country) {
-          return json({ error: 'Provide ?stock=NVDA or ?country=US' }, 400, corsHeaders);
-        }
-
-        // Check that any holdings data exists at all
-        // MA-DEC-HLD.COST: any served month at all ⇔ any header (rows never precede a header being servable).
-        const anyHoldings = await env.DB.prepare(
-          `SELECT 1 FROM fund_snapshot_monthly LIMIT 1`
-        ).first();
-
-        if (!anyHoldings) {
-          return json({ error: 'No holdings data available yet' }, 404, corsHeaders);
-        }
-
-        let exposureRows, totalFundsExposed, totalAssetsExposed;
-
-        if (stockTicker) {
-          // A3: alias lookup — resolve company-name aliases before searching holdings
-          let searchTerm = stockTicker;
-          let aliasUsed = false;
-          let resolvedTo = null;
-          try {
-            const aliasRow = await env.DB.prepare(
-              `SELECT canonical_name FROM etf_aliases WHERE UPPER(TRIM(alias)) = UPPER(TRIM(?))`
-            ).bind(stockTicker).first();
-            if (aliasRow) {
-              searchTerm = aliasRow.canonical_name;
-              aliasUsed = true;
-              resolvedTo = aliasRow.canonical_name;
-            }
-          } catch (_) { /* etf_aliases table may not exist yet — fall back to original */ }
-
-          const rows = await env.DB.prepare(`
-            -- MA-DEC-HLD.COST: each series' newest served month (header + complete rows), resolved once
-            -- from the header index; replaces a per-row correlated MAX over fund_holdings_monthly.
-            WITH ${LATEST_COMPLETE_CTE}
-            SELECT
-              h.ticker        as etf_ticker,
-              m.name          as etf_name,
-              m.net_assets,
-              m.issuer,
-              m.asset_class,
-              h.weight_pct,
-              h.position_value,
-              h.security_name,
-              h.cusip,
-              h.report_month
-            FROM lm
-            CROSS JOIN fund_holdings_monthly h ON h.series_id = lm.series_id AND h.report_month = lm.report_month
-            JOIN etf_master m ON m.ticker = h.ticker
-            WHERE 1
-              AND (
-                UPPER(h.security_ticker) = ?
-                OR UPPER(h.security_name) LIKE ?
-              )
-              AND h.weight_pct > 0
-            ORDER BY h.weight_pct DESC
-            LIMIT ?
-          `).bind(searchTerm, `%${searchTerm}%`, topN).all();
-
-          exposureRows = rows.results || [];
-
-          const agg = await env.DB.prepare(`
-            -- MA-DEC-HLD.COST: each series' newest served month (header + complete rows), resolved once
-            -- from the header index; replaces a per-row correlated MAX over fund_holdings_monthly.
-            WITH ${LATEST_COMPLETE_CTE}
-            SELECT
-              COUNT(DISTINCT h.ticker) as fund_count,
-              SUM(m.net_assets)        as total_assets
-            FROM lm
-            CROSS JOIN fund_holdings_monthly h ON h.series_id = lm.series_id AND h.report_month = lm.report_month
-            JOIN etf_master m ON m.ticker = h.ticker
-            WHERE 1
-              AND (
-                UPPER(h.security_ticker) = ?
-                OR UPPER(h.security_name) LIKE ?
-              )
-              AND h.weight_pct > 0
-          `).bind(searchTerm, `%${searchTerm}%`).first();
-
-          totalFundsExposed  = agg?.fund_count || 0;
-          totalAssetsExposed = agg?.total_assets || 0;
-
-          const trend = await env.DB.prepare(`
-            SELECT
-              h.report_month,
-              COUNT(DISTINCT h.ticker) as fund_count,
-              AVG(h.weight_pct)        as avg_weight
-            FROM fund_holdings_monthly h
-            WHERE (
-                UPPER(h.security_ticker) = ?
-                OR UPPER(h.security_name) LIKE ?
-              )
-              AND h.weight_pct > 0
-            GROUP BY h.report_month
-            ORDER BY h.report_month DESC
-            LIMIT 3
-          `).bind(searchTerm, `%${searchTerm}%`).all();
-
-          const stockResponseBody = {
-            search_type:          'stock',
-            query:                stockTicker,
-            alias_used:           aliasUsed,    // A3
-            resolved_to:          resolvedTo,   // A3
-            total_funds_exposed:  totalFundsExposed,
-            total_assets_exposed: totalAssetsExposed,
-            etfs:                 exposureRows,
-            trend:                trend.results || []
-          };
-          if (params.get('meta') === 'fc') {
-            // Attach freshness context: most recent snapshot date across all exposed ETFs
-            const latestSnap = await env.DB.prepare(`
-              SELECT MAX(filing_date) as filing_date FROM fund_snapshot_monthly
-              WHERE series_id IN (
-                SELECT DISTINCT series_id FROM fund_holdings_monthly
-                WHERE (UPPER(security_ticker) = ? OR UPPER(security_name) LIKE ?)
-                  AND weight_pct > 0
-              )
-            `).bind(searchTerm, `%${searchTerm}%`).first();
-            stockResponseBody.meta = buildFcMeta(latestSnap?.filing_date ?? null, null, null);
-          }
-          return new Response(JSON.stringify(stockResponseBody), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
-
-        } else {
-          const rows = await env.DB.prepare(`
-            -- MA-DEC-HLD.COST: each series' newest served month (header + complete rows), resolved once
-            -- from the header index; replaces a per-row correlated MAX over fund_holdings_monthly.
-            WITH ${LATEST_COMPLETE_CTE}
-            SELECT
-              h.ticker        as etf_ticker,
-              m.name          as etf_name,
-              m.net_assets,
-              m.issuer,
-              m.asset_class,
-              SUM(h.weight_pct)     as country_weight,
-              COUNT(*)              as holding_count,
-              h.report_month
-            FROM lm
-            CROSS JOIN fund_holdings_monthly h ON h.series_id = lm.series_id AND h.report_month = lm.report_month
-            JOIN etf_master m ON m.ticker = h.ticker
-            WHERE 1
-              AND UPPER(h.issuer_country) = ?
-              AND h.weight_pct > 0
-            GROUP BY h.ticker
-            ORDER BY country_weight DESC
-            LIMIT ?
-          `).bind(country, topN).all();
-
-          exposureRows = rows.results || [];
-
-          const agg = await env.DB.prepare(`
-            -- MA-DEC-HLD.COST: each series' newest served month (header + complete rows), resolved once
-            -- from the header index; replaces a per-row correlated MAX over fund_holdings_monthly.
-            WITH ${LATEST_COMPLETE_CTE}
-            SELECT
-              COUNT(DISTINCT h.ticker) as fund_count,
-              SUM(m.net_assets)        as total_assets
-            FROM lm
-            CROSS JOIN fund_holdings_monthly h ON h.series_id = lm.series_id AND h.report_month = lm.report_month
-            JOIN etf_master m ON m.ticker = h.ticker
-            WHERE 1
-              AND UPPER(h.issuer_country) = ?
-              AND h.weight_pct > 0
-            GROUP BY h.ticker
-          `).bind(country).first();
-
-          totalFundsExposed  = exposureRows.length;
-          totalAssetsExposed = agg?.total_assets || 0;
-
-          const countryResponseBody = {
-            search_type:          'country',
-            query:                country,
-            total_funds_exposed:  totalFundsExposed,
-            total_assets_exposed: totalAssetsExposed,
-            etfs:                 exposureRows,
-            trend:                []
-          };
-          if (params.get('meta') === 'fc') {
-            const latestCountrySnap = await env.DB.prepare(`
-              SELECT MAX(filing_date) as filing_date FROM fund_snapshot_monthly
-              WHERE series_id IN (
-                SELECT DISTINCT series_id FROM fund_holdings_monthly
-                WHERE UPPER(issuer_country) = ? AND weight_pct > 0
-              )
-            `).bind(country).first();
-            countryResponseBody.meta = buildFcMeta(latestCountrySnap?.filing_date ?? null, null, null);
-          }
-          return new Response(JSON.stringify(countryResponseBody), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
-        }
+        return await handleEtfExposure(env, params, corsHeaders, ctx);  // MA-DEC-ETF.EXPOSURE (await: errors → the 500 below)
       }
 
       if (url.pathname === '/api/universe-changes') {

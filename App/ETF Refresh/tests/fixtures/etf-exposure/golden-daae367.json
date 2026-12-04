@@ -1,0 +1,1580 @@
+{
+ "/api/etf-exposure?stock=NVIDIA&meta=fc": {
+  "status": 200,
+  "body": {
+   "search_type": "stock",
+   "query": "NVIDIA",
+   "alias_used": false,
+   "resolved_to": null,
+   "total_funds_exposed": 4,
+   "total_assets_exposed": 6261491695.87,
+   "etfs": [
+    {
+     "etf_ticker": "QQQX",
+     "etf_name": "Fund QQQX",
+     "net_assets": 1234567890.12,
+     "issuer": "Issuer A",
+     "asset_class": "Equity",
+     "weight_pct": 9.123456789,
+     "position_value": 91234567.89,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "ACWX",
+     "etf_name": "Fund ACWX",
+     "net_assets": 2718281828.46,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 4.2,
+     "position_value": 42000000,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "VTIX",
+     "etf_name": "Fund VTIX",
+     "net_assets": 987654321.98,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 2.5,
+     "position_value": 25000000,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "EFAX",
+     "etf_name": "Fund EFAX",
+     "net_assets": 333333333.33,
+     "issuer": "Issuer A",
+     "asset_class": "International",
+     "weight_pct": 0.9,
+     "position_value": 9000000,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "VTIX",
+     "etf_name": "Fund VTIX",
+     "net_assets": 987654321.98,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 0.25,
+     "position_value": 2500000,
+     "security_name": "nvidia corp ",
+     "cusip": "67066G104",
+     "report_month": "2026-08"
+    }
+   ],
+   "trend": [
+    {
+     "report_month": "2026-08",
+     "fund_count": 2,
+     "avg_weight": 3.957818929666667
+    },
+    {
+     "report_month": "2026-07",
+     "fund_count": 3,
+     "avg_weight": 4.5
+    },
+    {
+     "report_month": "2026-06",
+     "fund_count": 2,
+     "avg_weight": 6.05
+    }
+   ],
+   "meta": {
+    "freshness": {
+     "asOfDate": "2026-08-27"
+    },
+    "coverage": {
+     "status": null,
+     "depth": null
+    }
+   }
+  }
+ },
+ "/api/etf-exposure?stock=NVIDIA": {
+  "status": 200,
+  "body": {
+   "search_type": "stock",
+   "query": "NVIDIA",
+   "alias_used": false,
+   "resolved_to": null,
+   "total_funds_exposed": 4,
+   "total_assets_exposed": 6261491695.87,
+   "etfs": [
+    {
+     "etf_ticker": "QQQX",
+     "etf_name": "Fund QQQX",
+     "net_assets": 1234567890.12,
+     "issuer": "Issuer A",
+     "asset_class": "Equity",
+     "weight_pct": 9.123456789,
+     "position_value": 91234567.89,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "ACWX",
+     "etf_name": "Fund ACWX",
+     "net_assets": 2718281828.46,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 4.2,
+     "position_value": 42000000,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "VTIX",
+     "etf_name": "Fund VTIX",
+     "net_assets": 987654321.98,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 2.5,
+     "position_value": 25000000,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "EFAX",
+     "etf_name": "Fund EFAX",
+     "net_assets": 333333333.33,
+     "issuer": "Issuer A",
+     "asset_class": "International",
+     "weight_pct": 0.9,
+     "position_value": 9000000,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "VTIX",
+     "etf_name": "Fund VTIX",
+     "net_assets": 987654321.98,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 0.25,
+     "position_value": 2500000,
+     "security_name": "nvidia corp ",
+     "cusip": "67066G104",
+     "report_month": "2026-08"
+    }
+   ],
+   "trend": [
+    {
+     "report_month": "2026-08",
+     "fund_count": 2,
+     "avg_weight": 3.957818929666667
+    },
+    {
+     "report_month": "2026-07",
+     "fund_count": 3,
+     "avg_weight": 4.5
+    },
+    {
+     "report_month": "2026-06",
+     "fund_count": 2,
+     "avg_weight": 6.05
+    }
+   ]
+  }
+ },
+ "/api/etf-exposure?stock=NVDA&meta=fc": {
+  "status": 200,
+  "body": {
+   "search_type": "stock",
+   "query": "NVDA",
+   "alias_used": true,
+   "resolved_to": "NVIDIA",
+   "total_funds_exposed": 4,
+   "total_assets_exposed": 6261491695.87,
+   "etfs": [
+    {
+     "etf_ticker": "QQQX",
+     "etf_name": "Fund QQQX",
+     "net_assets": 1234567890.12,
+     "issuer": "Issuer A",
+     "asset_class": "Equity",
+     "weight_pct": 9.123456789,
+     "position_value": 91234567.89,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "ACWX",
+     "etf_name": "Fund ACWX",
+     "net_assets": 2718281828.46,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 4.2,
+     "position_value": 42000000,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "VTIX",
+     "etf_name": "Fund VTIX",
+     "net_assets": 987654321.98,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 2.5,
+     "position_value": 25000000,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "EFAX",
+     "etf_name": "Fund EFAX",
+     "net_assets": 333333333.33,
+     "issuer": "Issuer A",
+     "asset_class": "International",
+     "weight_pct": 0.9,
+     "position_value": 9000000,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "VTIX",
+     "etf_name": "Fund VTIX",
+     "net_assets": 987654321.98,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 0.25,
+     "position_value": 2500000,
+     "security_name": "nvidia corp ",
+     "cusip": "67066G104",
+     "report_month": "2026-08"
+    }
+   ],
+   "trend": [
+    {
+     "report_month": "2026-08",
+     "fund_count": 2,
+     "avg_weight": 3.957818929666667
+    },
+    {
+     "report_month": "2026-07",
+     "fund_count": 3,
+     "avg_weight": 4.5
+    },
+    {
+     "report_month": "2026-06",
+     "fund_count": 2,
+     "avg_weight": 6.05
+    }
+   ],
+   "meta": {
+    "freshness": {
+     "asOfDate": "2026-08-27"
+    },
+    "coverage": {
+     "status": null,
+     "depth": null
+    }
+   }
+  }
+ },
+ "/api/etf-exposure?stock=nvda": {
+  "status": 200,
+  "body": {
+   "search_type": "stock",
+   "query": "NVDA",
+   "alias_used": true,
+   "resolved_to": "NVIDIA",
+   "total_funds_exposed": 4,
+   "total_assets_exposed": 6261491695.87,
+   "etfs": [
+    {
+     "etf_ticker": "QQQX",
+     "etf_name": "Fund QQQX",
+     "net_assets": 1234567890.12,
+     "issuer": "Issuer A",
+     "asset_class": "Equity",
+     "weight_pct": 9.123456789,
+     "position_value": 91234567.89,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "ACWX",
+     "etf_name": "Fund ACWX",
+     "net_assets": 2718281828.46,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 4.2,
+     "position_value": 42000000,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "VTIX",
+     "etf_name": "Fund VTIX",
+     "net_assets": 987654321.98,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 2.5,
+     "position_value": 25000000,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "EFAX",
+     "etf_name": "Fund EFAX",
+     "net_assets": 333333333.33,
+     "issuer": "Issuer A",
+     "asset_class": "International",
+     "weight_pct": 0.9,
+     "position_value": 9000000,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "VTIX",
+     "etf_name": "Fund VTIX",
+     "net_assets": 987654321.98,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 0.25,
+     "position_value": 2500000,
+     "security_name": "nvidia corp ",
+     "cusip": "67066G104",
+     "report_month": "2026-08"
+    }
+   ],
+   "trend": [
+    {
+     "report_month": "2026-08",
+     "fund_count": 2,
+     "avg_weight": 3.957818929666667
+    },
+    {
+     "report_month": "2026-07",
+     "fund_count": 3,
+     "avg_weight": 4.5
+    },
+    {
+     "report_month": "2026-06",
+     "fund_count": 2,
+     "avg_weight": 6.05
+    }
+   ]
+  }
+ },
+ "/api/etf-exposure?stock=AAPL&meta=fc": {
+  "status": 200,
+  "body": {
+   "search_type": "stock",
+   "query": "AAPL",
+   "alias_used": false,
+   "resolved_to": null,
+   "total_funds_exposed": 2,
+   "total_assets_exposed": 2222222212.1,
+   "etfs": [
+    {
+     "etf_ticker": "QQQX",
+     "etf_name": "Fund QQQX",
+     "net_assets": 1234567890.12,
+     "issuer": "Issuer A",
+     "asset_class": "Equity",
+     "weight_pct": 7.1,
+     "position_value": 71000000,
+     "security_name": "APPLE INC",
+     "cusip": "037833100",
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "VTIX",
+     "etf_name": "Fund VTIX",
+     "net_assets": 987654321.98,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 4.1,
+     "position_value": 41000000,
+     "security_name": "APPLE INC",
+     "cusip": "037833100",
+     "report_month": "2026-08"
+    }
+   ],
+   "trend": [
+    {
+     "report_month": "2026-08",
+     "fund_count": 2,
+     "avg_weight": 5.6
+    },
+    {
+     "report_month": "2026-07",
+     "fund_count": 1,
+     "avg_weight": 7.5
+    },
+    {
+     "report_month": "2026-06",
+     "fund_count": 1,
+     "avg_weight": 7.7
+    }
+   ],
+   "meta": {
+    "freshness": {
+     "asOfDate": "2026-08-27"
+    },
+    "coverage": {
+     "status": null,
+     "depth": null
+    }
+   }
+  }
+ },
+ "/api/etf-exposure?stock=APPLE&meta=fc": {
+  "status": 200,
+  "body": {
+   "search_type": "stock",
+   "query": "APPLE",
+   "alias_used": false,
+   "resolved_to": null,
+   "total_funds_exposed": 2,
+   "total_assets_exposed": 2222222212.1,
+   "etfs": [
+    {
+     "etf_ticker": "QQQX",
+     "etf_name": "Fund QQQX",
+     "net_assets": 1234567890.12,
+     "issuer": "Issuer A",
+     "asset_class": "Equity",
+     "weight_pct": 7.1,
+     "position_value": 71000000,
+     "security_name": "APPLE INC",
+     "cusip": "037833100",
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "VTIX",
+     "etf_name": "Fund VTIX",
+     "net_assets": 987654321.98,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 4.1,
+     "position_value": 41000000,
+     "security_name": "APPLE INC",
+     "cusip": "037833100",
+     "report_month": "2026-08"
+    }
+   ],
+   "trend": [
+    {
+     "report_month": "2026-08",
+     "fund_count": 2,
+     "avg_weight": 5.6
+    },
+    {
+     "report_month": "2026-07",
+     "fund_count": 1,
+     "avg_weight": 7.5
+    },
+    {
+     "report_month": "2026-06",
+     "fund_count": 1,
+     "avg_weight": 7.7
+    }
+   ],
+   "meta": {
+    "freshness": {
+     "asOfDate": "2026-08-27"
+    },
+    "coverage": {
+     "status": null,
+     "depth": null
+    }
+   }
+  }
+ },
+ "/api/etf-exposure?stock=MICROSOFT&meta=fc": {
+  "status": 200,
+  "body": {
+   "search_type": "stock",
+   "query": "MICROSOFT",
+   "alias_used": false,
+   "resolved_to": null,
+   "total_funds_exposed": 2,
+   "total_assets_exposed": 3952849718.58,
+   "etfs": [
+    {
+     "etf_ticker": "QQQX",
+     "etf_name": "Fund QQQX",
+     "net_assets": 1234567890.12,
+     "issuer": "Issuer A",
+     "asset_class": "Equity",
+     "weight_pct": 7.1,
+     "position_value": 71000000,
+     "security_name": "MICROSOFT CORP",
+     "cusip": "594918104",
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "ACWX",
+     "etf_name": "Fund ACWX",
+     "net_assets": 2718281828.46,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 3.1,
+     "position_value": 31000000,
+     "security_name": "MICROSOFT CORP",
+     "cusip": "594918104",
+     "report_month": "2026-07"
+    }
+   ],
+   "trend": [
+    {
+     "report_month": "2026-08",
+     "fund_count": 1,
+     "avg_weight": 7.1
+    },
+    {
+     "report_month": "2026-07",
+     "fund_count": 2,
+     "avg_weight": 5.5
+    },
+    {
+     "report_month": "2026-06",
+     "fund_count": 1,
+     "avg_weight": 7.7
+    }
+   ],
+   "meta": {
+    "freshness": {
+     "asOfDate": "2026-08-27"
+    },
+    "coverage": {
+     "status": null,
+     "depth": null
+    }
+   }
+  }
+ },
+ "/api/etf-exposure?stock=FACEBOOK&meta=fc": {
+  "status": 200,
+  "body": {
+   "search_type": "stock",
+   "query": "FACEBOOK",
+   "alias_used": true,
+   "resolved_to": "META PLATFORMS",
+   "total_funds_exposed": 1,
+   "total_assets_exposed": 1234567890.12,
+   "etfs": [
+    {
+     "etf_ticker": "QQQX",
+     "etf_name": "Fund QQQX",
+     "net_assets": 1234567890.12,
+     "issuer": "Issuer A",
+     "asset_class": "Equity",
+     "weight_pct": 3.4,
+     "position_value": 34000000,
+     "security_name": "META PLATFORMS INC",
+     "cusip": "30303M102",
+     "report_month": "2026-08"
+    }
+   ],
+   "trend": [
+    {
+     "report_month": "2026-08",
+     "fund_count": 1,
+     "avg_weight": 3.4
+    },
+    {
+     "report_month": "2026-07",
+     "fund_count": 1,
+     "avg_weight": 3.3
+    }
+   ],
+   "meta": {
+    "freshness": {
+     "asOfDate": "2026-08-27"
+    },
+    "coverage": {
+     "status": null,
+     "depth": null
+    }
+   }
+  }
+ },
+ "/api/etf-exposure?stock=GOOGLE&meta=fc": {
+  "status": 200,
+  "body": {
+   "search_type": "stock",
+   "query": "GOOGLE",
+   "alias_used": true,
+   "resolved_to": "ALPHABET",
+   "total_funds_exposed": 0,
+   "total_assets_exposed": 0,
+   "etfs": [],
+   "trend": [],
+   "meta": {
+    "freshness": {
+     "asOfDate": null
+    },
+    "coverage": {
+     "status": null,
+     "depth": null
+    }
+   }
+  }
+ },
+ "/api/etf-exposure?stock=CORP&meta=fc": {
+  "status": 200,
+  "body": {
+   "search_type": "stock",
+   "query": "CORP",
+   "alias_used": false,
+   "resolved_to": null,
+   "total_funds_exposed": 4,
+   "total_assets_exposed": 13599289909.57,
+   "etfs": [
+    {
+     "etf_ticker": "QQQX",
+     "etf_name": "Fund QQQX",
+     "net_assets": 1234567890.12,
+     "issuer": "Issuer A",
+     "asset_class": "Equity",
+     "weight_pct": 9.123456789,
+     "position_value": 91234567.89,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "QQQX",
+     "etf_name": "Fund QQQX",
+     "net_assets": 1234567890.12,
+     "issuer": "Issuer A",
+     "asset_class": "Equity",
+     "weight_pct": 7.1,
+     "position_value": 71000000,
+     "security_name": "MICROSOFT CORP",
+     "cusip": "594918104",
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "ACWX",
+     "etf_name": "Fund ACWX",
+     "net_assets": 2718281828.46,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 4.2,
+     "position_value": 42000000,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "EFAX",
+     "etf_name": "Fund EFAX",
+     "net_assets": 333333333.33,
+     "issuer": "Issuer A",
+     "asset_class": "International",
+     "weight_pct": 3.3,
+     "position_value": 33000000,
+     "security_name": "TOYOTA MOTOR CORP",
+     "cusip": null,
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "ACWX",
+     "etf_name": "Fund ACWX",
+     "net_assets": 2718281828.46,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 3.1,
+     "position_value": 31000000,
+     "security_name": "MICROSOFT CORP",
+     "cusip": "594918104",
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "VTIX",
+     "etf_name": "Fund VTIX",
+     "net_assets": 987654321.98,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 2.5,
+     "position_value": 25000000,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "EFAX",
+     "etf_name": "Fund EFAX",
+     "net_assets": 333333333.33,
+     "issuer": "Issuer A",
+     "asset_class": "International",
+     "weight_pct": 1.7,
+     "position_value": 17000000,
+     "security_name": "SONY GROUP CORP",
+     "cusip": "",
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "ACWX",
+     "etf_name": "Fund ACWX",
+     "net_assets": 2718281828.46,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 1.1,
+     "position_value": 11000000,
+     "security_name": "TOYOTA MOTOR CORP",
+     "cusip": null,
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "EFAX",
+     "etf_name": "Fund EFAX",
+     "net_assets": 333333333.33,
+     "issuer": "Issuer A",
+     "asset_class": "International",
+     "weight_pct": 0.9,
+     "position_value": 9000000,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "VTIX",
+     "etf_name": "Fund VTIX",
+     "net_assets": 987654321.98,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 0.25,
+     "position_value": 2500000,
+     "security_name": "nvidia corp ",
+     "cusip": "67066G104",
+     "report_month": "2026-08"
+    }
+   ],
+   "trend": [
+    {
+     "report_month": "2026-08",
+     "fund_count": 2,
+     "avg_weight": 4.74336419725
+    },
+    {
+     "report_month": "2026-07",
+     "fund_count": 3,
+     "avg_weight": 3.825
+    },
+    {
+     "report_month": "2026-06",
+     "fund_count": 2,
+     "avg_weight": 5.2
+    }
+   ],
+   "meta": {
+    "freshness": {
+     "asOfDate": "2026-08-27"
+    },
+    "coverage": {
+     "status": null,
+     "depth": null
+    }
+   }
+  }
+ },
+ "/api/etf-exposure?stock=CORP&limit=2": {
+  "status": 200,
+  "body": {
+   "search_type": "stock",
+   "query": "CORP",
+   "alias_used": false,
+   "resolved_to": null,
+   "total_funds_exposed": 4,
+   "total_assets_exposed": 13599289909.57,
+   "etfs": [
+    {
+     "etf_ticker": "QQQX",
+     "etf_name": "Fund QQQX",
+     "net_assets": 1234567890.12,
+     "issuer": "Issuer A",
+     "asset_class": "Equity",
+     "weight_pct": 9.123456789,
+     "position_value": 91234567.89,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "QQQX",
+     "etf_name": "Fund QQQX",
+     "net_assets": 1234567890.12,
+     "issuer": "Issuer A",
+     "asset_class": "Equity",
+     "weight_pct": 7.1,
+     "position_value": 71000000,
+     "security_name": "MICROSOFT CORP",
+     "cusip": "594918104",
+     "report_month": "2026-08"
+    }
+   ],
+   "trend": [
+    {
+     "report_month": "2026-08",
+     "fund_count": 2,
+     "avg_weight": 4.74336419725
+    },
+    {
+     "report_month": "2026-07",
+     "fund_count": 3,
+     "avg_weight": 3.825
+    },
+    {
+     "report_month": "2026-06",
+     "fund_count": 2,
+     "avg_weight": 5.2
+    }
+   ]
+  }
+ },
+ "/api/etf-exposure?stock=C&meta=fc": {
+  "status": 200,
+  "body": {
+   "search_type": "stock",
+   "query": "C",
+   "alias_used": false,
+   "resolved_to": null,
+   "total_funds_exposed": 5,
+   "total_assets_exposed": 24288386013.59,
+   "etfs": [
+    {
+     "etf_ticker": "SMLX",
+     "etf_name": "Fund SMLX",
+     "net_assets": 141421356.24,
+     "issuer": "Issuer A",
+     "asset_class": "Equity",
+     "weight_pct": 100,
+     "position_value": 100000000,
+     "security_name": "CASH",
+     "cusip": null,
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "QQQX",
+     "etf_name": "Fund QQQX",
+     "net_assets": 1234567890.12,
+     "issuer": "Issuer A",
+     "asset_class": "Equity",
+     "weight_pct": 9.123456789,
+     "position_value": 91234567.89,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "QQQX",
+     "etf_name": "Fund QQQX",
+     "net_assets": 1234567890.12,
+     "issuer": "Issuer A",
+     "asset_class": "Equity",
+     "weight_pct": 7.1,
+     "position_value": 71000000,
+     "security_name": "APPLE INC",
+     "cusip": "037833100",
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "QQQX",
+     "etf_name": "Fund QQQX",
+     "net_assets": 1234567890.12,
+     "issuer": "Issuer A",
+     "asset_class": "Equity",
+     "weight_pct": 7.1,
+     "position_value": 71000000,
+     "security_name": "MICROSOFT CORP",
+     "cusip": "594918104",
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "ACWX",
+     "etf_name": "Fund ACWX",
+     "net_assets": 2718281828.46,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 4.2,
+     "position_value": 42000000,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "VTIX",
+     "etf_name": "Fund VTIX",
+     "net_assets": 987654321.98,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 4.1,
+     "position_value": 41000000,
+     "security_name": "APPLE INC",
+     "cusip": "037833100",
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "QQQX",
+     "etf_name": "Fund QQQX",
+     "net_assets": 1234567890.12,
+     "issuer": "Issuer A",
+     "asset_class": "Equity",
+     "weight_pct": 3.4,
+     "position_value": 34000000,
+     "security_name": "META PLATFORMS INC",
+     "cusip": "30303M102",
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "EFAX",
+     "etf_name": "Fund EFAX",
+     "net_assets": 333333333.33,
+     "issuer": "Issuer A",
+     "asset_class": "International",
+     "weight_pct": 3.3,
+     "position_value": 33000000,
+     "security_name": "TOYOTA MOTOR CORP",
+     "cusip": null,
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "ACWX",
+     "etf_name": "Fund ACWX",
+     "net_assets": 2718281828.46,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 3.1,
+     "position_value": 31000000,
+     "security_name": "MICROSOFT CORP",
+     "cusip": "594918104",
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "VTIX",
+     "etf_name": "Fund VTIX",
+     "net_assets": 987654321.98,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 2.5,
+     "position_value": 25000000,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "EFAX",
+     "etf_name": "Fund EFAX",
+     "net_assets": 333333333.33,
+     "issuer": "Issuer A",
+     "asset_class": "International",
+     "weight_pct": 2.2,
+     "position_value": 22000000,
+     "security_name": "SHELL PLC",
+     "cusip": "000000000",
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "EFAX",
+     "etf_name": "Fund EFAX",
+     "net_assets": 333333333.33,
+     "issuer": "Issuer A",
+     "asset_class": "International",
+     "weight_pct": 1.7,
+     "position_value": 17000000,
+     "security_name": "SONY GROUP CORP",
+     "cusip": "",
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "EFAX",
+     "etf_name": "Fund EFAX",
+     "net_assets": 333333333.33,
+     "issuer": "Issuer A",
+     "asset_class": "International",
+     "weight_pct": 1.1,
+     "position_value": 11000000,
+     "security_name": "BP PLC",
+     "cusip": null,
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "ACWX",
+     "etf_name": "Fund ACWX",
+     "net_assets": 2718281828.46,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 1.1,
+     "position_value": 11000000,
+     "security_name": "TOYOTA MOTOR CORP",
+     "cusip": null,
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "EFAX",
+     "etf_name": "Fund EFAX",
+     "net_assets": 333333333.33,
+     "issuer": "Issuer A",
+     "asset_class": "International",
+     "weight_pct": 0.9,
+     "position_value": 9000000,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "ACWX",
+     "etf_name": "Fund ACWX",
+     "net_assets": 2718281828.46,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 0.9,
+     "position_value": 9000000,
+     "security_name": "BP PLC",
+     "cusip": null,
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "ACWX",
+     "etf_name": "Fund ACWX",
+     "net_assets": 2718281828.46,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 0.9,
+     "position_value": 9000000,
+     "security_name": "SHELL PLC",
+     "cusip": "000000000",
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "VTIX",
+     "etf_name": "Fund VTIX",
+     "net_assets": 987654321.98,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 0.3,
+     "position_value": 3000000,
+     "security_name": "BP PLC",
+     "cusip": null,
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "VTIX",
+     "etf_name": "Fund VTIX",
+     "net_assets": 987654321.98,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 0.25,
+     "position_value": 2500000,
+     "security_name": "nvidia corp ",
+     "cusip": "67066G104",
+     "report_month": "2026-08"
+    }
+   ],
+   "trend": [
+    {
+     "report_month": "2026-08",
+     "fund_count": 3,
+     "avg_weight": 14.87482853211111
+    },
+    {
+     "report_month": "2026-07",
+     "fund_count": 3,
+     "avg_weight": 3.3214285714285716
+    },
+    {
+     "report_month": "2026-06",
+     "fund_count": 2,
+     "avg_weight": 4.228571428571429
+    }
+   ],
+   "meta": {
+    "freshness": {
+     "asOfDate": "2026-08-27"
+    },
+    "coverage": {
+     "status": null,
+     "depth": null
+    }
+   }
+  }
+ },
+ "/api/etf-exposure?stock=CASH&meta=fc": {
+  "status": 200,
+  "body": {
+   "search_type": "stock",
+   "query": "CASH",
+   "alias_used": false,
+   "resolved_to": null,
+   "total_funds_exposed": 1,
+   "total_assets_exposed": 141421356.24,
+   "etfs": [
+    {
+     "etf_ticker": "SMLX",
+     "etf_name": "Fund SMLX",
+     "net_assets": 141421356.24,
+     "issuer": "Issuer A",
+     "asset_class": "Equity",
+     "weight_pct": 100,
+     "position_value": 100000000,
+     "security_name": "CASH",
+     "cusip": null,
+     "report_month": "2026-08"
+    }
+   ],
+   "trend": [
+    {
+     "report_month": "2026-08",
+     "fund_count": 1,
+     "avg_weight": 100
+    },
+    {
+     "report_month": "2026-06",
+     "fund_count": 1,
+     "avg_weight": 0.1
+    }
+   ],
+   "meta": {
+    "freshness": {
+     "asOfDate": "2026-08-27"
+    },
+    "coverage": {
+     "status": null,
+     "depth": null
+    }
+   }
+  }
+ },
+ "/api/etf-exposure?stock=ZZZNOTHING&meta=fc": {
+  "status": 200,
+  "body": {
+   "search_type": "stock",
+   "query": "ZZZNOTHING",
+   "alias_used": false,
+   "resolved_to": null,
+   "total_funds_exposed": 0,
+   "total_assets_exposed": 0,
+   "etfs": [],
+   "trend": [],
+   "meta": {
+    "freshness": {
+     "asOfDate": null
+    },
+    "coverage": {
+     "status": null,
+     "depth": null
+    }
+   }
+  }
+ },
+ "/api/etf-exposure?stock=7203": {
+  "status": 200,
+  "body": {
+   "search_type": "stock",
+   "query": "7203",
+   "alias_used": false,
+   "resolved_to": null,
+   "total_funds_exposed": 2,
+   "total_assets_exposed": 3051615161.79,
+   "etfs": [
+    {
+     "etf_ticker": "EFAX",
+     "etf_name": "Fund EFAX",
+     "net_assets": 333333333.33,
+     "issuer": "Issuer A",
+     "asset_class": "International",
+     "weight_pct": 3.3,
+     "position_value": 33000000,
+     "security_name": "TOYOTA MOTOR CORP",
+     "cusip": null,
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "ACWX",
+     "etf_name": "Fund ACWX",
+     "net_assets": 2718281828.46,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 1.1,
+     "position_value": 11000000,
+     "security_name": "TOYOTA MOTOR CORP",
+     "cusip": null,
+     "report_month": "2026-07"
+    }
+   ],
+   "trend": [
+    {
+     "report_month": "2026-07",
+     "fund_count": 2,
+     "avg_weight": 2.2
+    },
+    {
+     "report_month": "2026-06",
+     "fund_count": 1,
+     "avg_weight": 1
+    }
+   ]
+  }
+ },
+ "/api/etf-exposure?country=US&meta=fc": {
+  "status": 200,
+  "body": {
+   "search_type": "country",
+   "query": "US",
+   "total_funds_exposed": 4,
+   "total_assets_exposed": 5436563656.92,
+   "etfs": [
+    {
+     "etf_ticker": "QQQX",
+     "etf_name": "Fund QQQX",
+     "net_assets": 1234567890.12,
+     "issuer": "Issuer A",
+     "asset_class": "Equity",
+     "country_weight": 26.723456789,
+     "holding_count": 4,
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "ACWX",
+     "etf_name": "Fund ACWX",
+     "net_assets": 2718281828.46,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "country_weight": 7.300000000000001,
+     "holding_count": 2,
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "VTIX",
+     "etf_name": "Fund VTIX",
+     "net_assets": 987654321.98,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "country_weight": 6.85,
+     "holding_count": 3,
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "EFAX",
+     "etf_name": "Fund EFAX",
+     "net_assets": 333333333.33,
+     "issuer": "Issuer A",
+     "asset_class": "International",
+     "country_weight": 0.9,
+     "holding_count": 1,
+     "report_month": "2026-07"
+    }
+   ],
+   "trend": [],
+   "meta": {
+    "freshness": {
+     "asOfDate": "2026-08-27"
+    },
+    "coverage": {
+     "status": null,
+     "depth": null
+    }
+   }
+  }
+ },
+ "/api/etf-exposure?country=US": {
+  "status": 200,
+  "body": {
+   "search_type": "country",
+   "query": "US",
+   "total_funds_exposed": 4,
+   "total_assets_exposed": 5436563656.92,
+   "etfs": [
+    {
+     "etf_ticker": "QQQX",
+     "etf_name": "Fund QQQX",
+     "net_assets": 1234567890.12,
+     "issuer": "Issuer A",
+     "asset_class": "Equity",
+     "country_weight": 26.723456789,
+     "holding_count": 4,
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "ACWX",
+     "etf_name": "Fund ACWX",
+     "net_assets": 2718281828.46,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "country_weight": 7.300000000000001,
+     "holding_count": 2,
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "VTIX",
+     "etf_name": "Fund VTIX",
+     "net_assets": 987654321.98,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "country_weight": 6.85,
+     "holding_count": 3,
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "EFAX",
+     "etf_name": "Fund EFAX",
+     "net_assets": 333333333.33,
+     "issuer": "Issuer A",
+     "asset_class": "International",
+     "country_weight": 0.9,
+     "holding_count": 1,
+     "report_month": "2026-07"
+    }
+   ],
+   "trend": []
+  }
+ },
+ "/api/etf-exposure?country=gb&meta=fc": {
+  "status": 200,
+  "body": {
+   "search_type": "country",
+   "query": "GB",
+   "total_funds_exposed": 3,
+   "total_assets_exposed": 5436563656.92,
+   "etfs": [
+    {
+     "etf_ticker": "EFAX",
+     "etf_name": "Fund EFAX",
+     "net_assets": 333333333.33,
+     "issuer": "Issuer A",
+     "asset_class": "International",
+     "country_weight": 3.3000000000000003,
+     "holding_count": 2,
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "ACWX",
+     "etf_name": "Fund ACWX",
+     "net_assets": 2718281828.46,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "country_weight": 1.8,
+     "holding_count": 2,
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "VTIX",
+     "etf_name": "Fund VTIX",
+     "net_assets": 987654321.98,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "country_weight": 0.3,
+     "holding_count": 1,
+     "report_month": "2026-08"
+    }
+   ],
+   "trend": [],
+   "meta": {
+    "freshness": {
+     "asOfDate": "2026-08-27"
+    },
+    "coverage": {
+     "status": null,
+     "depth": null
+    }
+   }
+  }
+ },
+ "/api/etf-exposure?country=JP&meta=fc": {
+  "status": 200,
+  "body": {
+   "search_type": "country",
+   "query": "JP",
+   "total_funds_exposed": 2,
+   "total_assets_exposed": 2718281828.46,
+   "etfs": [
+    {
+     "etf_ticker": "EFAX",
+     "etf_name": "Fund EFAX",
+     "net_assets": 333333333.33,
+     "issuer": "Issuer A",
+     "asset_class": "International",
+     "country_weight": 5,
+     "holding_count": 2,
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "ACWX",
+     "etf_name": "Fund ACWX",
+     "net_assets": 2718281828.46,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "country_weight": 1.1,
+     "holding_count": 1,
+     "report_month": "2026-07"
+    }
+   ],
+   "trend": [],
+   "meta": {
+    "freshness": {
+     "asOfDate": "2026-07-27"
+    },
+    "coverage": {
+     "status": null,
+     "depth": null
+    }
+   }
+  }
+ },
+ "/api/etf-exposure?country=JP&limit=1": {
+  "status": 200,
+  "body": {
+   "search_type": "country",
+   "query": "JP",
+   "total_funds_exposed": 1,
+   "total_assets_exposed": 2718281828.46,
+   "etfs": [
+    {
+     "etf_ticker": "EFAX",
+     "etf_name": "Fund EFAX",
+     "net_assets": 333333333.33,
+     "issuer": "Issuer A",
+     "asset_class": "International",
+     "country_weight": 5,
+     "holding_count": 2,
+     "report_month": "2026-07"
+    }
+   ],
+   "trend": []
+  }
+ },
+ "/api/etf-exposure?country=FR&meta=fc": {
+  "status": 200,
+  "body": {
+   "search_type": "country",
+   "query": "FR",
+   "total_funds_exposed": 0,
+   "total_assets_exposed": 0,
+   "etfs": [],
+   "trend": [],
+   "meta": {
+    "freshness": {
+     "asOfDate": null
+    },
+    "coverage": {
+     "status": null,
+     "depth": null
+    }
+   }
+  }
+ },
+ "/api/etf-exposure?stock=NVIDIA&country=GB&meta=fc": {
+  "status": 200,
+  "body": {
+   "search_type": "stock",
+   "query": "NVIDIA",
+   "alias_used": false,
+   "resolved_to": null,
+   "total_funds_exposed": 4,
+   "total_assets_exposed": 6261491695.87,
+   "etfs": [
+    {
+     "etf_ticker": "QQQX",
+     "etf_name": "Fund QQQX",
+     "net_assets": 1234567890.12,
+     "issuer": "Issuer A",
+     "asset_class": "Equity",
+     "weight_pct": 9.123456789,
+     "position_value": 91234567.89,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "ACWX",
+     "etf_name": "Fund ACWX",
+     "net_assets": 2718281828.46,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 4.2,
+     "position_value": 42000000,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "VTIX",
+     "etf_name": "Fund VTIX",
+     "net_assets": 987654321.98,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 2.5,
+     "position_value": 25000000,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-08"
+    },
+    {
+     "etf_ticker": "EFAX",
+     "etf_name": "Fund EFAX",
+     "net_assets": 333333333.33,
+     "issuer": "Issuer A",
+     "asset_class": "International",
+     "weight_pct": 0.9,
+     "position_value": 9000000,
+     "security_name": "NVIDIA CORP",
+     "cusip": "67066G104",
+     "report_month": "2026-07"
+    },
+    {
+     "etf_ticker": "VTIX",
+     "etf_name": "Fund VTIX",
+     "net_assets": 987654321.98,
+     "issuer": "Issuer B",
+     "asset_class": "Equity",
+     "weight_pct": 0.25,
+     "position_value": 2500000,
+     "security_name": "nvidia corp ",
+     "cusip": "67066G104",
+     "report_month": "2026-08"
+    }
+   ],
+   "trend": [
+    {
+     "report_month": "2026-08",
+     "fund_count": 2,
+     "avg_weight": 3.957818929666667
+    },
+    {
+     "report_month": "2026-07",
+     "fund_count": 3,
+     "avg_weight": 4.5
+    },
+    {
+     "report_month": "2026-06",
+     "fund_count": 2,
+     "avg_weight": 6.05
+    }
+   ],
+   "meta": {
+    "freshness": {
+     "asOfDate": "2026-08-27"
+    },
+    "coverage": {
+     "status": null,
+     "depth": null
+    }
+   }
+  }
+ }
+}
