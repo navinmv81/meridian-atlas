@@ -144,7 +144,9 @@ function makeWorld({ consoleMode = true, hidden = false } = {}) {
       const u = new URL(String(url));
       const rec = { url: u.pathname + u.search, host: u.host, method: init.method || 'GET', headers: { ...(init.headers || {}) }, body: init.body ? JSON.parse(init.body) : undefined, redirect: init.redirect, credentials: init.credentials };
       sent.push(rec);
-      if (u.host === 'meridian-proxy.navinmv1981.workers.dev') {
+      // MA-DEC-OPS.SECURE: System Health is meridian-ops GET /api/ops/admin/jobs?view=health (same-origin, Access);
+      // its real handler is tested in ops-secure.test.mjs, so the console test stubs the body here as it did for the proxy.
+      if (u.host === 'meridian-ops.test' && u.pathname === '/api/ops/admin/jobs' && u.searchParams.get('view') === 'health') {
         return new Response(JSON.stringify({ pipeline: { offset: 71, total: 237 }, coverage: {}, bootstrap: {},
           enrichment: { version_1_pending: null, version_2_complete: null, total: null, enrichment_source: 'removed-ML-1025-3' }, snapshot_at: '2026-10-29T20:00:00Z' }), { status: 200 });
       }
@@ -166,6 +168,8 @@ function makeWorld({ consoleMode = true, hidden = false } = {}) {
   const run = code => vm.runInContext(code, ctx);
   return { ctx, run, sent, intervals, storage, doc, opened, setFault: f => { netFault = f; }, fireDoc: t => (docListeners[t] || []).forEach(f => f()) };
 }
+// MA-DEC-OPS.SECURE: a Health read = same-origin admin GET ?view=health with the Access cookie (same-origin credentials).
+const isHealthRead = s => s.host === 'meridian-ops.test' && s.url === '/api/ops/admin/jobs?view=health' && s.credentials === 'same-origin' && s.redirect === 'manual';
 const tick = () => new Promise(r => setTimeout(r, 0));
 const settle = async () => { for (let i = 0; i < 20; i++) await tick(); };
 
@@ -227,7 +231,7 @@ const settle = async () => { for (let i = 0; i < 20; i++) await tick(); };
 {
   const w = makeWorld();
   await w.run(`openOps({ console: true })`); await settle();
-  const healthReads = w.sent.filter(s => s.host === 'meridian-proxy.navinmv1981.workers.dev').length;
+  const healthReads = w.sent.filter(s => isHealthRead(s)).length;
   check('[M-3] console opens on Cases: no /api/ops-health read, no poll interval', healthReads === 0 && w.intervals.size === 0, { healthReads, intervals: [...w.intervals] });
   const listReq = w.sent.find(s => s.url.startsWith('/api/ops/admin/exceptions'));
   check('[AC-2/N-3] Cases list: one E-1 call, status=open,acknowledged, limit=50', listReq && listReq.url === '/api/ops/admin/exceptions?status=open%2Cacknowledged&limit=50', listReq);
@@ -401,7 +405,7 @@ const settle = async () => { for (let i = 0; i < 20; i++) await tick(); };
   const c = makeWorld();
   await c.run(`openOps({ console: true })`); await settle();
   await c.run(`ops_switchTab('health')`); await settle();
-  check('[M-3] console: Health tab → one ops-health read and the 10-min poll starts', c.sent.filter(s => s.host === 'meridian-proxy.navinmv1981.workers.dev').length === 1
+  check('[M-3] console: Health tab → one ops-health read and the 10-min poll starts', c.sent.filter(s => isHealthRead(s)).length === 1
     && [...c.intervals.values()].includes(600000), [...c.intervals.values()]);
   const ht = c.run(`document.getElementById('ops-tab-health').innerHTML`);
   check('[ML-1026-1] null enrichment counts → "Enrichment counts removed (ML-1025-3)", never "0 enriched · 0 pending"', /Enrichment counts removed \(ML-1025-3\)/.test(ht) && !/0 enriched/.test(ht), null);
@@ -409,11 +413,11 @@ const settle = async () => { for (let i = 0; i < 20; i++) await tick(); };
   c.doc.hidden = true; c.fireDoc('visibilitychange');
   check('[M-2] a hidden document stops the poll', c.intervals.size === 0, [...c.intervals.values()]);
   c.doc.hidden = false; c.fireDoc('visibilitychange');
-  check('[M-2] visible again on Health → one refresh and the poll restarts', c.intervals.size === 1 && c.sent.filter(s => s.host === 'meridian-proxy.navinmv1981.workers.dev').length === 2, null);
+  check('[M-2] visible again on Health → one refresh and the poll restarts', c.intervals.size === 1 && c.sent.filter(s => isHealthRead(s)).length === 2, null);
   await c.run(`ops_switchTab('dq')`); await settle();
   check('[M-3] console: leaving Health stops the poll', c.intervals.size === 0, null);
   c.doc.hidden = false; c.fireDoc('visibilitychange');
-  check('[M-3] console: becoming visible on an admin tab does not read ops-health', c.sent.filter(s => s.host === 'meridian-proxy.navinmv1981.workers.dev').length === 2 && c.intervals.size === 0, null);
+  check('[M-3] console: becoming visible on an admin tab does not read ops-health', c.sent.filter(s => isHealthRead(s)).length === 2 && c.intervals.size === 0, null);
   // MA-NOV-UI (OPS-01) changed this expectation: Sprint Board and Release Ledger (AC-13's read-only views) and Events
   // are no longer in the console. Their loaders/renderers are gone and no panel exists for them; routes are untouched (OPS-05).
   const gone = ['ops_loadSprintBoard', 'ops_renderSprintBoard', 'ops_loadReleaseLedger', 'ops_renderReleaseLedger', 'ops_loadEventTimeline', 'ops_renderEventTimeline']

@@ -550,6 +550,7 @@ export default {
     const hb = heartbeat(env, ctx, { jobId: isPhase1 ? 'cf.meridian-entities-enrich.phase1' : 'cf.meridian-entities-enrich.phase23',
                                      trigger: cronTrigger(event), endOnly: !isPhase1 });
     hb.start();
+    if (isPhase1) deadmanPing(env, ctx);   // MA-DEC-OPS.SECURE: before the hold/budget exits, so a hold never silences it
 
     // MA-NOV-EXP.BFS.BUILD: the exposure back-fill runs in the 06:00 firing only (isPhase1), after Phase 1, isolated
     // (runExpBackfillStep never throws). When Phase 1 stops early it still reports the day as skipped (hold / budget).
@@ -640,6 +641,26 @@ export default {
     });
   }
 };
+
+// MA-DEC-OPS.SECURE (C1b D2): the dead-man check on the health-check sweep. ONE fire-and-forget POST from the
+// 06:00Z firing to meridian-ops' sweep endpoint with X-Ops-Check: deadman; meridian-ops alone reads ops_job_run and
+// raises or clears a `sweep_stale` case. This Worker reads and writes no ops_* table, awaits nothing, never retries
+// and ignores the answer (2 s timeout, errors only logged) — it cannot fail or slow the enrichment run. Same
+// emitter identity and key as its heartbeats; the URL is OPS_INGEST_URL with /run-event → /sweep (no new var).
+// Inert (0 subrequests) when the heartbeats are (missing URL/emitter/key, or OPS_HEARTBEATS_ENABLED="false").
+// +1 subrequest on the 06:00 firing (heartbeats 2 + analytics 1 + back-fill 2 today).
+export function deadmanPing(env, ctx, { fetchImpl = fetch, now = () => new Date() } = {}) {
+  const on = !!(env.OPS_INGEST_URL && env.OPS_EMITTER && env.OPS_INGEST_KEY) && env.OPS_HEARTBEATS_ENABLED !== 'false';
+  const url = on && /\/run-event$/.test(env.OPS_INGEST_URL) ? env.OPS_INGEST_URL.replace(/\/run-event$/, '/sweep') : null;
+  if (!url) return false;
+  ctx.waitUntil(fetchImpl(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Ops-Check': 'deadman', 'X-Ops-Emitter': env.OPS_EMITTER, 'X-Ops-Ingest-Key': env.OPS_INGEST_KEY },
+    body: JSON.stringify({ v: 1, run_id: crypto.randomUUID(), at: now().toISOString() }), signal: AbortSignal.timeout(2000)
+  }).then(r => console.log(`[entities-enrich] dead-man check: HTTP ${r.status}`),
+          e => console.log(`[entities-enrich] dead-man check: ${(e && e.name) || 'error'}`)).catch(() => {}));
+  return true;
+}
 
 // MA-OCT-002b B2: Phase 2+3 end event. GLEIF counters go in detail.metrics (flat integers, ≤ 16 keys).
 export function enrichPhase23Fields(p2, p3) {

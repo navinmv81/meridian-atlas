@@ -481,86 +481,13 @@ export default {
 
     try {
 
-      // MA-OCT-MON26.ENG1 (ML-1025-3): the entity_master GROUP BY (a full ~88.8k-row scan on every call,
-      // polled every 10 min — 5.77M rows read on Sun 25, past the 5M/day free limit) is REMOVED. The
-      // `enrichment` keys stay (null) so the live Ops console renders unchanged; `enrichment_source` says why.
-      // Every remaining query is an index SEARCH or a tiny state table (EXPLAINed in the MON26 report).
-      // `rows_read` (sum of D1 meta.rows_read for this call) makes the per-call cost observable.
-      if (url.pathname === '/api/ops-health' && request.method === 'GET') {
-        const todayKey = `writes_today_${new Date().toISOString().slice(0, 10)}`;
-
-        const [pipelineRows, coverageRows, bootstrapRows, writesRows] = await Promise.all([
-          env.DB.prepare(
-            `SELECT key, value FROM holdings_pipeline_state
-             WHERE key IN ('etf_offset', 'last_full_run', 'last_run_status', ?)`
-          ).bind(todayKey).all(),
-          env.DB.prepare(
-            `SELECT coverage_depth, COUNT(*) as cnt
-             FROM etf_master
-             WHERE coverage_status = 'deep'
-             GROUP BY coverage_depth
-             ORDER BY coverage_depth`
-          ).all(),
-          env.DB.prepare(`SELECT key, value FROM edgar_bootstrap_state ORDER BY key`).all(),
-          // Latest writes_today_* key. A PK range, not LIKE: LIKE cannot use the primary key here and
-          // scanned the whole table (+ temp B-tree); the range is a SEARCH reading ~1 row.
-          env.DB.prepare(
-            `SELECT key, value FROM holdings_pipeline_state
-             WHERE key >= 'writes_today_' AND key < 'writes_today\`'
-             ORDER BY key DESC LIMIT 1`
-          ).all()
-        ]);
-        const writesRow = (writesRows.results || [])[0] || null;
-        const rowsRead = [pipelineRows, coverageRows, bootstrapRows, writesRows]
-          .reduce((s, r) => s + ((r && r.meta && r.meta.rows_read) || 0), 0);
-
-        const pipelineMap = Object.fromEntries(
-          (pipelineRows.results || []).map(r => [r.key, r.value])
-        );
-
-        const coverageMap = Object.fromEntries(
-          (coverageRows.results || []).map(r => [r.coverage_depth, r.cnt])
-        );
-
-        const bootstrapMap = Object.fromEntries(
-          (bootstrapRows.results || []).map(r => [r.key, r.value])
-        );
-
-        const writesToday = writesRow ? parseInt(writesRow.value, 10) || 0 : 0;
-
-        return new Response(JSON.stringify({
-          pipeline: {
-            offset: parseInt(pipelineMap.etf_offset || '0', 10),
-            total: 244,
-            last_run: pipelineMap.last_full_run || null,
-            last_status: pipelineMap.last_run_status || null,
-            writes_today: writesToday,
-            writes_limit: 100000,
-            writes_guard: 80000
-          },
-          coverage: {
-            null_depth: coverageMap[null] ?? coverageMap['null'] ?? 0,
-            depth_1: coverageMap[1] ?? 0,
-            depth_2_plus: Object.entries(coverageMap)
-              .filter(([k]) => k !== 'null' && k !== null && parseInt(k, 10) >= 2)
-              .reduce((s, [, v]) => s + v, 0),
-            total_deep: 244
-          },
-          bootstrap: {
-            current_cik: bootstrapMap.cik_offset ? parseInt(bootstrapMap.cik_offset, 10) : null,
-            discovery_threshold: 36405
-          },
-          enrichment: {
-            version_1_pending: null,
-            version_2_complete: null,
-            total: null,
-            by_version: {},
-            enrichment_source: 'removed-ML-1025-3'
-          },
-          rows_read: rowsRead,
-          snapshot_at: new Date().toISOString()
-        }), {
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      // MA-DEC-OPS.SECURE (ASSESS.SEC F5): the anonymous System Health route is retired. Its data now comes
+      // from meridian-ops behind Access (GET /api/ops/admin/jobs?view=health, same queries, same shape).
+      // Like MA-DEC-SEC.FIX0's retired control GETs: 410, no CORS allowance, no D1 query.
+      if (url.pathname === '/api/ops-health') {
+        return new Response(JSON.stringify({ ok: false, error: 'gone: moved behind Access (MA-DEC-OPS.SECURE)' }), {
+          status: 410,
+          headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
         });
       }
 

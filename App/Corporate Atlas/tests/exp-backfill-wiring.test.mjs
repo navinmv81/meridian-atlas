@@ -1,4 +1,5 @@
-// MA-NOV-EXP.BFS.BUILD — B8 (Phase 1 unchanged; isolation; /run never back-fills; ≤ 5 fetches per 06:00 invocation)
+// MA-NOV-EXP.BFS.BUILD — B8 (Phase 1 unchanged; isolation; /run never back-fills; ≤ 5 fetches per 06:00 invocation;
+// MA-DEC-OPS.SECURE: + 1 dead-man fetch on the 06:00 firing → ≤ 6, routed to the REAL meridian-ops dead-man check)
 // and B9 (every expbf heartbeat shape accepted by the REAL meridian-ops ingest route, i.e. its validateRunEvent).
 // Runs the real entities-enrich.js scheduled()/fetch() over the shared node:sqlite fixture; fetch is stubbed:
 // d1-today → a fixed U, run-event → App/Ops/src/ops-api.js (its own node:sqlite Ops DB). 0 network, 0 D1.
@@ -63,6 +64,11 @@ globalThis.fetch = async (url, init = {}) => {
     fetches.push({ kind: 'event', body, status: r.status, resp: await r.json() });
     return new Response('{}', { status: r.status });
   }
+  if (u.endsWith('/api/ops/ingest/sweep')) {   // MA-DEC-OPS.SECURE dead-man ping → the real meridian-ops check
+    const r = await ops.fetch(new Request('https://meridian-ops.test/api/ops/ingest/sweep', { method: 'POST', headers: init.headers, body: init.body }), opsEnv, { waitUntil() {} });
+    fetches.push({ kind: 'deadman', headers: init.headers, status: r.status, resp: await r.json() });
+    return new Response('{}', { status: r.status });
+  }
   fetches.push({ kind: 'other', url: u });
   return new Response('no network', { status: 599 });
 };
@@ -98,11 +104,11 @@ const strip = b => { const { run_id, started_at, ended_at, duration_ms, ...rest 
 const count = (db, t) => db.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n;
 
 // ── B8 ───────────────────────────────────────────────────────────────────────────────────────────────────────────
-test('B8 + B9: Tuesday 06:00, enabled → Phase 1 as before, then the back-fill; 5 fetches; every event accepted by real ingest', async () => {
+test('B8 + B9: Tuesday 06:00, enabled → Phase 1 as before, then the back-fill; 5 fetches + 1 dead-man; every event accepted by real ingest', async () => {
   const db = workerDb(); enable(db, { cap: 40000 }); U = 1200;
   const r = await fire(db);
   assert.equal(r.threw, null);
-  assert.equal(r.fetches.length, 5, JSON.stringify(r.fetches.map(f => f.kind + (f.body ? ':' + f.body.job_id + ':' + f.body.event : ''))));
+  assert.equal(r.fetches.length, 6, JSON.stringify(r.fetches.map(f => f.kind + (f.body ? ':' + f.body.job_id + ':' + f.body.event : ''))));
   assert.equal(r.fetches.filter(f => f.kind === 'd1-today').length, 1, 'analytics fetched once (Phase 1), reused by the back-fill');
   assert.deepEqual(r.p1.map(e => e.body.event), ['start', 'success']);
   assert.deepEqual(r.bf.map(e => e.body.event), ['start', 'partial']);   // BFS.FIX M1: ≤ 3 batches per run
@@ -121,7 +127,7 @@ test('B8 + B9: Tuesday 06:00, enabled → Phase 1 as before, then the back-fill;
 test('B8: a back-fill exception never changes Phase 1 — controls unreadable, or a D1 error inside the batch', async () => {
   const base = workerDb(); U = 1200;              // reference: back-fill not enabled
   const ref = await fire(base);
-  assert.equal(ref.fetches.length, 3, 'not enabled → 0 back-fill fetches');
+  assert.equal(ref.fetches.length, 4, 'not enabled → 0 back-fill fetches (2 heartbeats + analytics + dead-man)');
   assert.equal(ref.bf.length, 0);
 
   const a = workerDb(); a.exec('DROP TABLE ops_job_pause');
@@ -137,10 +143,10 @@ test('B8: a back-fill exception never changes Phase 1 — controls unreadable, o
   assert.equal(endOf(rb.bf).body.event, 'failed'); assert.equal(endOf(rb.bf).body.error.class, 'EXPBF_D1_ERROR');
   assert.ok(accepted(rb.bf), 'failed event accepted (B9)');
   assert.equal(count(b, 'entity_exposure_monthly') + count(b, 'fund_exposure_coverage'), 0);
-  assert.ok(rb.fetches.length <= 5);
+  assert.ok(rb.fetches.length <= 6);
 });
 
-test('B8 + B9: hold, Phase 1 budget skip, analytics unavailable, Sunday, Monday, pause → skipped(reason) accepted; 0 writes; ≤ 5 fetches', async () => {
+test('B8 + B9: hold, Phase 1 budget skip, analytics unavailable, Sunday, Monday, pause → skipped(reason) accepted; 0 writes; ≤ 6 fetches (incl. the dead-man)', async () => {
   const cases = [
     ['hold', db => db.exec(`UPDATE holdings_pipeline_state SET value = 'true' WHERE key = 'hold_all_jobs'`), {}, 'hold'],
     ['budget', () => { U = 58000; }, {}, 'budget'],
@@ -154,7 +160,8 @@ test('B8 + B9: hold, Phase 1 budget skip, analytics unavailable, Sunday, Monday,
     const r = await fire(db, opts);
     analyticsStatus = 200;
     assert.equal(r.threw, null, reason);
-    assert.ok(r.fetches.length <= 5, `${reason}: ${r.fetches.length} fetches`);
+    assert.ok(r.fetches.length <= 6, `${reason}: ${r.fetches.length} fetches`);
+    assert.equal(r.fetches.filter(f => f.kind === 'deadman').length, 1, `${reason}: the dead-man ping is sent even on a hold / budget exit`);
     assert.equal(endOf(r.p1).body.event, p1Event === 'success' ? 'success' : 'skipped', reason);
     if (p1Event !== 'success') assert.equal(endOf(r.p1).body.detail.reason, p1Event);
     assert.equal(endOf(r.bf).body.event, 'skipped', reason); assert.equal(endOf(r.bf).body.detail.reason, reason, `${reason} ${JSON.stringify(opts)}`);

@@ -5,7 +5,7 @@
 // never reaches a live Ops endpoint. Nothing here calls the browser's own fetch.
 //
 // URL switches (combine with &):
-//   ?fail=health          /api/ops-health → HTTP 500          ?fail=health-offline  ops-health network error
+//   ?fail=health          Health (/api/ops/admin/jobs?view=health) → HTTP 500   ?fail=health-offline  Health network error
 //   ?fail=drift           every Drift & Budget read → 500     ?fail=budget | cf | inv | figi   one panel only
 //   ?fail=cases | dq      the list read → HTTP 500            ?fail=signedout       admin reads → 401 (signed out)
 //   ?fail=offline         every request → network error       ?empty=cases,dq       empty lists
@@ -102,7 +102,8 @@
     await wait();
     if (fail.has('offline')) offline();
 
-    if (p === '/api/ops-health') {
+    // MA-DEC-OPS.SECURE: System Health moved from the proxy's /api/ops-health to GET /api/ops/admin/jobs?view=health.
+    if (p === '/api/ops/admin/jobs' && path.includes('view=health')) {
       if (fail.has('health-offline')) offline();
       return fail.has('health') ? json({ error: 'fixture 500' }, 500) : json(HEALTH);
     }

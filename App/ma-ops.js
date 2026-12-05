@@ -10,7 +10,9 @@
 // MA-NOV-UI (OPS-03/04): one injected <style id="ops-theme"> carries the main product's tokens and the
 // .ops-* classes; every colour below comes from a token through a class. Shared states: ops_stateHtml().
 
-const OPS_HEALTH_PATH = '/api/ops-health';   // on meridian-proxy, through data_proxyGet (ma-data.js)
+// MA-DEC-OPS.SECURE (ASSESS.SEC F5): System Health is read from meridian-ops behind Access (same-origin in
+// the console, through data_opsAdmin), no longer from the anonymous meridian-proxy /api/ops-health (now 410).
+const OPS_HEALTH_PATH = '/api/ops/admin/jobs?view=health';
 const OPS_POLL_MS = 10 * 60 * 1000; // 10 minutes
 
 // MA-OCT-005 (spec rev 0 §4.2, Option B): true when this file runs inside the operator
@@ -471,12 +473,14 @@ async function openOps(opts) {
   const healthContainer = document.getElementById('ops-tab-health') || panel;
   _opsWireHealth(healthContainer);
   if (!healthContainer.innerHTML) { _opsBusy(healthContainer, true); healthContainer.innerHTML = ops_stateHtml('loading'); }
-  const res = await data_proxyGet(OPS_HEALTH_PATH);
-  if (res.ok && res.data) {
+  const res = await data_opsAdmin(OPS_HEALTH_PATH);
+  // A JSON body without `pipeline` is a meridian-ops that predates the moved Health source (the fleet list).
+  if (res.ok && res.data && res.data.pipeline) {
     _renderOpsPanel(res.data);
   } else {
     _opsBusy(healthContainer, false);
-    const why = res.status ? `HTTP ${res.status}` : 'network error';
+    const why = res.kind === 'signed_out' ? 'signed out — reload to sign in'
+      : res.ok ? 'health source not deployed yet' : res.status ? `HTTP ${res.status}` : 'network error';
     healthContainer.innerHTML = `<section class="ops-card"><div class="ops-cbody">
         ${ops_stateHtml('error', `Couldn't load system health (${why}).`)}
         <div class="ops-btnrow"><button type="button" class="ops-btn primary" data-ops-retry="health">Try again</button></div>
@@ -489,7 +493,7 @@ async function openOps(opts) {
 // Top-level functions added since 30 July 2026 are ops_-prefixed per the naming convention adopted
 // after the _freshnessBadge collision incident (Current State v11, Section 7.4).
 // All network calls route through ma-data.js (data_opsGet for Drift & Budget; data_opsAdmin for
-// Cases/DQ; data_proxyGet for openOps()'s Health read, moved out of its inline fetch() by MA-OCT-005 §5.6).
+// Cases/DQ and, since MA-DEC-OPS.SECURE, for openOps()'s Health read).
 // ============================================================
 
 // MA-OCT-005 (§5): Cases and DQ Tickets are the console section at the end of this file (ops_loadCases / ops_loadDq).
@@ -742,7 +746,8 @@ const OPSC_EXC_LABELS = {
   job_missed: 'Missed run', job_lost: 'Lost run', job_failed: 'Failed run', job_frozen: 'No progress', hold_active: 'Global hold on',
   budget_risk: 'D1 budget risk', schedule_drift: 'Schedule drift', sweep_overflow: 'Too many findings', gleif_no_progress: 'GLEIF-E1 no progress',
   gleif_stuck_in_progress: 'GLEIF-E2 stuck row', gleif_orphaned_backlog: 'GLEIF-E3 orphaned backlog', gleif_frozen_source: 'GLEIF-E4 frozen source',
-  local_auth_failure: 'Local auth failure', blind_guard: 'Blind write guard', manual: 'Manual'
+  local_auth_failure: 'Local auth failure', blind_guard: 'Blind write guard', manual: 'Manual',
+  sweep_stale: 'Alarm silent'   // MA-DEC-OPS.SECURE dead-man check
 };
 const OPSC_DQ_LABELS = {
   missing_mapping: 'No issuer mapping', ambiguous_mapping: 'Ambiguous issuer', low_confidence_mapping: 'Low-confidence mapping',

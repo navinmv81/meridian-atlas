@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs';
 import { webcrypto as crypto } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import vm from 'node:vm';
+import { CONSOLE_RELEASE_STAMP } from '../src/console-page.js';   // MA-DEC-OPS.SECURE (SEC-04): the shell's ?v= stamp
 
 const ROOT = new URL('../', import.meta.url);
 const read = rel => readFileSync(new URL(rel, ROOT), 'utf8');
@@ -65,13 +66,13 @@ const csp = ok.h.get('content-security-policy') || '';
 const nonce = (/'nonce-([A-Za-z0-9_-]+)'/.exec(csp) || [])[1];
 check('[AC-14] 200 text/html, Cache-Control no-store, nosniff, no-referrer, 0 D1 calls', ok.status === 200 && /^text\/html/.test(ok.h.get('content-type')) && ok.h.get('cache-control') === 'no-store'
   && ok.h.get('x-content-type-options') === 'nosniff' && ok.h.get('referrer-policy') === 'no-referrer' && ok.d1 === 0, { s: ok.status, d1: ok.d1 });
-check('[M-1] CSP exactly: script-src = https://navinmv81.github.io/meridian-atlas/ + nonce; style-src \'unsafe-inline\' with no nonce; connect-src self + control + proxy',
-  csp === `default-src 'none'; script-src https://navinmv81.github.io/meridian-atlas/ 'nonce-${nonce}'; style-src 'unsafe-inline'; connect-src 'self' https://meridian-control.navinmv1981.workers.dev https://meridian-proxy.navinmv1981.workers.dev; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`
+check('[M-1] CSP exactly: script-src = https://navinmv81.github.io/meridian-atlas/ + nonce; style-src \'unsafe-inline\' with no nonce; connect-src self + control (MA-DEC-OPS.SECURE: proxy removed)',
+  csp === `default-src 'none'; script-src https://navinmv81.github.io/meridian-atlas/ 'nonce-${nonce}'; style-src 'unsafe-inline'; connect-src 'self' https://meridian-control.navinmv1981.workers.dev; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`
   && nonce && nonce.length >= 20, csp);
 const scripts = [...ok.text.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)].map(m => ({ attrs: m[1], body: m[2] }));
 const inline = scripts.filter(s => !/src=/.test(s.attrs)), ext = scripts.filter(s => /src=/.test(s.attrs));
 check('[M-1] every inline script carries the nonce; the flag script runs before the two Pages scripts, ma-data.js before ma-ops.js',
-  inline.length === 2 && inline.every(s => s.attrs.includes(`nonce="${nonce}"`)) && ext.map(s => /src="([^"]+)"/.exec(s.attrs)[1]).join() === 'https://navinmv81.github.io/meridian-atlas/ma-data.js,https://navinmv81.github.io/meridian-atlas/ma-ops.js'
+  inline.length === 2 && inline.every(s => s.attrs.includes(`nonce="${nonce}"`)) && ext.map(s => /src="([^"]+)"/.exec(s.attrs)[1]).join() === `https://navinmv81.github.io/meridian-atlas/ma-data.js?v=${CONSOLE_RELEASE_STAMP},https://navinmv81.github.io/meridian-atlas/ma-ops.js?v=${CONSOLE_RELEASE_STAMP}`
   && scripts[0].body.includes('window.MA_OPS_CONSOLE = true'), scripts.map(s => s.attrs));
 check('[M-1] no inline event handler attributes and no style nonce in the shell', !/\son[a-z]+=/i.test(ok.text) && !/<style[^>]*nonce/.test(ok.text), null);
 const again = await call('GET', C, FOUNDER);

@@ -9,7 +9,10 @@
 // paths. This Worker served 7 endpoints plus 2 rules after A6; MA-OCT-003 added 4 (src/cases.js) and
 // MA-OCT-004 adds 3 (D-1, D-2, D-3) and MA-OCT-005 adds GET /api/ops/admin/console (the
 // operator console shell, src/console-page.js), so 15 of the 15-endpoint ceiling: no headroom.
-// The next route needs a Worker split or the fold of D-3 into the console (005 RQ-1). Before 003:
+// The next route needs a Worker split or the fold of D-3 into the console (005 RQ-1).
+// MA-DEC-OPS.SECURE adds no endpoint (15 before, 15 after): System Health is GET
+// /api/ops/admin/jobs?view=health, and the dead-man check is POST /api/ops/ingest/sweep with
+// header X-Ops-Check: deadman. Before 003:
 //   GET /api/ops/budget-risk, /api/ops/openfigi-status, /api/ops/cf/invocations,
 //       /api/ops/cf/d1-today; GET /api/ops/admin/jobs;
 //   POST /api/ops/ingest/run-event, /api/ops/ingest/sweep;
@@ -23,9 +26,9 @@
 // queries or small list scans against sprintboarditems/releaseledger/
 // operationalevents, all of which will hold, at most, a few thousand rows
 // for the foreseeable life of this project. /api/ops/openfigi-status is the
-// only route touching a high-volume table, and it only ever runs COUNT(*)
-// against indexed/PK columns (instrument_entity_map.instrument_key,
-// openfigicache.instrument_key) — no full scans.
+// only route touching a high-volume table: its COUNT(*)s read every row
+// (≈171k, ASSESS.OPS F8), so since MA-DEC-OPS.SECURE they run at most twice a
+// day and are otherwise served from a snapshot (see openFigiStatus).
 //
 // MA-OCT-001 (Ops backend foundation, Oct 2026) READ/WRITE BUDGET for the new
 // ops_* routes — spec claude/MA-OCT-001_Spec.md §8, every query EXPLAINed:
@@ -58,7 +61,8 @@
 // (ops_job_registry, ops_job_run, ops_exception, ops_data_quality_ticket,
 // ops_case_event — migrations/002-ops-control-plane.sql). It reads (never
 // writes) openfigicache, instrument_master, instrument_entity_map,
-// entity_master, and holdings_pipeline_state.
+// entity_master, and holdings_pipeline_state; MA-DEC-OPS.SECURE adds read-only
+// etf_master and edgar_bootstrap_state (System Health, moved from meridian-proxy).
 
 import { computeLateness, intendedDrift, MAX_LOOKBACK_DAYS } from './lateness.js';
 import { refreshSchedules, storedDrift } from './schedules.js';   // MA-OCT-002b B1
@@ -118,23 +122,145 @@ async function budgetRisk(env) {
   });
 }
 
-async function openFigiStatus(env) {
-  const totalInstruments = await env.DB.prepare(`SELECT COUNT(*) AS c FROM instrument_master`).first();
-  const mapped = await env.DB.prepare(`SELECT COUNT(*) AS c FROM instrument_entity_map`).first();
-  const cached = await env.DB.prepare(`SELECT COUNT(*) AS c FROM openfigicache`).first();
-  const cachedUnmatched = await env.DB.prepare(
-    `SELECT COUNT(*) AS c FROM openfigicache WHERE has_warning = 0 AND matched_entity_id IS NULL`
-  ).first();
+// MA-DEC-OPS.SECURE (ASSESS.OPS F8, ASSESS.SEC F4): the four COUNT(*)s below read every row of three
+// tables, ≈171k rows a call (Drift-tab load). The result is now a snapshot kept in ops_case_event
+// (subject 'ops_control' / 'openfigi-status', event 'snapshot', JSON payload — an Ops-owned table this
+// Worker already writes; no schema change). The snapshot is reused while it is younger than
+// OPENFIGI_SNAPSHOT_MAX_AGE_MIN (720 min = 12 h); the Cache API is not used because it is a no-op on
+// workers.dev hosts. Cost: hit = the newest-snapshot probe on idx_ops_case_event_subject (≈1 row);
+// miss = ≈171k reads + one INSERT OR IGNORE (≈4 row-writes). The idempotency key is the 12-h bucket,
+// so at most 2 snapshot rows a UTC day (≈1 KB/day, kept — the table is append-only), and at most 2
+// full recounts a day (≈342k reads) however often the tab is loaded. Two loads racing on a miss may
+// both recount (rows: still one). The response keeps every original field and adds `cached`,
+// `snapshot_at`, `max_age_min`, `rows_read`.
+export const OPENFIGI_SNAPSHOT_MAX_AGE_MIN = 720;
+const OPENFIGI_SNAPSHOT_SUBJECT = 'openfigi-status';
+const OPENFIGI_FIELDS = ['instrument_master_total', 'instrument_entity_map_total', 'coverage_pct', 'openfigicache_total', 'openfigi_matched_no_entity'];
 
-  const total = totalInstruments?.c ?? 0;
-  const mappedCount = mapped?.c ?? 0;
-  return json({
-    ok: true,
-    instrument_master_total: total,
-    instrument_entity_map_total: mappedCount,
-    coverage_pct: total > 0 ? Math.round((mappedCount / total) * 1000) / 10 : 0,
-    openfigicache_total: cached?.c ?? 0,
-    openfigi_matched_no_entity: cachedUnmatched?.c ?? 0
+async function openFigiCounts(env) {
+  const [totalInstruments, mapped, cached, cachedUnmatched] = await env.DB.batch([
+    env.DB.prepare(`SELECT COUNT(*) AS c FROM instrument_master`),
+    env.DB.prepare(`SELECT COUNT(*) AS c FROM instrument_entity_map`),
+    env.DB.prepare(`SELECT COUNT(*) AS c FROM openfigicache`),
+    env.DB.prepare(`SELECT COUNT(*) AS c FROM openfigicache WHERE has_warning = 0 AND matched_entity_id IS NULL`)
+  ]);
+  const c = r => r?.results?.[0]?.c ?? 0;
+  const total = c(totalInstruments);
+  const mappedCount = c(mapped);
+  return {
+    counts: {
+      instrument_master_total: total,
+      instrument_entity_map_total: mappedCount,
+      coverage_pct: total > 0 ? Math.round((mappedCount / total) * 1000) / 10 : 0,
+      openfigicache_total: c(cached),
+      openfigi_matched_no_entity: c(cachedUnmatched)
+    },
+    rows_read: [totalInstruments, mapped, cached, cachedUnmatched].reduce((a, r) => a + (r?.meta?.rows_read ?? 0), 0)
+  };
+}
+
+async function openFigiStatus(env, nowMs = Date.now()) {
+  const maxAgeMs = OPENFIGI_SNAPSHOT_MAX_AGE_MIN * 60000;
+  let rowsRead = 0;
+  try {
+    const snap = await env.DB.prepare(
+      `SELECT payload, occurred_at FROM ops_case_event
+        WHERE subject_type = 'ops_control' AND subject_id = ? AND event_type = 'snapshot'
+        ORDER BY occurred_at DESC LIMIT 1`
+    ).bind(OPENFIGI_SNAPSHOT_SUBJECT).all();
+    rowsRead += snap.meta?.rows_read ?? 0;
+    const row = snap.results?.[0];
+    const age = row ? nowMs - Date.parse(row.occurred_at) : Infinity;
+    if (row && age >= 0 && age < maxAgeMs) {
+      const p = JSON.parse(row.payload);
+      if (OPENFIGI_FIELDS.every(f => typeof p[f] === 'number')) {
+        return json({ ok: true, ...Object.fromEntries(OPENFIGI_FIELDS.map(f => [f, p[f]])),
+                      cached: true, snapshot_at: row.occurred_at, max_age_min: OPENFIGI_SNAPSHOT_MAX_AGE_MIN, rows_read: rowsRead });
+      }
+    }
+  } catch (err) { console.log(`[ops-openfigi] snapshot read failed, recounting: ${err && err.message}`); }
+
+  const fresh = await openFigiCounts(env);
+  rowsRead += fresh.rows_read;
+  const at = new Date(nowMs).toISOString();
+  try {
+    await env.DB.prepare(
+      `INSERT OR IGNORE INTO ops_case_event (subject_type, subject_id, event_type, payload, actor, actor_source, occurred_at, idempotency_key)
+       VALUES ('ops_control', ?, 'snapshot', ?, 'service:meridian-ops', 'system', ?, ?)`
+    ).bind(OPENFIGI_SNAPSHOT_SUBJECT, JSON.stringify(fresh.counts), at,
+           `snapshot:${OPENFIGI_SNAPSHOT_SUBJECT}:${Math.floor(nowMs / maxAgeMs)}`).run();
+  } catch (err) { console.log(`[ops-openfigi] snapshot write failed: ${err && err.message}`); }
+  return json({ ok: true, ...fresh.counts, cached: false, snapshot_at: at, max_age_min: OPENFIGI_SNAPSHOT_MAX_AGE_MIN, rows_read: rowsRead });
+}
+
+// --- MA-DEC-OPS.SECURE item 1 (ASSESS.SEC F5): System Health, behind Access --------------------
+// Moved from meridian-proxy's anonymous GET /api/ops-health (that route now answers 410). Served as
+// GET /api/ops/admin/jobs?view=health — folded into an existing admin route because this Worker is
+// at its 15-endpoint ceiling (15 before, 15 after). Same response shape as the proxy route, same
+// queries: holdings_pipeline_state (2 PK reads), etf_master GROUP BY on the deep rows, the small
+// edgar_bootstrap_state table, the latest writes_today_* key by PK range; ≈491 rows a call
+// (measured on the proxy, MA-OCT-MON26). Read-only: this Worker now also READS etf_master and
+// edgar_bootstrap_state (ETF domain), as it already reads holdings_pipeline_state; it writes neither.
+async function opsHealth(env) {
+  const todayKey = `writes_today_${new Date().toISOString().slice(0, 10)}`;
+  const [pipelineRows, coverageRows, bootstrapRows, writesRows] = await env.DB.batch([
+    env.DB.prepare(
+      `SELECT key, value FROM holdings_pipeline_state
+       WHERE key IN ('etf_offset', 'last_full_run', 'last_run_status', ?)`
+    ).bind(todayKey),
+    env.DB.prepare(
+      `SELECT coverage_depth, COUNT(*) as cnt
+       FROM etf_master
+       WHERE coverage_status = 'deep'
+       GROUP BY coverage_depth
+       ORDER BY coverage_depth`
+    ),
+    env.DB.prepare(`SELECT key, value FROM edgar_bootstrap_state ORDER BY key`),
+    env.DB.prepare(
+      `SELECT key, value FROM holdings_pipeline_state
+       WHERE key >= 'writes_today_' AND key < 'writes_today\`'
+       ORDER BY key DESC LIMIT 1`
+    )
+  ]);
+  const writesRow = (writesRows.results || [])[0] || null;
+  const rowsRead = [pipelineRows, coverageRows, bootstrapRows, writesRows]
+    .reduce((s, r) => s + ((r && r.meta && r.meta.rows_read) || 0), 0);
+  const pipelineMap = Object.fromEntries((pipelineRows.results || []).map(r => [r.key, r.value]));
+  const coverageMap = Object.fromEntries((coverageRows.results || []).map(r => [r.coverage_depth, r.cnt]));
+  const bootstrapMap = Object.fromEntries((bootstrapRows.results || []).map(r => [r.key, r.value]));
+  const writesToday = writesRow ? parseInt(writesRow.value, 10) || 0 : 0;
+  return jsonPrivate({
+    pipeline: {
+      offset: parseInt(pipelineMap.etf_offset || '0', 10),
+      total: 244,
+      last_run: pipelineMap.last_full_run || null,
+      last_status: pipelineMap.last_run_status || null,
+      writes_today: writesToday,
+      writes_limit: 100000,
+      writes_guard: 80000
+    },
+    coverage: {
+      null_depth: coverageMap[null] ?? coverageMap['null'] ?? 0,
+      depth_1: coverageMap[1] ?? 0,
+      depth_2_plus: Object.entries(coverageMap)
+        .filter(([k]) => k !== 'null' && k !== null && parseInt(k, 10) >= 2)
+        .reduce((s, [, v]) => s + v, 0),
+      total_deep: 244
+    },
+    bootstrap: {
+      current_cik: bootstrapMap.cik_offset ? parseInt(bootstrapMap.cik_offset, 10) : null,
+      discovery_threshold: 36405
+    },
+    enrichment: {
+      version_1_pending: null,
+      version_2_complete: null,
+      total: null,
+      by_version: {},
+      enrichment_source: 'removed-ML-1025-3'
+    },
+    rows_read: rowsRead,
+    snapshot_at: new Date().toISOString(),
+    source: 'meridian-ops'
   });
 }
 
@@ -985,6 +1111,131 @@ async function sweep(request, env) {
   });
 }
 
+// --- MA-DEC-OPS.SECURE item 5 (C1b D2): the dead-man check on the sweep --------------------------
+// The health-check sweep (local LaunchAgent, emitter health-check-local) is the only alarm; nothing
+// in Cloudflare watched it. Its watcher is meridian-entities-enrich's existing 06:00Z cron (no new
+// cron; 4 of 5 stay in use), which sends ONE fire-and-forget POST to this same ingest path with
+// header `X-Ops-Check: deadman` (folded into /api/ops/ingest/sweep: 15 endpoints before and after).
+// entities-enrich only sends that call; it reads and writes no ops_* table. Only this Worker writes.
+//
+// Order (each exits early): switch OPS_DEADMAN_ENABLED="false" (0 reads) → emitter key (0 reads) →
+// body {v:1, run_id} → registry PK read of the caller job, the sweep job and 'ops.ingest' (3 rows) →
+// caller check: the presented emitter must be the registry emitter_id of DEADMAN_CALLER_JOB (else 403)
+// → planned-stop checks (no raise): global ingest off, sweep job held/retired/ingest off, or an
+// ops_job_pause row covering now (idx_ops_job_pause_job_end) → newest sweep END event
+// (idx_ops_job_run_job_at, ≈2 rows) → stale (none, or received > 12 h ago, server clock):
+// raise `sweep_stale` (sev2, dedupe `sweep_stale:<last end started_at|none>`, so one case per silent
+// spell; INSERT OR IGNORE) — fresh: resolve open/acknowledged `sweep_stale` cases (≤ 20, not ones a
+// human reopened). Budget per call: ≈ 10–30 reads; 0 writes on a normal day; ≈ 11 row-writes on a
+// raise or a clear. Once a day: ≈ 30 reads/day.
+//
+// Why it does not false-alarm in the year-end freeze: the sweep runs at 08/12/18/22 Europe/London, so
+// its longest planned gap is 10 h (22:00 → 08:00) < 12 h; its checkpoint is 2027-06-30 (C1b D2), so it
+// keeps running through the freeze; hold_all_jobs stops neither the sweep nor this check; a planned
+// stop is declared by an ops_job_pause row or the registry and is honoured above.
+export const DEADMAN_STALE_MS = 12 * 3600 * 1000;
+export const DEADMAN_CALLER_JOB = 'cf.meridian-entities-enrich.phase1';
+const DEADMAN_RESOLVE_CAP = 20;
+
+async function deadmanCheck(request, env, nowMs = Date.now()) {
+  if (env.OPS_DEADMAN_ENABLED === 'false') {
+    console.log('[ops-deadman] hard switch OPS_DEADMAN_ENABLED=false: 202, 0 D1 reads');
+    return jsonPrivate({ ok: true, checked: false, reason: 'deadman_disabled' }, 202);
+  }
+  const emitter = await authenticateEmitter(request, env);
+  if (!emitter) return jsonPrivate({ ok: false, error: 'unauthorized' }, 401);
+  const text = await request.text();
+  if (new TextEncoder().encode(text).length > INGEST_MAX_BODY_BYTES) return jsonPrivate({ ok: false, error: 'body exceeds 8 KB' }, 400);
+  let body;
+  try { body = JSON.parse(text); } catch { return jsonPrivate({ ok: false, error: 'invalid JSON' }, 400); }
+  if (!body || body.v !== 1) return jsonPrivate({ ok: false, error: 'unsupported contract version (expected v=1)' }, 400);
+  if (typeof body.run_id !== 'string' || !ID_RE.test(body.run_id)) return jsonPrivate({ ok: false, error: 'run_id is required' }, 400);
+
+  let rowsRead = 0;
+  const meta = r => { rowsRead += r?.meta?.rows_read ?? 0; return r; };
+  const reg = meta(await env.DB.prepare(
+    `SELECT job_id, emitter_id, ingest_enabled, status, owner_role FROM ops_job_registry WHERE job_id IN (?, ?, 'ops.ingest')`
+  ).bind(DEADMAN_CALLER_JOB, SWEEP_JOB_ID).all()).results;
+  const caller = reg.find(r => r.job_id === DEADMAN_CALLER_JOB);
+  const control = reg.find(r => r.job_id === 'ops.ingest');
+  const sweepJob = reg.find(r => r.job_id === SWEEP_JOB_ID);
+  if (!caller || !caller.emitter_id || caller.emitter_id !== emitter) return jsonPrivate({ ok: false, error: 'emitter not allowed for the dead-man check' }, 403);
+  const done = (status, extra) => jsonPrivate({ ok: true, checked: true, ...extra, rows_read: rowsRead }, status);
+  if (control && control.ingest_enabled === 0) return done(202, { checked: false, reason: 'ingest_disabled' });
+  if (!sweepJob) return jsonPrivate({ ok: false, error: 'unknown_job', job_id: SWEEP_JOB_ID }, 422);
+  if (sweepJob.status !== 'active' || sweepJob.ingest_enabled === 0) return done(202, { checked: false, reason: 'sweep_not_expected', sweep_status: sweepJob.status });
+
+  const nowIso = new Date(nowMs).toISOString();
+  const [pause, last] = (await env.DB.batch([
+    env.DB.prepare(`SELECT pause_id FROM ops_job_pause WHERE job_id = ? AND ends_at > ? AND starts_at <= ? LIMIT 1`).bind(SWEEP_JOB_ID, nowIso, nowIso),
+    env.DB.prepare(`SELECT run_id, event_type, started_at, received_at FROM ops_job_run
+                     WHERE job_id = ? AND phase = 'end' ORDER BY started_at DESC LIMIT 1`).bind(SWEEP_JOB_ID)
+  ])).map(meta);
+  if (pause.results.length) return done(202, { checked: false, reason: 'sweep_paused' });
+  const lastEnd = last.results[0] || null;
+  const ageMs = lastEnd ? nowMs - Date.parse(lastEnd.received_at) : null;
+  const stale = !lastEnd || !Number.isFinite(ageMs) || ageMs > DEADMAN_STALE_MS;
+  const seen = { last_end_started_at: lastEnd?.started_at ?? null, last_end_received_at: lastEnd?.received_at ?? null,
+                 age_h: ageMs === null ? null : Math.round(ageMs / 360000) / 10 };
+  const actor = `service:${emitter}`;
+
+  if (stale) {
+    const dedupe = `sweep_stale:${lastEnd ? lastEnd.started_at : 'none'}`;
+    const title = lastEnd
+      ? `Health-check sweep silent for ${seen.age_h} h (last end event received ${lastEnd.received_at})`
+      : 'Health-check sweep has never reported an end event';
+    const summary = 'No local.health-check end event within 12 h. The sweep (the only alarm) runs on the Founder\'s Mac: check the LaunchAgent (health-check-status.sh), the Mac, and the ingest key.';
+    const stmts = async n => {
+      const ref = await sweepCaseRef(dedupe, n);
+      return [ref, [
+        env.DB.prepare(`INSERT OR IGNORE INTO ops_exception (case_ref, exception_type, severity, status, title, summary, job_id, run_id, run_snapshot,
+                          owner_role, raised_by, raised_via, dedupe_key) VALUES (?, 'sweep_stale', 'sev2', 'open', ?, ?, ?, ?, ?, ?, ?, 'ingest_auto', ?)`)
+          .bind(ref, title.slice(0, 200), summary.slice(0, 500), SWEEP_JOB_ID, lastEnd?.run_id ?? null, lastEnd ? JSON.stringify(lastEnd).slice(0, 2000) : null,
+                sweepJob.owner_role || null, actor, dedupe),
+        env.DB.prepare(`INSERT OR IGNORE INTO ops_case_event (subject_type, subject_id, event_type, actor, actor_source, occurred_at, idempotency_key)
+                        SELECT 'exception', CAST(exception_id AS TEXT), 'raised', ?, 'ingest_key', ?, ? FROM ops_exception WHERE dedupe_key = ?`)
+          .bind(actor, nowIso, `raised:${dedupe}`, dedupe)
+      ]];
+    };
+    let [ref, batch] = await stmts(12);
+    let out = (await env.DB.batch(batch)).map(meta);
+    if ((out[0].meta?.changes ?? 0) === 0) {
+      const hit = meta(await env.DB.prepare(`SELECT case_ref FROM ops_exception WHERE dedupe_key = ?`).bind(dedupe).all()).results[0];
+      if (hit) return done(200, { stale: true, raised: false, case_ref: hit.case_ref, dedupe_key: dedupe, ...seen });
+      console.log(`[ops-deadman] case_ref collision for ${dedupe}; retrying with 16 hex chars`);
+      [ref, batch] = await stmts(16);
+      out = (await env.DB.batch(batch)).map(meta);
+      if ((out[0].meta?.changes ?? 0) === 0) return jsonPrivate({ ok: false, error: 'raise failed', dedupe_key: dedupe, rows_read: rowsRead }, 500);
+    }
+    return done(201, { stale: true, raised: true, case_ref: ref, dedupe_key: dedupe, ...seen });
+  }
+
+  // Fresh: clear any open sweep_stale case (idx_ops_exception_job; this job has few cases).
+  const open = meta(await env.DB.prepare(
+    `SELECT exception_id, case_ref FROM ops_exception
+      WHERE job_id = ? AND exception_type = 'sweep_stale' AND status IN ('open','acknowledged') LIMIT ?`
+  ).bind(SWEEP_JOB_ID, DEADMAN_RESOLVE_CAP).all()).results;
+  const cleared = [];
+  for (const c of open) {
+    const key = `deadman_clear:${c.case_ref}:${nowIso}`;
+    const res = (await env.DB.batch([
+      env.DB.prepare(`INSERT OR IGNORE INTO ops_case_event (subject_type, subject_id, event_type, from_value, to_value, body, payload, actor, actor_source, occurred_at, idempotency_key)
+                      SELECT 'exception', CAST(exception_id AS TEXT), 'auto_resolved', status, 'resolved', ?, json_object('last_end_started_at', ?, 'last_end_received_at', ?), ?, 'ingest_key', ?, ?
+                        FROM ops_exception
+                       WHERE case_ref = ? AND status IN ('open','acknowledged') AND exception_type = 'sweep_stale'
+                         AND NOT EXISTS (SELECT 1 FROM ops_case_event WHERE idempotency_key = ?)
+                         AND NOT EXISTS (SELECT 1 FROM ops_case_event WHERE subject_type = 'exception' AND subject_id = CAST(ops_exception.exception_id AS TEXT) AND event_type = 'reopened')`)
+        .bind(`Sweep reporting again: end event received ${lastEnd.received_at}.`, lastEnd.started_at, lastEnd.received_at, actor, nowIso, key, c.case_ref, key),
+      env.DB.prepare(`UPDATE ops_exception SET status = 'resolved', resolution = 'fixed', resolved_by = ?, resolved_at = ?, updated_at = ?
+                       WHERE case_ref = ? AND status IN ('open','acknowledged')
+                         AND EXISTS (SELECT 1 FROM ops_case_event WHERE idempotency_key = ? AND occurred_at = ?)`)
+        .bind(actor, nowIso, nowIso, c.case_ref, key, nowIso)
+    ])).map(meta);
+    if ((res[1].meta?.changes ?? 0) > 0) cleared.push(c.case_ref);
+  }
+  return done(200, { stale: false, cleared, ...seen });
+}
+
 async function handleAdmin(request, env, url, path, method) {
   const auth = await verifyAccessJwt(request, env);
   if (!auth.ok) return jsonPrivate({ ok: false, error: `unauthorized: ${auth.error}` }, 401);
@@ -995,6 +1246,8 @@ async function handleAdmin(request, env, url, path, method) {
   const caseResp = await handleCases(request, env, url, path, method, gate.who);
   if (caseResp) return caseResp;
 
+  // MA-DEC-OPS.SECURE item 1: ?view=health is the console's System Health source (was the proxy's /api/ops-health).
+  if (path === '/api/ops/admin/jobs' && method === 'GET' && url.searchParams.get('view') === 'health') return await opsHealth(env);
   if (path === '/api/ops/admin/jobs' && method === 'GET') return await listJobs(env, url);
   // MA-OCT-005 (Option B): the operator console shell, 0 D1. Human-only: its route id is 'other',
   // which serviceGate above refuses to every service token (N-6).
@@ -1036,7 +1289,11 @@ export default {
       if (path.startsWith('/api/ops/admin/')) return await handleAdmin(request, env, url, path, method);
       if (path.startsWith('/api/ops/ingest/')) {
         if (path === '/api/ops/ingest/run-event' && method === 'POST') return await ingestRunEvent(request, env);
-        if (path === '/api/ops/ingest/sweep' && method === 'POST') return await sweep(request, env);
+        if (path === '/api/ops/ingest/sweep' && method === 'POST') {
+          // MA-DEC-OPS.SECURE item 5: the dead-man check shares the sweep endpoint (route ceiling).
+          if (request.headers.get('X-Ops-Check') === 'deadman') return await deadmanCheck(request, env);
+          return await sweep(request, env);
+        }
         return jsonPrivate({ ok: false, error: 'not found' }, 404);
       }
 

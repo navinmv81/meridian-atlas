@@ -39,7 +39,8 @@ export const SEVERITIES = ['sev1', 'sev2', 'sev3', 'sev4'];
 export const RESOLVED_CODES = ['fixed', 'replayed', 'transient', 'accepted_risk', 'superseded'];
 export const DISMISSED_CODES = ['false_positive', 'duplicate', 'not_actionable'];
 export const EXCEPTION_TYPES = ['job_missed', 'job_lost', 'job_failed', 'job_frozen', 'hold_active', 'budget_risk', 'schedule_drift', 'sweep_overflow',
-  'gleif_no_progress', 'gleif_stuck_in_progress', 'gleif_orphaned_backlog', 'gleif_frozen_source', 'local_auth_failure', 'blind_guard', 'manual'];
+  'gleif_no_progress', 'gleif_stuck_in_progress', 'gleif_orphaned_backlog', 'gleif_frozen_source', 'local_auth_failure', 'blind_guard', 'manual',
+  'sweep_stale'];   // MA-DEC-OPS.SECURE: dead-man check on the health-check sweep
 export const ROLES = ['Founder', 'Program Orchestrator', 'Architect', 'Operations Lead', 'Engineering Lead', 'UX Lead', 'Data-Identity Lead', 'ETF Product Lead'];
 // R1C-ARC R1-1: one X-Ops-Client vocabulary for 003 and 004.
 export const OPS_CLIENTS = ['console', 'script', 'service', 'dq-page'];

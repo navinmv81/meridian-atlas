@@ -15,6 +15,7 @@ import { randomUUID, webcrypto } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+const HEALTH = '/api/ops/admin/jobs';   // MA-DEC-OPS.SECURE: the moved System Health source (?view=health)
 
 const APP = new URL('../../', import.meta.url);
 const ROOT = new URL('../../../', import.meta.url);
@@ -84,7 +85,8 @@ function world(faults = {}) {
         if (f === 'empty' && isList) return json({ ok: true, items: [], next_cursor: null });
         if (typeof f === 'number') return json({ ok: false, error: 'boom' }, f);
       }
-      if (p === '/api/ops-health') return json({ pipeline: { offset: 71, total: 237, writes_today: 12000, writes_limit: 100000, writes_guard: 80000 }, coverage: { null_depth: 3, depth_1: 40, depth_2_plus: 190, total_deep: 233 }, bootstrap: { current_cik: 1000, discovery_threshold: 2000 }, enrichment: { enrichment_source: 'removed-ML-1025-3' } });
+      // MA-DEC-OPS.SECURE: System Health is GET /api/ops/admin/jobs?view=health on meridian-ops (same-origin, Access).
+      if (p === HEALTH && url.searchParams.get('view') === 'health') return json({ pipeline: { offset: 71, total: 237, writes_today: 12000, writes_limit: 100000, writes_guard: 80000 }, coverage: { null_depth: 3, depth_1: 40, depth_2_plus: 190, total_deep: 233 }, bootstrap: { current_cik: 1000, discovery_threshold: 2000 }, enrichment: { enrichment_source: 'removed-ML-1025-3' } });
       if (p === '/api/ops/admin/exceptions') return json({ ok: true, items: CASES, next_cursor: null });
       if (p === '/api/ops/admin/dq-tickets') return json({ ok: true, items: [], next_cursor: null });
       if (p.startsWith('/api/ops/admin/cases/')) return json(DETAIL(decodeURIComponent(p.split('/')[5])));
@@ -122,7 +124,7 @@ check('[O-2] four #ops-tab-* panels (role tabpanel); none for events, sprint or 
   && TABS.every(([id]) => w.run(`document.getElementById('ops-tab-${id}').hidden`) === (id !== 'cases')), null);
 check('[OPS.A] the console opens on Cases: one E-1 read, no Health read, no poll', w.sent.length === 1 && w.sent[0].path === '/api/ops/admin/exceptions' && w.intervals.size === 0, w.sent);
 
-const EXPECT = { health: ['/api/ops-health'], dq: ['/api/ops/admin/dq-tickets'], cases: ['/api/ops/admin/exceptions'],
+const EXPECT = { health: [HEALTH], dq: ['/api/ops/admin/dq-tickets'], cases: ['/api/ops/admin/exceptions'],
   drift: ['/api/ops/budget-risk', '/api/ops/openfigi-status', '/api/ops/cf/d1-today', '/api/ops/cf/invocations', '/api/ops/cf/invocations', '/api/ops/cf/invocations'] };
 const per = {};
 for (const id of ['dq', 'drift', 'cases', 'health']) {
@@ -167,10 +169,10 @@ check('[O-3] the removed loaders and renderers are gone from ma-ops.js (no Event
   await h.run(`openOps({ console: true })`); await settle();
   await h.run(`ops_switchTab('health')`); await settle();
   const ht = h.inner('ops-tab-health');
-  check('[O-5] Health: one ops-health read and one 10-min poll, only on Health', h.sent.filter(s => s.path === '/api/ops-health').length === 1
+  check('[O-5] Health: one ops-health read and one 10-min poll, only on Health', h.sent.filter(s => s.path === HEALTH).length === 1
     && [...h.intervals.values()].join() === '600000', { sent: h.sent.map(s => s.path), iv: [...h.intervals.values()] });
   await h.run(`ops_switchTab('drift')`); await settle();
-  check('[O-5] leaving Health stops the poll; no further ops-health read', h.intervals.size === 0 && h.sent.filter(s => s.path === '/api/ops-health').length === 1, null);
+  check('[O-5] leaving Health stops the poll; no further ops-health read', h.intervals.size === 0 && h.sent.filter(s => s.path === HEALTH).length === 1, null);
   check('[O-5] no "CHECK_DASHBOARD", no Worker Status table, no OPS_WORKERS; the sweep pointer and the reads pointer are shown',
     !/CHECK_DASHBOARD/.test(OPS_SRC) && !/Worker Status|OPS_WORKERS/.test(OPS_SRC) && !/<table/.test(ht)
     && text(ht).includes('Job schedules and missed runs are checked by the Ops sweep; problems appear in Cases.')
@@ -225,8 +227,8 @@ const OUTSIDE = THEME_M ? OPS_SRC.replace(THEME_M[0], '') : OPS_SRC;
   x = await load({ '/api/ops/admin/exceptions': 500 }); s.cases500 = x.inner('ops-tab-cases');
   x = await load({ '/api/ops/admin/exceptions': 'signed_out' }); s.casesSignedOut = x.inner('ops-tab-cases');
   x = await load({ '/api/ops/admin/exceptions': 'offline' }); s.casesOffline = x.inner('ops-tab-cases');
-  x = await load({ '/api/ops-health': 500 }, 'health'); s.health500 = x.inner('ops-tab-health');
-  x = await load({ '/api/ops-health': 'offline' }, 'health'); s.healthOffline = x.inner('ops-tab-health');
+  x = await load({ [HEALTH]: 500 }, 'health'); s.health500 = x.inner('ops-tab-health');
+  x = await load({ [HEALTH]: 'offline' }, 'health'); s.healthOffline = x.inner('ops-tab-health');
   x = await load({ '/api/ops/budget-risk': 500, '/api/ops/cf': 500, '/api/ops/openfigi-status': 'offline' }, 'drift'); s.driftFail = x.inner('ops-tab-drift');
   x = await load({ '/api/ops/cf/d1-today': 500 }, 'drift'); s.driftPartial = x.inner('ops-tab-drift');
   check('[O-8] Cases empty: "No open cases. The last sweep raised nothing new." on the open filter; "No cases with these statuses." on any other',

@@ -1,0 +1,65 @@
+{
+  "packet": "MA-DEC-OPS.JOBS.REVIEW",
+  "title": "Independent review of the job-health build",
+  "state": "CLOSED",
+  "phase": "REVIEW",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "REVIEW-A / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Architect (REVIEW-A) — report only",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-OPS.JOBS.REVIEW_Control_v1.md",
+    "sha256": "5bd97fb89d81a59595ff94de8e4c9fe5d447952a722342854402732b3b604fab"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-OPS.JOBS.REVIEW_Task_v1.md",
+    "sha256": "4f791a2e9801a287dda8e397016c75c9eeb778c123a63ecd792c34815823d847"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-OPS.JOBS.REVIEW_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "reviews": [
+    "MA-DEC-OPS.JOBS"
+  ],
+  "reviewer": "—",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-05T15:06:52Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-05T14:40Z",
+    "words": "approve MA-DEC-OPS.JOBS.REVIEW",
+    "control_sha256": "5bd97fb89d81a59595ff94de8e4c9fe5d447952a722342854402732b3b604fab",
+    "task_sha256": "4f791a2e9801a287dda8e397016c75c9eeb778c123a63ecd792c34815823d847",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261205T145409Z-d0fb",
+    "mode": "interactive",
+    "session_id": "84cb4551-fe80-478c-af29-ceade8b38d6a",
+    "started": "2026-12-05T14:54:09Z",
+    "ended_by_session": "84cb4551-fe80-478c-af29-ceade8b38d6a",
+    "ended": "2026-12-05T15:02:23Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-OPS.JOBS.REVIEW_Report.md",
+    "report_sha256": "2a0d95b9272efae1b7576338a6c7f7352db7eca5447f776e190c35a84c0ab28d"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1205-5.",
+  "main_lane_verification": {
+    "at": "2026-12-05T15:06:52Z",
+    "result": "0 scope violations; report only; HEAD unchanged 9281c50"
+  },
+  "closed_at": "2026-12-05T15:06:52Z",
+  "outcome": "PASS_WITH_NOTES; F1/F2 to the go-live packet"
+}

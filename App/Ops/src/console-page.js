@@ -11,11 +11,19 @@
 // CSP (M-1): script-src is scoped to the Pages *path* plus a nonce for the two inline scripts;
 // style-src is 'unsafe-inline' with no nonce, because ma-ops.js renders inline style="" attributes
 // and a nonce would make browsers ignore 'unsafe-inline'. ma-ops.js emits no inline on*= handlers.
-// connect-src: self (meridian-ops), meridian-control (A6's 302 target for Board/Ledger/Events/Drift)
-// and meridian-proxy (the Health tab).
+// connect-src: self (meridian-ops) and meridian-control (A6's 302 target for Board/Ledger/Events/Drift).
+// MA-DEC-OPS.SECURE: meridian-proxy is gone from connect-src — the Health tab now reads
+// GET /api/ops/admin/jobs?view=health on this Worker (same-origin, behind Access).
+//
+// MA-DEC-OPS.SECURE item 4 (SEC-04, KI 22.53): both scripts load with the release ?v= stamp, so a
+// release is not mixed with a cached older ma-ops.js (Pages serves max-age=600). CONSOLE_RELEASE_STAMP
+// is the ONE place it is set: every release bumps it together with the ?v= stamps in App/index.html
+// (release path step 2) and deploys meridian-ops after the Pages release; the Ops test
+// ops-secure.test.mjs fails if the two differ.
 
 export const CONSOLE_ASSET_BASE = 'https://navinmv81.github.io/meridian-atlas/';
-const CONNECT = ["'self'", 'https://meridian-control.navinmv1981.workers.dev', 'https://meridian-proxy.navinmv1981.workers.dev'];
+export const CONSOLE_RELEASE_STAMP = 'rel-20261127';
+const CONNECT = ["'self'", 'https://meridian-control.navinmv1981.workers.dev'];
 
 function nonce() {
   const b = new Uint8Array(18);
@@ -29,7 +37,8 @@ export function consoleCsp(n, assetBase = CONSOLE_ASSET_BASE) {
 }
 
 // assetBase is fixed in production; tests may pass another to load local copies.
-export function renderConsoleShell(assetBase = CONSOLE_ASSET_BASE) {
+export function renderConsoleShell(assetBase = CONSOLE_ASSET_BASE, stamp = CONSOLE_RELEASE_STAMP) {
+  const v = encodeURIComponent(stamp);
   const n = nonce();
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer"><title>Meridian Atlas — Operator console</title>
@@ -38,8 +47,8 @@ export function renderConsoleShell(assetBase = CONSOLE_ASSET_BASE) {
 <body><div id="console-msg" role="status">Loading the operator console…</div>
 <noscript><p style="padding:0 40px">The operator console needs JavaScript.</p></noscript>
 <script nonce="${n}">window.MA_OPS_CONSOLE = true;</script>
-<script src="${assetBase}ma-data.js"></script>
-<script src="${assetBase}ma-ops.js"></script>
+<script src="${assetBase}ma-data.js?v=${v}"></script>
+<script src="${assetBase}ma-ops.js?v=${v}"></script>
 <script nonce="${n}">(function () {
   var msg = document.getElementById('console-msg');
   if (window.OPS_CONSOLE_SUPPORTED !== true || typeof window.openOps !== 'function') {
