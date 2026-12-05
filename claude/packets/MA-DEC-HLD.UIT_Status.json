@@ -1,0 +1,95 @@
+{
+  "packet": "MA-DEC-HLD.UIT",
+  "title": "Permanent N-PORT path for SPY/DIA/MDY + QQQ; UIT entity links (HLD-04, HLD-05, EXP-D3) — build only",
+  "state": "CLOSED",
+  "phase": "BUILD",
+  "rev": 7,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-ENG / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Engineering Lead (ETF + Entities domain rules)",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-HLD.UIT_Control_v1.md",
+    "sha256": "12d0e16d05da8b72238814150c61a1b5d3b82420f45e8d8e8bd27c4a0b34ae43"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-HLD.UIT_Task_v1.md",
+    "sha256": "53cae32735b67360f5717d528c323ee2b8208b3a397846b4cd33f6997361bb4f"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "App/ETF Refresh/src/holdings-pipeline.js",
+      "App/ETF Refresh/tests/",
+      "App/ETF Refresh/uit/tests/uit-build.test.mjs",
+      "App/Corporate Atlas/migrations/",
+      "App/Corporate Atlas/tests/",
+      "claude/packets/MA-DEC-HLD.UIT_Control_v1.md",
+      "claude/packets/MA-DEC-HLD.UIT_Task_v1.md",
+      "claude/packets/MA-DEC-HLD.UIT_Report.md",
+      "claude/December_Decisions_Log.md",
+      "claude/packets/MA-DEC-ETF.EXPOSURE2.REVIEW_Status.json",
+      "claude/packets/MA-DEC-ETF.EXPOSURE2_Status.json",
+      "claude/packets/MA-DEC-ETF.EXPOSURE3.REVIEW_Control_v1.md",
+      "claude/packets/MA-DEC-ETF.EXPOSURE3.REVIEW_Report.md",
+      "claude/packets/MA-DEC-ETF.EXPOSURE3.REVIEW_Status.json",
+      "claude/packets/MA-DEC-ETF.EXPOSURE3.REVIEW_Task_v1.md",
+      "claude/packets/MA-DEC-ETF.EXPOSURE3_Report.md",
+      "claude/packets/MA-DEC-ETF.EXPOSURE3_Status.json"
+    ],
+    "allow_commits": true,
+    "allow_push": true
+  },
+  "requirements": [
+    "HLD-04",
+    "HLD-05",
+    "EXP-D3",
+    "C1b D5"
+  ],
+  "reviewer": "MA-DEC-HLD.UIT.REVIEW",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "heavy",
+  "updated": "2026-12-05T13:43:25Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-05T09:39Z",
+    "words": "approve MA-DEC-HLD.UIT",
+    "control_sha256": "12d0e16d05da8b72238814150c61a1b5d3b82420f45e8d8e8bd27c4a0b34ae43",
+    "task_sha256": "53cae32735b67360f5717d528c323ee2b8208b3a397846b4cd33f6997361bb4f",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261205T094051Z-e663",
+    "mode": "interactive",
+    "session_id": "587468f3-1732-4339-ace8-04a0a0919338",
+    "started": "2026-12-05T09:40:51Z",
+    "ended_by_session": "587468f3-1732-4339-ace8-04a0a0919338",
+    "ended": "2026-12-05T09:50:59Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-HLD.UIT_Report.md",
+    "report_sha256": "4d1e57368038cae84144e28ae4416c00b469c981430b555418e934c7ab6e9aa6"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1205-2.",
+  "main_lane_verification": {
+    "at": "2026-12-05T12:02:24Z",
+    "commits": "e719501 (parent e7a120e) = origin",
+    "result": "Run 09:40–09:50Z, 0 scope violations, report 4d1e5736…; surrogate C<CIK> funds (SPY/DIA/MDY) use data.sec.gov submissions feed (filings.recent NPORT-P), surrogateXmlMatches(); storeHoldings slice byte-identical; per-fund subrequests = series fund (35); QQQ stays EFTS; fund_entity_link migration files (one guarded UPDATE, 4 rows; no index on series_id) not run; exp-backfill/R-EXP1/proxy proven by tests; holdings-cursor test (e) rewritten (asserted the replaced behaviour) — for review; only known ops-a docs-mirror failure."
+  },
+  "review": {
+    "by": "MA-DEC-HLD.UIT.REVIEW (Architect + ETF PL + Entities PL, session a77f41a4…)",
+    "verdict": "PASS_WITH_NOTES",
+    "sign_offs": "ETF PL SIGNED WITH CONDITIONS (G2 before writer, G7 first observation); Entities PL SIGNED WITH CONDITIONS (G3 no shared entity_id before apply; apply outside 06:00–07:10Z and freeze windows; accepts N5 entity pages change, link rollback does not remove exposure rows)",
+    "report_sha256_prefix": "832161d4e890",
+    "go_live": "G1 order: COST migration → readers → link migration → writer → manual /run; G2 etf_master cik/series read; G3 shared entity_id read; G4 P1–P5, apply (changes 4), Q1–Q4; G5 first back-fill day; G6 first holdings runs reaching SPY/DIA/MDY (no longer no_filings); G7 egress/CPU",
+    "backlog": "N1 seriesClassInfo hardening; N2 same-day filing order (pre-existing); N3 NPORT-P/A not selected",
+    "copied_by": "Main Lane",
+    "at": "2026-12-05T13:43:25Z"
+  },
+  "closed_at": "2026-12-05T13:43:25Z",
+  "outcome": "e719501 reviewed PASS_WITH_NOTES; link migration + writer ship in go-live"
+}

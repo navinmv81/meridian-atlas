@@ -28,6 +28,13 @@
 # so a future reinstall via this script doesn't silently regress and drop
 # the fix again.
 
+# MA-DEC-OPS.JOBS (JOB-01 / F3, F6): the agent now runs scripts/firds-local-seed.mjs (Ops ledger
+# reporting + bounded counting) instead of ../firds-local-seed.mjs, and sets OPS_TRIGGER=launchd so a
+# scheduled fire claims its Sunday slot. Re-running THIS script is the go-live switch for that code
+# (claude/packets/MA-DEC-OPS.JOBS_Runbook.md). Rollback: SEED_SCRIPT_REL=firds-local-seed.mjs ./firds-seed-install.sh
+# reinstalls the agent on the old file. Ops reporting needs ~/.meridian-secrets/firds-ops-ingest.env
+# (OPS_INGEST_URL, OPS_EMITTER=firds-local, OPS_INGEST_KEY); without it the seed runs unreported (one warning).
+
 set -euo pipefail
 
 LABEL="com.meridianatlas.firds-weekly-seed"
@@ -35,12 +42,30 @@ PLIST_PATH="$HOME/Library/LaunchAgents/${LABEL}.plist"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CORP_ATLAS_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-SEED_SCRIPT="$CORP_ATLAS_DIR/firds-local-seed.mjs"
+# Relative to CORP_ATLAS_DIR (the agent cd's there). Default: the MA-DEC-OPS.JOBS seed.
+SEED_SCRIPT_REL="${SEED_SCRIPT_REL:-scripts/firds-local-seed.mjs}"
+SEED_SCRIPT="$CORP_ATLAS_DIR/$SEED_SCRIPT_REL"
 LOG_DIR="$CORP_ATLAS_DIR/logs"
+SECRETS_DIR="${MERIDIAN_SECRETS_DIR:-$HOME/.meridian-secrets}"
+OPS_ENV_FILE="$SECRETS_DIR/firds-ops-ingest.env"
 
 if [ ! -f "$SEED_SCRIPT" ]; then
   echo "ERROR: seed script not found at $SEED_SCRIPT" >&2
   exit 1
+fi
+if [ "$SEED_SCRIPT_REL" = "scripts/firds-local-seed.mjs" ]; then
+  for lib in lib/ops-outbox.mjs lib/local-slot.mjs; do
+    if [ ! -f "$CORP_ATLAS_DIR/$lib" ]; then
+      echo "ERROR: $lib not found in $CORP_ATLAS_DIR (the seed imports it)" >&2
+      exit 1
+    fi
+  done
+  # Presence only — the key is never read or printed here.
+  if [ -f "$OPS_ENV_FILE" ]; then
+    echo "Ops reporting: key file present ($OPS_ENV_FILE)"
+  else
+    echo "WARNING: $OPS_ENV_FILE not found — the seed will run, but unreported to the Ops ledger."
+  fi
 fi
 
 NODE_BIN="$(command -v node || true)"
@@ -74,7 +99,7 @@ LAUNCHD_PATH="${NODE_DIR}:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sb
 echo "Label:        $LABEL"
 echo "Plist path:   $PLIST_PATH"
 echo "Node binary:  $NODE_BIN"
-echo "Seed script:  $SEED_SCRIPT"
+echo "Seed script:  $SEED_SCRIPT ($SEED_SCRIPT_REL)"
 echo "Schedule:     Sundays, 11:00 local time ($(date +%Z), UTC offset $(date +%z))"
 echo "LaunchAgent PATH: $LAUNCHD_PATH"
 echo ""
@@ -97,12 +122,14 @@ cat > "$PLIST_PATH" <<PLIST
     <array>
         <string>/bin/bash</string>
         <string>-c</string>
-        <string>cd "${CORP_ATLAS_DIR}" &amp;&amp; "${NODE_BIN}" firds-local-seed.mjs</string>
+        <string>cd "${CORP_ATLAS_DIR}" &amp;&amp; "${NODE_BIN}" ${SEED_SCRIPT_REL}</string>
     </array>
     <key>EnvironmentVariables</key>
     <dict>
         <key>PATH</key>
         <string>${LAUNCHD_PATH}</string>
+        <key>OPS_TRIGGER</key>
+        <string>launchd</string>
     </dict>
     <key>StartCalendarInterval</key>
     <dict>

@@ -18,7 +18,8 @@
 //
 // Usage: node App/Ops/tests/boost-heartbeat-resilience.mjs
 //        BOOST_RUNNER=<path> to test another runner file (default: the .next
-//        runner if present, else the live runner).
+//        runner if present, else the live runner). MA-DEC-OPS.JOBS's next runner:
+//        BOOST_RUNNER="App/Corporate Atlas/scripts/entities-enrich-boost-run.mjs" node App/Ops/tests/boost-heartbeat-resilience.mjs
 
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -78,6 +79,8 @@ function sandbox({ ops, paused = false, now = IN_WINDOW, d1 = 'ok:390', runStatu
   copyFileSync(RUNNER, path.join(dir, 'entities-enrich-boost-run.mjs'));
   mkdirSync(path.join(dir, 'lib'));
   copyFileSync(OUTBOX_LIB, path.join(dir, 'lib/ops-outbox.mjs'));
+  // MA-DEC-OPS.JOBS: the next runner (scripts/entities-enrich-boost-run.mjs) also imports lib/local-slot.mjs.
+  if (existsSync(path.join(CA, 'lib/local-slot.mjs'))) copyFileSync(path.join(CA, 'lib/local-slot.mjs'), path.join(dir, 'lib/local-slot.mjs'));
   mkdirSync(path.join(dir, 'secrets'));   // ML-1011-2: runner reads MERIDIAN_SECRETS_DIR (default ~/.meridian-secrets)
   writeFileSync(path.join(dir, 'secrets/entities-enrich-run.env'), 'ENTITIES_ENRICH_RUN_SECRET=test-only-not-a-secret\n');
   if (ops) writeFileSync(path.join(dir, 'secrets/ops-ingest.env'), `OPS_INGEST_URL=${ops}\nOPS_EMITTER=boost-local\nOPS_INGEST_KEY=test-only-not-a-key\n`);

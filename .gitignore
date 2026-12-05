@@ -10,6 +10,9 @@ node_modules/
 # secrets
 .env
 .env.*
+# MA-DEC-OPS.JOBS: run/ingest key files are named <name>.env (ops-ingest.env, firds-ops-ingest.env).
+# They live in ~/.meridian-secrets (ML-1011-2); this stops a copy inside the repo from being committed.
+*.env
 
 # 13F Seed — large scratch/bulk-data artifacts (per README: GLEIF dumps,
 # SEC bulk TSVs). None present in this snapshot currently, but excluded

@@ -3,13 +3,13 @@
 #
 # Writes ~/Library/LaunchAgents/com.meridianatlas.entities-enrich-boost.plist
 # and loads it. Fires entities-enrich-boost-run.mjs at each hour listed in
-# FIRE_HOURS_UTC below, always at minute :50 (Phase 2/3's dispatch window —
+# FIRE_LOCAL_HOURS (was FIRE_HOURS_UTC) below, always at minute :50 (Phase 2/3's dispatch window —
 # see that script's header for why the minute matters and cannot drift).
 #
 # LOW-CADENCE TEST DEFAULT (MA-SEP-010 Change Request step 5 — "test at low
-# cadence first"): FIRE_HOURS_UTC defaults to 2 additional invocations/day
+# cadence first"): FIRE_LOCAL_HOURS (was FIRE_HOURS_UTC) defaults to 2 additional invocations/day
 # (10:50 and 16:50 UTC). To scale to the full 4-6/day target after the test
-# checkpoint clears, edit FIRE_HOURS_UTC below and re-run this script — it is
+# checkpoint clears, edit FIRE_LOCAL_HOURS (was FIRE_HOURS_UTC) below and re-run this script — it is
 # idempotent (unloads and reinstalls cleanly, same as firds-seed-install.sh).
 #
 # Hour choices, reasoned not arbitrary:
@@ -46,6 +46,17 @@
 # firds-seed-install.sh — launchd's bare /usr/bin:/bin:/usr/sbin:/sbin PATH
 # doesn't include wherever Homebrew put node/npx/wrangler on this machine.
 
+# MA-DEC-OPS.JOBS (ASSESS.OPS §6, F4) — supersedes the TIMEZONE note above. The fire hours are now
+# fixed LOCAL (Europe/London) hours, FIRE_LOCAL_HOURS below: 11:50 and 17:50 London, the same hours the
+# agent installed on 7 Oct (BST) has fired at since. Converting UTC targets with the install-day offset
+# is what made the runner's fixed-UTC slot labels go stale at the 25 Oct clock change. The runner
+# (scripts/entities-enrich-boost-run.mjs) labels each fire with the matching London slot, as
+# meridian-ops' lateness.js expects. The :50 minute — the only thing Phase 3's dispatch depends on —
+# is unaffected by DST. Re-running this script is the go-live switch for the new runner; rollback:
+#   RUN_SCRIPT_REL=entities-enrich-boost-run.mjs ./entities-enrich-boost-install.sh
+# Do NOT re-run while the boost is meant to stay paused unless the pause flag stays in place (it does:
+# this script never touches .entities-enrich-boost-paused).
+#
 # MA-OCT-002a A4 (CR-5, spec §8.4): the plist sets OPS_TRIGGER=launchd so the
 # runner labels scheduled fires trigger='launchd' (manual runs stay 'manual';
 # XPC_SERVICE_NAME is not set to the label by this /bin/bash -c agent).
@@ -55,16 +66,15 @@ set -euo pipefail
 LABEL="com.meridianatlas.entities-enrich-boost"
 PLIST_PATH="$HOME/Library/LaunchAgents/${LABEL}.plist"
 
-# Edit this array to change cadence (each entry fires once at :50 past that
-# UTC hour, every day). Low-cadence test default: 2 entries.
-FIRE_HOURS_UTC=(10 16)
-# Full target (uncomment/replace the line above once the low-cadence test is
-# verified end-to-end, per Change Request step 5):
-# FIRE_HOURS_UTC=(9 12 15 18 21)
+# Each entry fires once at :50 past that LOCAL (Europe/London) hour, every day. Changing it also
+# needs the runner's SCHEDULE and the registry row (App/Ops/tools/registry-sync.mjs) to agree.
+FIRE_LOCAL_HOURS=(11 17)
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CORP_ATLAS_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-RUN_SCRIPT="$CORP_ATLAS_DIR/entities-enrich-boost-run.mjs"
+# Relative to CORP_ATLAS_DIR (the agent cd's there). Default: the MA-DEC-OPS.JOBS runner.
+RUN_SCRIPT_REL="${RUN_SCRIPT_REL:-scripts/entities-enrich-boost-run.mjs}"
+RUN_SCRIPT="$CORP_ATLAS_DIR/$RUN_SCRIPT_REL"
 LOG_DIR="$CORP_ATLAS_DIR/logs"
 # ML-1011-2: run secrets live outside the repo and iCloud.
 SECRETS_DIR="${MERIDIAN_SECRETS_DIR:-$HOME/.meridian-secrets}"
@@ -77,6 +87,16 @@ fi
 # MA-OCT-002a A4: the runner imports lib/ops-outbox.mjs (outbox + heartbeat).
 if [ ! -f "$CORP_ATLAS_DIR/lib/ops-outbox.mjs" ]; then
   echo "ERROR: outbox module not found at $CORP_ATLAS_DIR/lib/ops-outbox.mjs" >&2
+  exit 1
+fi
+if [ "$RUN_SCRIPT_REL" = "scripts/entities-enrich-boost-run.mjs" ] && [ ! -f "$CORP_ATLAS_DIR/lib/local-slot.mjs" ]; then
+  echo "ERROR: slot module not found at $CORP_ATLAS_DIR/lib/local-slot.mjs" >&2
+  exit 1
+fi
+# launchd fires in the Mac's local time; the hours above (and the runner's slot labels) are London time.
+MAC_TZ="$(readlink /etc/localtime 2>/dev/null | sed 's|.*/zoneinfo/||')"
+if [ "$MAC_TZ" != "Europe/London" ]; then
+  echo "ERROR: this Mac's time zone is '${MAC_TZ:-unknown}', not Europe/London — FIRE_LOCAL_HOURS would fire at other times." >&2
   exit 1
 fi
 if [ ! -f "$ENV_FILE" ]; then
@@ -95,28 +115,13 @@ mkdir -p "$LOG_DIR"
 NODE_DIR="$(dirname "$NODE_BIN")"
 LAUNCHD_PATH="${NODE_DIR}:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
-# Convert each UTC target hour to local hour using the CURRENT real UTC
-# offset (whole hours only — this machine's timezone, UK, is always a whole
-# number of hours from UTC; a half-hour-offset timezone would need this
-# adjusted).
-OFFSET_RAW="$(date +%z)"   # e.g. +0100 or -0500
-SIGN="${OFFSET_RAW:0:1}"
-OFFSET_HH="$((10#${OFFSET_RAW:1:2}))"
-if [ "$SIGN" = "-" ]; then OFFSET_HH=$((-OFFSET_HH)); fi
-
 echo "Label:            $LABEL"
 echo "Plist path:       $PLIST_PATH"
 echo "Node binary:      $NODE_BIN"
-echo "Run script:       $RUN_SCRIPT"
-echo "Current UTC offset: $OFFSET_RAW ($(date +%Z))"
-echo "Fire hours (UTC):  ${FIRE_HOURS_UTC[*]} (all at :50)"
-
-LOCAL_HOURS=()
-for h in "${FIRE_HOURS_UTC[@]}"; do
-  local_h=$(( ( (h + OFFSET_HH) % 24 + 24) % 24 ))
-  LOCAL_HOURS+=("$local_h")
-  echo "  ${h}:50 UTC -> ${local_h}:50 local"
-done
+echo "Run script:       $RUN_SCRIPT ($RUN_SCRIPT_REL)"
+echo "Time zone:        $MAC_TZ (now $(date +%Z), UTC offset $(date +%z))"
+echo "Fire hours (London local): ${FIRE_LOCAL_HOURS[*]} (all at :50)"
+LOCAL_HOURS=("${FIRE_LOCAL_HOURS[@]}")
 echo ""
 
 # Idempotent reinstall.
@@ -148,7 +153,7 @@ cat > "$PLIST_PATH" <<PLIST
     <array>
         <string>/bin/bash</string>
         <string>-c</string>
-        <string>cd "${CORP_ATLAS_DIR}" &amp;&amp; "${NODE_BIN}" entities-enrich-boost-run.mjs</string>
+        <string>cd "${CORP_ATLAS_DIR}" &amp;&amp; "${NODE_BIN}" ${RUN_SCRIPT_REL}</string>
     </array>
     <key>EnvironmentVariables</key>
     <dict>

@@ -1,0 +1,65 @@
+{
+  "packet": "MA-DEC-HLD.UIT.REVIEW",
+  "title": "Independent review of the CIK path and the UIT entity-link migration",
+  "state": "CLOSED",
+  "phase": "REVIEW",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "REVIEW-A / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Architect (REVIEW-A) — report only",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-HLD.UIT.REVIEW_Control_v1.md",
+    "sha256": "ac3e66dec4deae34769fecb83b26743b2d8905087aed9651a4019bb9dcf73f4d"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-HLD.UIT.REVIEW_Task_v1.md",
+    "sha256": "f206b5e6a5792abbc153c9fa278ba5dfe04962018d1a5a46494717647b968193"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-HLD.UIT.REVIEW_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "reviews": [
+    "MA-DEC-HLD.UIT"
+  ],
+  "reviewer": "—",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-05T13:43:25Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-05T12:02Z",
+    "words": "approve MA-DEC-HLD.UIT.REVIEW",
+    "control_sha256": "ac3e66dec4deae34769fecb83b26743b2d8905087aed9651a4019bb9dcf73f4d",
+    "task_sha256": "f206b5e6a5792abbc153c9fa278ba5dfe04962018d1a5a46494717647b968193",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261205T120956Z-5bef",
+    "mode": "interactive",
+    "session_id": "a77f41a4-ad64-4932-a517-1665f8ff6e11",
+    "started": "2026-12-05T12:09:56Z",
+    "ended_by_session": "a77f41a4-ad64-4932-a517-1665f8ff6e11",
+    "ended": "2026-12-05T12:15:51Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-HLD.UIT.REVIEW_Report.md",
+    "report_sha256": "832161d4e890180e26573e73e6012bc336e5933943269752ba83145488b667e0"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1205-3.",
+  "main_lane_verification": {
+    "at": "2026-12-05T13:43:25Z",
+    "result": "0 scope violations; report only; HEAD unchanged e719501"
+  },
+  "closed_at": "2026-12-05T13:43:25Z",
+  "outcome": "PASS_WITH_NOTES; go-live steps G1–G7"
+}

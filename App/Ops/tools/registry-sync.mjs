@@ -15,12 +15,18 @@
 // Sources:
 //   claude/MA-OCT-000_job_manifest.json  (47 jobs; corrections below)
 //   App/**/wrangler*.toml [triggers] crons (live repo)
-//   App/Corporate Atlas/scripts/entities-enrich-boost-install.sh FIRE_HOURS_UTC
+//   (boost: FIRE_LOCAL_HOURS in entities-enrich-boost-install.sh is read via the installed plist)
 //   ~/Library/LaunchAgents/com.meridianatlas.*.plist (installed; macOS plutil)
 //   live registry: one read-only SELECT (≤ 60 rows, declared SCAN) via the pinned wrangler
 //
 // Corrections (§6.1): duplicate manual.gleif-seed (13F Seed copy) → manual.gleif-seed.13f-seed;
 // cf.meridian-entities-enrich → .phase1 (0 6 * * *) and .phase23 (50 6 * * *), no un-phased id.
+//
+// MA-DEC-OPS.JOBS (JOB-04): kept in step with App/Ops/migrations/registry-2026-12-jobs-apply.sql, so a later
+// sync does not undo it — bootstrap and financialfact retired (mode 'retired', schedule none); FIRDS emitter
+// 'firds-local'; boost without utc_targets / installed_utc_offset (its hours are London-local now, like
+// FIRDS and health-check); an observed_since already on the live row is carried forward, never dropped;
+// a row already retired live is never un-retired (#7's confirmed list needs no copy here).
 //
 // Usage: node App/Ops/tools/registry-sync.mjs [--out <file.sql>] [--registry-json <file>]
 //   --registry-json reads the live registry from a file instead of D1 (tests).
@@ -50,8 +56,12 @@ const GRACE = {   // [on_time_tol_s, grace_s]
   'cf.meridian-bootstrap': [600, 3600], 'local.entities-enrich-boost': [540, 10800],
   'local.firds-weekly-seed': [1800, 43200], 'local.health-check': [900, 28800], 'local.financialfact-backfill': [900, 28800]
 };
-const STATUS = { 'cf.meridian-entities-delta': 'held', 'local.financialfact-backfill': 'held', 'cf.meridian-firds': 'retired' };
-const EMITTER = { 'local.entities-enrich-boost': 'boost-local', 'local.health-check': 'health-check-local' };   // health-check: A3
+const STATUS = { 'cf.meridian-entities-delta': 'held', 'local.financialfact-backfill': 'retired', 'cf.meridian-firds': 'retired',
+                 'cf.meridian-bootstrap': 'retired' };
+// Retired by MA-DEC-OPS.JOBS #1/#2: execution_mode 'retired' and no schedule (the sweep skips them).
+const RETIRED_NOW = new Set(['cf.meridian-bootstrap', 'local.financialfact-backfill']);
+const EMITTER = { 'local.entities-enrich-boost': 'boost-local', 'local.health-check': 'health-check-local',   // health-check: A3
+                  'local.firds-weekly-seed': 'firds-local' };                                                    // MA-DEC-OPS.JOBS #5
 // Slots before a job's emitter went live are `unobserved`, not `missed` (lateness §6.3).
 // local.health-check was revived by 002a A3 on Tue 13 Oct 2026; its first counted slot is 18:00 local (17:00Z).
 const OBSERVED_SINCE = { 'local.health-check': '2026-10-13T16:30:00Z' };
@@ -95,14 +105,9 @@ function plistCalendar(label) {
             .sort((a, b) => (a.weekday ?? 0) - (b.weekday ?? 0) || a.hour - b.hour || a.minute - b.minute);
 }
 
-function boostUtcTargets() {
-  const s = readFileSync(path.join(ROOT, 'App/Corporate Atlas/scripts/entities-enrich-boost-install.sh'), 'utf8');
-  const m = s.match(/^FIRE_HOURS_UTC=\(([^)]*)\)/m);
-  return m ? m[1].trim().split(/\s+/).map(h => `${String(h).padStart(2, '0')}:50`) : [];
-}
-
 function intendedFor(job) {
   const id = job.job_id;
+  if (RETIRED_NOW.has(id)) return { kind: 'none' };
   const [tol, grace] = GRACE[id] || [];
   const extra = tol ? { on_time_tol_s: tol, grace_s: grace } : {};
   if (id.startsWith('cf.') && job.config_path) {
@@ -122,13 +127,6 @@ function intendedFor(job) {
     const entries = plistCalendar(PLISTS[id]);
     if (!entries) return { kind: 'none', note: 'plist not installed' };
     const out = { kind: 'launchd_calendar', tz: 'Europe/London', entries, ...extra };
-    if (id === 'local.entities-enrich-boost') {
-      out.utc_targets = boostUtcTargets();
-      // installed offset = local hour of the first entry − first UTC target hour
-      const utcH = parseInt(out.utc_targets[0], 10), locH = entries[0].hour;
-      const off = ((locH - utcH + 36) % 24) - 12;
-      out.installed_utc_offset = `${off < 0 ? '-' : '+'}${String(Math.abs(off)).padStart(2, '0')}:00`;
-    }
     if (id === 'local.firds-weekly-seed') out.dst_severity = 'sev4';
     return out;
   }
@@ -149,7 +147,7 @@ for (const j of manifest) {
       job_id: id,
       display_name: id.includes('.phase') ? `${j.worker_or_script} (${id.endsWith('phase1') ? 'Phase 1, 06:00' : 'Phase 2+3, 06:50'})` : (j.worker_or_script || id),
       domain: j.domain, owner_role: j.proposed_owner_role,
-      execution_mode: normMode(j.execution_mode),
+      execution_mode: RETIRED_NOW.has(id) ? 'retired' : normMode(j.execution_mode),
       worker_name: id.startsWith('cf.') ? j.worker_or_script : null,
       source_path: j.source_path || null,
       intended_schedule: JSON.stringify(intended),
@@ -188,7 +186,17 @@ for (const r of rows) {
   const cur = live.get(r.job_id);
   if (!cur) { inserts.push(`INSERT OR IGNORE INTO ops_job_registry (${COLS.join(', ')})\n  VALUES (${COLS.map(c => q(r[c])).join(', ')});`); continue; }
   for (const f of MANAGED) {
-    const nv = r[f], ov = cur[f] ?? null;
+    // Never un-retire: a live 'retired' row (e.g. MA-DEC-OPS.JOBS #7, whose list the Founder confirms at the
+    // go-live) keeps its status, mode and schedule; retiring was a recorded decision (ops_case_event).
+    if (cur.status === 'retired' && ['status', 'execution_mode', 'intended_schedule'].includes(f)) continue;
+    let nv = r[f];
+    const ov = cur[f] ?? null;
+    if (f === 'intended_schedule' && nv && ov) {   // carry a go-live's observed_since forward
+      try {
+        const n = JSON.parse(nv), o = JSON.parse(ov);
+        if (o.observed_since && !n.observed_since && n.kind !== 'none') nv = JSON.stringify({ ...n, observed_since: o.observed_since });
+      } catch { /* leave nv as built */ }
+    }
     if (f === 'emitter_id' && nv === null) continue;                 // never clears an emitter set elsewhere
     if ((nv ?? null) === ov) continue;
     const key = `registry:${r.job_id}:${f}:${createHash('sha256').update(String(nv)).digest('hex').slice(0, 12)}`;
