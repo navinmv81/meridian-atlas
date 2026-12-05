@@ -1,0 +1,66 @@
+{
+  "packet": "MA-DEC-ETF.EXPOSURE3.REVIEW",
+  "title": "Independent review of reserve-before-compute + ETF-tab handling; closes EXPOSURE2 R1",
+  "state": "CLOSED",
+  "phase": "REVIEW",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "REVIEW-A / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Architect (REVIEW-A) — report only",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-ETF.EXPOSURE3.REVIEW_Control_v1.md",
+    "sha256": "b6c7b925b815ebcd9873fd8c345816cc5b686a0f6bd00e9ecebf1e15310a9047"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-ETF.EXPOSURE3.REVIEW_Task_v1.md",
+    "sha256": "3bb3abf80a2163fd041a8a7f4ed25c283eb99031a94ac163025b0407d8d3f93b"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-ETF.EXPOSURE3.REVIEW_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "reviews": [
+    "MA-DEC-ETF.EXPOSURE3",
+    "MA-DEC-ETF.EXPOSURE2 (R1)"
+  ],
+  "reviewer": "—",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "light",
+  "updated": "2026-12-05T09:33:55Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-05T09:06Z",
+    "words": "approve MA-DEC-ETF.EXPOSURE3.REVIEW",
+    "control_sha256": "b6c7b925b815ebcd9873fd8c345816cc5b686a0f6bd00e9ecebf1e15310a9047",
+    "task_sha256": "3bb3abf80a2163fd041a8a7f4ed25c283eb99031a94ac163025b0407d8d3f93b",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261205T092433Z-f66f",
+    "mode": "interactive",
+    "session_id": "97f50d52-b0d6-4451-a2ec-6408494890d8",
+    "started": "2026-12-05T09:24:33Z",
+    "ended_by_session": "97f50d52-b0d6-4451-a2ec-6408494890d8",
+    "ended": "2026-12-05T09:30:38Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-ETF.EXPOSURE3.REVIEW_Report.md",
+    "report_sha256": "e8d698620734e751577f0f3e19f1e2f73b7911255100707f433b75e00c27ec96"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1205-1.",
+  "main_lane_verification": {
+    "at": "2026-12-05T09:33:55Z",
+    "result": "0 scope violations; report only; HEAD unchanged e7a120e"
+  },
+  "closed_at": "2026-12-05T09:33:55Z",
+  "outcome": "PASS_WITH_NOTES; R1 closed"
+}

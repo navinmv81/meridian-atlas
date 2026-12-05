@@ -34,7 +34,13 @@ const CURSOR_PIPELINE_SHA = 'b504fb9f56f6a3feaf07fab87b30a28e87b55b621e2fceef220
 // (fails closed). Provenance is kept through PRE_CR_WRITER, a byte copy of the f099080 file (= CURSOR_PIPELINE_SHA),
 // which is what the deterministic rebuild below now replays. Any other edit to holdings-pipeline.js still fails.
 const COST_PIPELINE_SHA = 'dbc7444d510d67c2d211f89cb1fc0a28a3e53431a37636499ab77208a85c39cf';
-const ACCEPTED_PIPELINE_SHAS = [UIT_PIPELINE_SHA, FIX0_PIPELINE_SHA, CURSOR_PIPELINE_SHA, COST_PIPELINE_SHA];
+// MA-DEC-HLD.UIT (Control v1 item 6): a fifth accepted state — the COST file plus the CIK path for surrogate-key
+// trusts in processEtfHoldings() (surrogateCik / nportHitsFromSubmissions / surrogateXmlMatches). Its storeHoldings()
+// must stay byte-identical to the COST writer's (COST_STORE_HOLDINGS_SLICE_SHA): the CIK path adds no write statement.
+const UITCIK_PIPELINE_SHA = '757ccc493e483ef63431a172d49e9781338f6e8ca55e14c346e4e846a48e4da1';
+const COST_STORE_HOLDINGS_SLICE_SHA = '6e74ab158f279d9b96ba7fe3163f4688118ad5e4f009f6ceefb45fee78e9ee8d';
+const HEADER_GATED_SHAS = [COST_PIPELINE_SHA, UITCIK_PIPELINE_SHA];   // states whose storeHoldings() is the header-gated one
+const ACCEPTED_PIPELINE_SHAS = [UIT_PIPELINE_SHA, FIX0_PIPELINE_SHA, CURSOR_PIPELINE_SHA, COST_PIPELINE_SHA, UITCIK_PIPELINE_SHA];
 const STORE_HOLDINGS_SLICE_SHA = '433d13c411abd5d618d715ea40b7cc988e8fb1052f3aa0b71904a9f2484e665b';
 const PRE_CR_WRITER = path.join(UIT, '..', 'tests', 'fixtures', 'uit-writer-f099080', 'holdings-pipeline.js');
 const storeHoldingsSlice = (src) => src.slice(src.indexOf('export async function storeHoldings('), src.indexOf('// ── Phase readiness cache'));
@@ -94,8 +100,9 @@ test('holdings-pipeline.js: UIT build (only `export` on storeHoldings), plus the
   const pre = fs.readFileSync(PRE_CR_WRITER, 'utf8');
   assert.equal(sha(pre), CURSOR_PIPELINE_SHA, 'pre-CR writer fixture = the f099080 cursor file');
   assert.equal(sha(storeHoldingsSlice(pre)), STORE_HOLDINGS_SLICE_SHA, 'pre-CR writer fixture carries the UIT storeHoldings()');
-  if (sha(cur) === COST_PIPELINE_SHA) {
+  if (HEADER_GATED_SHAS.includes(sha(cur))) {
     assert.notEqual(sha(storeHoldingsSlice(cur)), STORE_HOLDINGS_SLICE_SHA, 'COST writer: storeHoldings() is the header-gated one');
+    assert.equal(sha(storeHoldingsSlice(cur)), COST_STORE_HOLDINGS_SLICE_SHA, 'header-gated storeHoldings() unchanged since MA-DEC-HLD.COST');
     return;
   }
   assert.equal(sha(storeHoldingsSlice(cur)), STORE_HOLDINGS_SLICE_SHA, 'storeHoldings() changed');
@@ -230,7 +237,7 @@ test('summary matches files on disk (pipeline_sha256 = UIT build, MA-DEC-SEC.FIX
   assert.equal(s.pipeline_sha256, UIT_PIPELINE_SHA);
   const cur = fs.readFileSync(L.PATHS.pipeline, 'utf8');
   assert.ok(ACCEPTED_PIPELINE_SHAS.includes(sha(cur)), `unexpected holdings-pipeline.js sha ${sha(cur)}`);
-  if (sha(cur) === COST_PIPELINE_SHA) assert.equal(sha(storeHoldingsSlice(fs.readFileSync(PRE_CR_WRITER, 'utf8'))), STORE_HOLDINGS_SLICE_SHA);
+  if (HEADER_GATED_SHAS.includes(sha(cur))) assert.equal(sha(storeHoldingsSlice(fs.readFileSync(PRE_CR_WRITER, 'utf8'))), STORE_HOLDINGS_SLICE_SHA);
   else if (sha(cur) !== CURSOR_PIPELINE_SHA) assert.equal(sha(uitPipelineSource(cur)), UIT_PIPELINE_SHA);
   else assert.equal(sha(storeHoldingsSlice(cur)), STORE_HOLDINGS_SLICE_SHA);
 });
@@ -239,7 +246,7 @@ test('summary matches files on disk (pipeline_sha256 = UIT build, MA-DEC-SEC.FIX
 // header-gated writer its recording rules (R3–R6) no longer match, so it refuses instead of building wrong SQL.
 test('UIT loader fails closed on the header-gated writer (bound to the pre-CR storeHoldings slice)', async () => {
   const cur = fs.readFileSync(L.PATHS.pipeline, 'utf8');
-  if (sha(cur) !== COST_PIPELINE_SHA) return;
+  if (!HEADER_GATED_SHAS.includes(sha(cur))) return;
   const f = L.FUNDS[0];
   const r = await L.recordFund(f, L.readXml(f), seed);
   assert.throws(() => L.classify(r.log), /unrecognised statement from storeHoldings/);

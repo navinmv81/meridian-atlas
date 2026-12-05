@@ -27,26 +27,41 @@ CREATE TABLE fund_holdings_monthly (id INTEGER PRIMARY KEY AUTOINCREMENT, series
   issuer_country TEXT, is_restricted INTEGER DEFAULT 0, snapshot_status TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));
 CREATE INDEX idx_holdings_series_month ON fund_holdings_monthly(series_id, report_month);`;
 
-// funds: [{ticker, rows, filings?: [{month, rows}], noHits?}] in net_assets order (first = largest).
+// funds: [{ticker, rows, filings?: [{month, rows}], noHits?, series?, etfCik?, xml?}] in net_assets order (first = largest).
+// MA-DEC-HLD.UIT: a fund whose series is a surrogate 'C' + 10-digit CIK is served by a stubbed EDGAR submissions feed
+// (data.sec.gov/submissions/CIK##########.json) instead of EFTS; its XML carries regCik and no seriesId.
+const surrogate = (s) => /^C\d{10}$/.test(s);
 function world(funds) {
   const d1 = createRecordingD1();
   d1.backing.exec(SCHEMA);
-  const filings = new Map();   // accession without dashes → {series, rows}
+  const filings = new Map();   // accession without dashes → {series, rows, xml?}
   const efts = new Map();      // series → hits
+  const subs = new Map();      // 10-digit CIK → submissions JSON
   funds.forEach((f, i) => addFund(f, 1e12 - i * 1e9));
   function addFund(f, netAssets) {
     const series = f.series || `S${f.ticker.padEnd(9, '0')}`;
     f.series = series;
+    const cik = surrogate(series) ? series.slice(1) : '1000';
     d1.backing.prepare(`INSERT INTO etf_master (ticker, name, cik, series_id, net_assets) VALUES (?, ?, ?, ?, ?)`)
-      .run(f.ticker, f.ticker, '1000', series, netAssets);
+      .run(f.ticker, f.ticker, f.etfCik ?? cik, series, netAssets);
     const list = f.noHits ? [] : (f.filings || [{ month: '2026-09', rows: f.rows }]);
-    efts.set(series, list.map((x, k) => {
+    const recs = list.map((x) => {
       const adsh = `0000001000-26-${series}-${x.month}`.replace(/[^0-9A-Z-]/gi, '');
-      filings.set(adsh.replace(/-/g, ''), { series, rows: x.rows });
-      return { _source: { adsh, file_date: `${x.month}-28`, period_ending: `${x.month}-30`, ciks: ['0000001000'] } };
-    }));
+      filings.set(adsh.replace(/-/g, ''), { series, rows: x.rows, xml: x.xml ?? f.xml });
+      return { adsh, file_date: `${x.month}-28`, period_ending: `${x.month}-30` };
+    });
+    if (surrogate(series)) {
+      // Columnar like the real feed, with other forms mixed in (they must be ignored).
+      const rows = [{ form: 'N-CEN', adsh: `0000001000-26-NCEN${cik}`, file_date: '2026-10-01', period_ending: '2026-06-30' },
+                    ...recs.map(r => ({ form: 'NPORT-P', ...r })), { form: '24F-2NT', adsh: `0000001000-26-F2${cik}`, file_date: '2026-11-01', period_ending: '' }];
+      subs.set(cik, { cik, filings: { recent: { accessionNumber: rows.map(r => r.adsh), form: rows.map(r => r.form),
+        filingDate: rows.map(r => r.file_date), reportDate: rows.map(r => r.period_ending) } } });
+    } else {
+      efts.set(series, recs.map(r => ({ _source: { ...r, ciks: ['0000001000'] } })));
+    }
   }
   const calls = [];
+  let subsStatus = 0;           // ≠ 0 → the submissions feed answers with this HTTP status
   const fetchStub = async (url) => {
     url = String(url);
     if (url.startsWith('https://efts.sec.gov/')) {
@@ -54,13 +69,20 @@ function world(funds) {
       calls.push({ kind: 'efts', series });
       return { ok: true, status: 200, json: async () => ({ hits: { hits: structuredClone(efts.get(series) || []) } }) };
     }
+    if (url.startsWith('https://data.sec.gov/submissions/')) {
+      const cik = url.match(/\/CIK(\d{10})\.json$/)?.[1];
+      calls.push({ kind: 'subs', cik, url });
+      if (subsStatus) return { ok: false, status: subsStatus, json: async () => ({}) };
+      return { ok: true, status: 200, json: async () => structuredClone(subs.get(cik) || { cik, filings: { recent: { accessionNumber: [], form: [], filingDate: [], reportDate: [] } } }) };
+    }
     const acc = url.split('/').at(-2);
     const f = filings.get(acc);
-    calls.push({ kind: 'xml', series: f?.series, acc });
+    calls.push({ kind: 'xml', series: f?.series, acc, url });
     if (!f) return { ok: false, status: 404, text: async () => '' };
     const rows = Array.from({ length: f.rows }, (_, i) =>
       `<invstOrSec><name>Sec ${i}</name><cusip>${String(i).padStart(9, '0')}</cusip><identifiers><isin value="US${String(i).padStart(10, '0')}"/></identifiers><balance>1</balance><valUSD>1</valUSD><pctVal>0.1</pctVal><invCountry>US</invCountry></invstOrSec>`).join('');
-    return { ok: true, status: 200, text: async () => `<edgarSubmission><genInfo><seriesId>${f.series}</seriesId></genInfo><fundInfo><netAssets>900000000</netAssets></fundInfo><invstOrSecs>${rows}</invstOrSecs></edgarSubmission>` };
+    const gen = f.xml?.genInfo ?? (surrogate(f.series) ? `<regCik>${f.series.slice(1)}</regCik><seriesName>N/A</seriesName>` : `<seriesId>${f.series}</seriesId>`);
+    return { ok: true, status: 200, text: async () => `<edgarSubmission><genInfo>${gen}</genInfo><fundInfo><netAssets>900000000</netAssets></fundInfo><invstOrSecs>${rows}</invstOrSecs></edgarSubmission>` };
   };
   const state = () => Object.fromEntries(d1.backing.prepare(`SELECT key, value FROM holdings_pipeline_state`).all().map(r => [r.key, r.value]));
   const set = (k, v) => d1.backing.prepare(`INSERT OR REPLACE INTO holdings_pipeline_state (key, value) VALUES (?, ?)`).run(k, String(v));
@@ -78,10 +100,11 @@ function world(funds) {
       const batches = new Set(ops.filter(o => o.kind === 'batch').map(o => o.batch)).size;
       const runCalls = calls.slice(callStart);
       return { r, efts: runCalls.filter(c => c.kind === 'efts').map(c => c.series), xml: runCalls.filter(c => c.kind === 'xml'),
+               subs: runCalls.filter(c => c.kind === 'subs').map(c => c.cik), fetches: runCalls.length, ops,
                subrequests: ops.filter(o => o.kind !== 'batch').length + batches + runCalls.length };
     } finally { globalThis.fetch = realFetch; globalThis.setTimeout = realTimeout; console.log = realLog; }
   }
-  return { d1, run, state, set, stored, header, addFund, calls };
+  return { d1, run, state, set, stored, header, addFund, calls, failSubs: (st) => { subsStatus = st; } };
 }
 const smalls = (n, prefix = 'F') => Array.from({ length: n }, (_, i) => ({ ticker: `${prefix}${String(i).padStart(2, '0')}`, rows: 3 }));
 
@@ -216,15 +239,19 @@ test('(d) stall breaker: 3 zero-progress partial runs → errored for the pass, 
   assert.equal(Object.keys(w2.state()).filter(k => k.startsWith('stall_')).length, 0);
 });
 
-test('(e) EFTS no hit → the fund counts as done for the pass (no_filings) instead of stalling the cursor', async () => {
-  const w = world([{ ticker: 'AAA', rows: 3 }, { ticker: 'SPY', series: 'C0000884394', noHits: true }, { ticker: 'CCC', rows: 3 }]);
-  const { r, efts } = await w.run();
-  assert.deepEqual(efts, ['SAAA000000', 'C0000884394', 'SCCC000000']);
-  assert.deepEqual(r.no_filings, ['SPY']);
-  assert.equal(r.completed, 3);
+test('(e) no NPORT-P found → the fund counts as done for the pass (no_filings) instead of stalling the cursor', async () => {
+  // MA-DEC-HLD.UIT: a surrogate C… key no longer searches EFTS (was: SPY C0000884394 → 0 EFTS hits). no_filings now
+  // means "EFTS has no hit" for a series key, or "the CIK's submissions feed has no NPORT-P" for a surrogate key.
+  const w = world([{ ticker: 'AAA', rows: 3 }, { ticker: 'NOH', noHits: true }, { ticker: 'SPY', series: 'C0000884394', noHits: true }, { ticker: 'CCC', rows: 3 }]);
+  const { r, efts, subs, xml } = await w.run();
+  assert.deepEqual(efts, ['SAAA000000', 'SNOH000000', 'SCCC000000'], 'the surrogate key never reaches EFTS');
+  assert.deepEqual(subs, ['0000884394'], 'SPY: one submissions-feed fetch, which lists no NPORT-P');
+  assert.equal(xml.filter(x => x.series === 'C0000884394').length, 0);
+  assert.deepEqual(r.no_filings, ['NOH', 'SPY']);
+  assert.equal(r.completed, 4);
   assert.equal(r.complete, true);
   assert.equal(P.holdingsEvent(r)[0], 'success');
-  assert.deepEqual(P.holdingsEvent(r)[1].detail.no_filings, ['SPY']);
+  assert.deepEqual(P.holdingsEvent(r)[1].detail.no_filings, ['NOH', 'SPY']);
   assert.equal(w.state().etf_cursor_series, 'SAAA000000');
 });
 
@@ -492,4 +519,142 @@ test('COST (7) writes per holding on the live-schema cost model: w / rows ≈ 9.
   }
   if (process.env.SUBREQ_REPORT) process.stdout.write(`WPH ${JSON.stringify(out)}\n`);
   for (const v of Object.values(out)) assert.ok(v >= 9.0 && v < 9.01, `w/rows = ${v}`);
+});
+
+// ── MA-DEC-HLD.UIT: CIK path for series-less trusts (SPY, DIA, MDY) — Control v1 items 1–2 ──────────────────────
+// A surrogate key 'C' + 10-digit CIK finds its NPORT-P filings in data.sec.gov/submissions/CIK##########.json and
+// stores them under the same key through the same storeHoldings(). QQQ (S000101292) keeps EFTS.
+
+const WRITE_RE = /^(INSERT|UPDATE|DELETE)\b/;
+const writeShapes = (ops, key) => [...new Set(ops.filter(o => WRITE_RE.test(o.sql) && o.params[0] === key).map(o => o.sql))].sort();
+
+test('UIT (1) surrogate key → CIK submissions feed (newest NPORT-P), XML from the archive, stored under C<CIK> via storeHoldings, header last; QQQ stays on EFTS', async () => {
+  const w = world([
+    { ticker: 'SPY', series: 'C0000884394', filings: [{ month: '2026-06', rows: 7 }, { month: '2026-09', rows: 12 }] },
+    { ticker: 'QQQ', series: 'S000101292', rows: 9 },
+    { ticker: 'REF', rows: 12 },
+  ]);
+  const from = w.d1.log.length;
+  const { r, efts, subs, xml } = await w.run();
+  assert.deepEqual(subs, ['0000884394'], 'one submissions fetch, for SPY only');
+  assert.deepEqual(efts, ['S000101292', 'SREF000000'], 'QQQ and the reference fund search EFTS; SPY does not');
+  const spyXml = xml.filter(x => x.series === 'C0000884394');
+  assert.equal(spyXml.length, 1, 'latest filing only (D1a)');
+  assert.match(spyXml[0].url, /^https:\/\/www\.sec\.gov\/Archives\/edgar\/data\/884394\/\d+[0-9A-Z]*\/primary_doc\.xml$/i);
+  assert.match(spyXml[0].acc, /202609$/, 'the newest NPORT-P (2026-09), not the older one or a non-NPORT form');
+  assert.deepEqual(w.stored('C0000884394'), { n: 12, c: 12 });
+  assert.equal(w.header('C0000884394').holdings_count, 12);
+  assert.equal(w.header('C0000884394').ticker, 'SPY');
+  assert.equal(w.stored('C0000884394', '2026-06').n, 0);
+  assert.equal(w.header('S000101292').holdings_count, 9);
+  assert.equal(r.completed, 3); assert.deepEqual(r.no_filings, []); assert.equal(r.errors, 0);
+  // Same writer: the surrogate fund issues exactly the write statements a series fund does (no new write statement).
+  const ops = opsOf(w, from);
+  assert.deepEqual(writeShapes(ops, 'C0000884394'), writeShapes(ops, 'SREF000000'));
+  const spyOps = ops.filter(o => o.params[0] === 'C0000884394');
+  assert.ok(firstIdx(spyOps, HDR_DEL) < firstIdx(spyOps, ROW_INS) && firstIdx(spyOps, HDR_INS) > lastIdx(spyOps, ROW_INS), 'header deleted first, written last');
+  // Second run: newest month complete → no XML, no writes for SPY.
+  const again = await w.run();
+  assert.equal(again.xml.length, 0);
+  assert.deepEqual(again.subs, ['0000884394']);
+  assert.equal(again.ops.filter(o => WRITE_RE.test(o.sql) && o.params[0] === 'C0000884394').length, 0);
+});
+
+test('UIT (2) surrogate CIK feed with no NPORT-P → no_filings (done for the pass); a feed with one → not no_filings', async () => {
+  const w = world([{ ticker: 'DIA', series: 'C0001041130', noHits: true }, { ticker: 'MDY', series: 'C0000936958', rows: 4 }]);
+  const { r, efts, subs } = await w.run();
+  assert.deepEqual(efts, []);
+  assert.deepEqual(subs, ['0001041130', '0000936958']);
+  assert.deepEqual(r.no_filings, ['DIA'], 'DIA has no NPORT-P in its feed; MDY resolved and is not no_filings');
+  assert.equal(w.header('C0000936958').holdings_count, 4);
+  assert.equal(r.complete, true);
+  const detail = P.holdingsEvent(r)[1].detail;
+  assert.deepEqual(detail.no_filings, ['DIA']);
+  // Heartbeat detail stays ≤ 2 KB even with 20 no-filing surrogate funds (the list is capped at 20).
+  const many = world(Array.from({ length: 25 }, (_, i) => ({ ticker: `U${String(i).padStart(3, '0')}`, series: `C${String(9000000000 + i)}`, noHits: true })));
+  const m = await many.run();
+  assert.equal(m.r.no_filings.length, 20);
+  assert.ok(new TextEncoder().encode(JSON.stringify(P.holdingsEvent(m.r)[1].detail)).length <= 2048);
+});
+
+test('UIT (3) a held surrogate fund: cursor holds on it, resumes through the CIK path, header on the last run; stall rules unchanged', async () => {
+  const w = world([{ ticker: 'SPY', series: 'C0000884394', rows: 4000 }, { ticker: 'NXT', rows: 3 }]);
+  const s = 'C0000884394';
+  let { r, efts, subs } = await w.run();
+  assert.equal(r.held, 'SPY');
+  assert.deepEqual(subs, ['0000884394']); assert.deepEqual(efts, [], 'NXT not started after a partial fund');
+  assert.equal(w.state().etf_cursor_series, s);
+  assert.equal(w.state()['offset_SPY_2026-09'], '3500');
+  assert.equal(w.header(s), null, 'held: no header');
+  assert.equal(w.state().etf_cursor_stall, undefined, 'a hold with progress writes no stall count');
+  ({ r, efts, subs } = await w.run());
+  assert.deepEqual(subs, ['0000884394']); assert.deepEqual(efts, ['SNXT000000']);
+  assert.equal(r.held, null);
+  assert.deepEqual(w.stored(s), { n: 4000, c: 4000 });
+  assert.equal(w.header(s).holdings_count, 4000);
+  assert.equal(w.state()['offset_SPY_2026-09'], undefined);
+  assert.equal(r.complete, true);
+
+  // Zero-progress holds on a surrogate fund stall after 3 runs, exactly as for a series fund (test (d)).
+  const z = world([{ ticker: 'AAA', rows: 5 }, { ticker: 'XXX', series: 'C0000000777', rows: 200 }, { ticker: 'CCC', rows: 5 }]);
+  await z.run();
+  z.d1.backing.prepare(`DELETE FROM fund_snapshot_monthly WHERE series_id = ?`).run('C0000000777');
+  z.set('offset_XXX_2026-09', '200'); z.set('etf_cursor_series', 'C0000000777'); z.set('etf_offset', '1');
+  const db = zeroProgressDb(z, 'XXX');
+  for (let n = 1; n <= 2; n++) {
+    z.d1.backing.prepare(`DELETE FROM holdings_pipeline_state WHERE key = ?`).run(today());
+    const a = await z.run({ db });
+    assert.equal(a.r.held, 'XXX'); assert.deepEqual(JSON.parse(z.state().etf_cursor_stall), { s: 'C0000000777', n });
+  }
+  z.d1.backing.prepare(`DELETE FROM holdings_pipeline_state WHERE key = ?`).run(today());
+  const last = await z.run({ db });
+  assert.deepEqual(last.r.stalled, { t: 'XXX', s: 'C0000000777' });
+  assert.equal(z.state().etf_cursor_series, 'SCCC000000');
+});
+
+test('UIT (4) fail closed: XML of another registrant or with a real series id is not stored; etf_master.cik ≠ key CIK or a feed error → errored, cursor moves on', async () => {
+  // regCik of another trust → skipped like an XML that does not name the series (done, 0 rows, not no_filings).
+  let w = world([{ ticker: 'SPY', series: 'C0000884394', rows: 5, xml: { genInfo: '<regCik>0000000001</regCik>' } }]);
+  let { r } = await w.run();
+  assert.equal(w.stored('C0000884394').n, 0); assert.equal(w.header('C0000884394'), null);
+  assert.deepEqual(r.no_filings, []); assert.equal(r.errors, 0); assert.equal(r.completed, 1);
+  // The trust now files under a real series id → that is a different key: not stored under C<CIK>.
+  w = world([{ ticker: 'SPY', series: 'C0000884394', rows: 5, xml: { genInfo: '<regCik>0000884394</regCik><seriesId>S000099999</seriesId>' } }]);
+  ({ r } = await w.run());
+  assert.equal(w.stored('C0000884394').n, 0);
+  // No regCik at all → not stored.
+  w = world([{ ticker: 'SPY', series: 'C0000884394', rows: 5, xml: { genInfo: '<seriesName>N/A</seriesName>' } }]);
+  await w.run();
+  assert.equal(w.stored('C0000884394').n, 0);
+  // Unpadded regCik is the same CIK → stored.
+  w = world([{ ticker: 'SPY', series: 'C0000884394', rows: 5, xml: { genInfo: '<regCik>884394</regCik><seriesId>N/A</seriesId>' } }]);
+  await w.run();
+  assert.equal(w.header('C0000884394').holdings_count, 5);
+  // etf_master.cik moved away from the key's CIK → error before any fetch; cursor moves past it.
+  w = world([{ ticker: 'SPY', series: 'C0000884394', rows: 5, etfCik: '0000999999' }, { ticker: 'NXT', rows: 2 }]);
+  let subs, efts;
+  ({ r, subs, efts } = await w.run());
+  assert.deepEqual(subs, []); assert.deepEqual(efts, ['SNXT000000']);
+  assert.equal(r.errors, 1); assert.equal(r.completed, 2); assert.equal(w.stored('C0000884394').n, 0);
+  // Feed error (e.g. 403/503) → errored like an EFTS failure; cursor moves past.
+  w = world([{ ticker: 'SPY', series: 'C0000884394', rows: 5 }, { ticker: 'NXT', rows: 2 }]);
+  w.failSubs(503);
+  ({ r } = await w.run());
+  assert.equal(r.errors, 1); assert.equal(r.completed, 2); assert.equal(r.complete, true);
+  // Key recognition: only 'C' + exactly 10 digits.
+  for (const k of ['C0000884394', 'C9999999999']) assert.ok(P.surrogateCik(k));
+  for (const k of ['S000101292', 'C884394', 'C00008843940', 'c0000884394', 'X0000884394', '', null, undefined]) assert.equal(P.surrogateCik(k), null, String(k));
+});
+
+test('UIT (5) subrequests: a surrogate fund costs the same as a series fund (1 discovery + 1 XML fetch + the same D1 calls)', async () => {
+  const mk = (series) => world([{ ticker: 'ONE', series, rows: 250 }]);
+  const a = await mk('C0000884394').run();
+  const b = await mk('SONE000000').run();
+  assert.equal(a.fetches, 2); assert.equal(b.fetches, 2);
+  assert.equal(a.subrequests, b.subrequests, `surrogate ${a.subrequests} vs series ${b.subrequests}`);
+  const noA = await world([{ ticker: 'ONE', series: 'C0000884394', noHits: true }]).run();
+  const noB = await world([{ ticker: 'ONE', noHits: true }]).run();
+  assert.equal(noA.subrequests, noB.subrequests);
+  if (process.env.SUBREQ_REPORT) process.stdout.write(`UIT_SUBREQ ${JSON.stringify({ surrogate_new_fund: a.subrequests, series_new_fund: b.subrequests, surrogate_no_filings: noA.subrequests, series_no_filings: noB.subrequests })}\n`);
+  assert.ok(a.subrequests < 50);
 });

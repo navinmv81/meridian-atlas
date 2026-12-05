@@ -283,23 +283,37 @@ function parseStall(v) {
 async function processEtfHoldings(db, etf) {
   const { ticker, series_id, cik } = etf;
 
-  // Find latest NPORT-P filings via EFTS
-  const eftsUrl = `https://efts.sec.gov/LATEST/search-index?q=%22${series_id}%22&forms=NPORT-P&dateRange=custom&startdt=2024-01-01`;
-  const searchRes = await fetch(eftsUrl, {
-    headers: { "User-Agent": SEC_UA, "Accept": "application/json" }
-  });
+  // MA-DEC-HLD.UIT item 1: a series-less trust (SPY, DIA, MDY) is stored under the surrogate key 'C' + 10-digit
+  // CIK (MA-NOV-UIT). EFTS cannot find it by that key, so its NPORT-P filings come from the CIK's EDGAR
+  // submissions feed instead: still one discovery fetch, then the same primary_doc.xml fetch. Any other key
+  // (QQQ's S000101292 included) keeps the EFTS search below, unchanged.
+  const keyCik = surrogateCik(series_id);
+  let hits;
+  if (keyCik) {
+    hits = await nportHitsFromSubmissions(ticker, series_id, cik, keyCik);
+    if (hits.length === 0) {
+      console.log(`no_filings: ${ticker} (${series_id}) — no NPORT-P in the EDGAR submissions feed of CIK ${keyCik}; done for this pass`);
+      return { done: true, rows: 0, noFilings: true };
+    }
+  } else {
+    // Find latest NPORT-P filings via EFTS
+    const eftsUrl = `https://efts.sec.gov/LATEST/search-index?q=%22${series_id}%22&forms=NPORT-P&dateRange=custom&startdt=2024-01-01`;
+    const searchRes = await fetch(eftsUrl, {
+      headers: { "User-Agent": SEC_UA, "Accept": "application/json" }
+    });
 
-  if (!searchRes.ok) {
-    throw new Error(`EFTS search failed: ${searchRes.status}`);
-  }
+    if (!searchRes.ok) {
+      throw new Error(`EFTS search failed: ${searchRes.status}`);
+    }
 
-  const searchData = await searchRes.json();
-  const hits = searchData?.hits?.hits;
-  if (!hits || hits.length === 0) {
-    // MA-DEC-HLD.CURSOR item 4: no NPORT-P hit (e.g. the C… pseudo series of SPY, DIA, MDY) is done
-    // for this pass. It used to return undefined, which never counted as complete.
-    console.log(`no_filings: ${ticker} (${series_id}) — no NPORT-P hit on EFTS; done for this pass`);
-    return { done: true, rows: 0, noFilings: true };
+    const searchData = await searchRes.json();
+    hits = searchData?.hits?.hits;
+    if (!hits || hits.length === 0) {
+      // MA-DEC-HLD.CURSOR item 4: no NPORT-P hit is done for this pass. It used to return undefined, which
+      // never counted as complete. (Surrogate C… keys no longer come here: MA-DEC-HLD.UIT CIK path above.)
+      console.log(`no_filings: ${ticker} (${series_id}) — no NPORT-P hit on EFTS; done for this pass`);
+      return { done: true, rows: 0, noFilings: true };
+    }
   }
 
   // Sort by date descending — process latest N months
@@ -367,7 +381,8 @@ async function processEtfHoldings(db, etf) {
     if (!xmlRes.ok) continue;
 
     const xml = await xmlRes.text();
-    if (!xml.includes(series_id)) continue;
+    // A surrogate key never appears in the XML: check the filing is this trust's instead (MA-DEC-HLD.UIT).
+    if (keyCik ? !surrogateXmlMatches(xml, keyCik) : !xml.includes(series_id)) continue;
 
     const { done, nextOffset } = await storeHoldings(
       db, series_id, ticker, reportMonth, fileDate, xml, insertOffset
@@ -388,6 +403,53 @@ async function processEtfHoldings(db, etf) {
   }
 
   return { done: true, rows: 0, noFilings: false }; // all months skipped (complete, XML unavailable) — counts as complete for cursor purposes
+}
+
+// ── MA-DEC-HLD.UIT: CIK path for series-less trusts ───────────────────────────
+
+// The MA-NOV-UIT surrogate key is 'C' + the trust's 10-digit CIK (uit-nport-load.mjs keyFor). Returns the CIK or null.
+const SURROGATE_KEY_RE = /^C(\d{10})$/;
+export function surrogateCik(seriesId) {
+  const m = SURROGATE_KEY_RE.exec(typeof seriesId === 'string' ? seriesId : '');
+  return m ? m[1] : null;
+}
+
+// NPORT-P filings of a surrogate-key trust from data.sec.gov/submissions/CIK##########.json (one subrequest, the
+// same count as the EFTS search it replaces), shaped like EFTS hits so the per-month loop is unchanged. Only the
+// feed's filings.recent block is read: no paging into filings.files (older filings; the loop uses the newest, D1a).
+export async function nportHitsFromSubmissions(ticker, seriesId, etfCik, keyCik) {
+  // The MA-NOV-UIT apply set etf_master.cik to this same CIK. A different value means the row moved: fail closed.
+  if (etfCik != null && String(etfCik).trim() !== '' && parseInt(etfCik, 10) !== parseInt(keyCik, 10)) {
+    throw new Error(`surrogate key ${seriesId} does not match etf_master.cik ${etfCik} for ${ticker}`);
+  }
+  const res = await fetch(`https://data.sec.gov/submissions/CIK${keyCik}.json`, {
+    headers: { "User-Agent": SEC_UA, "Accept": "application/json" }
+  });
+  if (!res.ok) throw new Error(`EDGAR submissions fetch failed: ${res.status}`);
+  const recent = (await res.json())?.filings?.recent;
+  const forms = Array.isArray(recent?.form) ? recent.form : [];
+  const hits = [];
+  for (let i = 0; i < forms.length; i++) {
+    if (forms[i] !== 'NPORT-P') continue;
+    const adsh = recent.accessionNumber?.[i];
+    const fileDate = recent.filingDate?.[i];
+    if (!adsh || !fileDate) continue;
+    hits.push({ _source: { adsh, file_date: fileDate, period_ending: recent.reportDate?.[i] || '', ciks: [keyCik] } });
+  }
+  return hits;
+}
+
+// A surrogate-key filing is used only if its genInfo regCik is the key's CIK and it carries no real series id
+// (a real one means the trust now files under a series, which is a different key — never stored under this one).
+export function surrogateXmlMatches(xml, keyCik) {
+  const gi = (xml.match(/<(?:[\w-]+:)?genInfo>([\s\S]*?)<\/(?:[\w-]+:)?genInfo>/i) || [])[1] || '';
+  const tag = (t) => {
+    const m = gi.match(new RegExp(`<(?:[\\w-]+:)?${t}(?:\\s[^>]*)?>([^<]*)</(?:[\\w-]+:)?${t}>`, 'i'));
+    return m ? m[1].trim() : null;
+  };
+  const regCik = tag('regCik');
+  if (!regCik || !/^\d{1,10}$/.test(regCik) || parseInt(regCik, 10) !== parseInt(keyCik, 10)) return false;
+  return !/^S\d{9}$/.test(tag('seriesId') || '');
 }
 
 // ── Parse & store ─────────────────────────────────────────────────────────────

@@ -1,0 +1,89 @@
+{
+  "packet": "MA-DEC-ETF.EXPOSURE3",
+  "title": "Reserve-before-compute exposure budget with user-facing handling (R1) — build only",
+  "state": "CLOSED",
+  "phase": "BUILD",
+  "rev": 7,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-ENG / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Engineering Lead (ETF domain rules)",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-ETF.EXPOSURE3_Control_v1.md",
+    "sha256": "b0e864d5eb334fec9e17aa93646bbcc3b6c25441ebf4f4abb8020e681ee8e185"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-ETF.EXPOSURE3_Task_v1.md",
+    "sha256": "acaed5cce7cd9b92769400dbb02bc6bcfb8bae5d89bf6feeadec4d919270e4fb"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "App/ETF Refresh/src/index.js",
+      "App/ETF Refresh/tests/",
+      "App/ma-etf.js",
+      "claude/packets/MA-DEC-ETF.EXPOSURE3_Control_v1.md",
+      "claude/packets/MA-DEC-ETF.EXPOSURE3_Task_v1.md",
+      "claude/packets/MA-DEC-ETF.EXPOSURE3_Report.md",
+      "claude/December_Decisions_Log.md",
+      "claude/packets/MA-DEC-ETF.EXPOSURE2.REVIEW_Control_v1.md",
+      "claude/packets/MA-DEC-ETF.EXPOSURE2.REVIEW_Report.md",
+      "claude/packets/MA-DEC-ETF.EXPOSURE2.REVIEW_Status.json",
+      "claude/packets/MA-DEC-ETF.EXPOSURE2.REVIEW_Task_v1.md",
+      "claude/packets/MA-DEC-ETF.EXPOSURE2_Report.md",
+      "claude/packets/MA-DEC-ETF.EXPOSURE2_Status.json"
+    ],
+    "allow_commits": true,
+    "allow_push": true
+  },
+  "requirements": [
+    "EXPOSURE2.REVIEW R1",
+    "DML-1204-8"
+  ],
+  "reviewer": "MA-DEC-ETF.EXPOSURE3.REVIEW",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-05T09:33:55Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-05T08:32Z",
+    "words": "approve MA-DEC-ETF.EXPOSURE3",
+    "control_sha256": "b0e864d5eb334fec9e17aa93646bbcc3b6c25441ebf4f4abb8020e681ee8e185",
+    "task_sha256": "acaed5cce7cd9b92769400dbb02bc6bcfb8bae5d89bf6feeadec4d919270e4fb",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261205T083439Z-02cd",
+    "mode": "interactive",
+    "session_id": "68598bd5-0086-483e-b2db-03d49d9df60b",
+    "started": "2026-12-05T08:34:39Z",
+    "ended_by_session": "68598bd5-0086-483e-b2db-03d49d9df60b",
+    "ended": "2026-12-05T08:49:48Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-ETF.EXPOSURE3_Report.md",
+    "report_sha256": "654e5c0d7cb0dd952761869dd1bffd973feab9ec46d806534b9bf34bfa0c976c"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1204-8.",
+  "main_lane_verification": {
+    "at": "2026-12-05T09:04:18Z",
+    "commits": "e7a120e (parent 1e966fe) = origin",
+    "result": "Run 08:34–08:49Z, 0 scope violations, report 654e5c0d…; index.js + ma-etf.js + 2 test files; atomic claim (committed + live reserves < budget), reconcile, 120 s stale expiry, busy (Retry-After 5) vs exhausted (to 00:00Z), 2.5M Mon–Sat / 1.0M Sun, reserve 750k, gen x3; ETF tab auto-retry ≤2, exhausted message + countdown + today’s terms; ETF suite 64/64, golden 22/22; mutation 17/25 + 7/9; EXPLAIN 0 rows. Expected failure: ops-a [REL.GO M-2] docs/ma-etf.js ≠ App (docs regenerated at go-live)."
+  },
+  "review": {
+    "by": "MA-DEC-ETF.EXPOSURE3.REVIEW (Architect + ETF PL, session 97f50d52…)",
+    "verdict": "PASS_WITH_NOTES",
+    "etf_pl": "SIGNED",
+    "r1": "CLOSED",
+    "report_sha256_prefix": "e8d698620734",
+    "notes": "N1 effective ceiling = budget + one reserve (3.25M Mon–Sat, 1.75M Sun); N2 reserve vs measured broad term at go-live check 2; N3 an erroring compute keeps the full reserve; N4 the 'still instant' copy is usually true (per-colo cache); N8 go-live check 4 = claims reconcile; N9 ops-a docs mirror cleared by generate-docs at go-live",
+    "copied_by": "Main Lane",
+    "at": "2026-12-05T09:33:55Z"
+  },
+  "closed_at": "2026-12-05T09:33:55Z",
+  "outcome": "e7a120e reviewed PASS_WITH_NOTES; ships in go-live"
+}

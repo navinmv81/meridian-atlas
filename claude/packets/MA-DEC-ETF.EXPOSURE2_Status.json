@@ -1,9 +1,9 @@
 {
   "packet": "MA-DEC-ETF.EXPOSURE2",
   "title": "Exposure read budget (b′), CUSIP trend bound (F1), smart apostrophes (F2) — build only",
-  "state": "DECISION_NEEDED",
+  "state": "CLOSED",
   "phase": "BUILD",
-  "rev": 6,
+  "rev": 8,
   "owner": "Program Orchestrator (December Main Lane)",
   "lane": "LANE-DEC-ENG / Claude Code (fixed line, LANE_OPENER_v4)",
   "write_owner": "Engineering Lead (ETF domain rules)",
@@ -39,11 +39,11 @@
     "EXPOSURE.REVIEW (b′), F1, F2 — go-live condition"
   ],
   "reviewer": "MA-DEC-ETF.EXPOSURE2.REVIEW",
-  "next_gate": "Founder: R1 decision from EXPOSURE2.REVIEW",
+  "next_gate": null,
   "blocker": null,
   "review_needed": false,
   "usage_class": "medium",
-  "updated": "2026-12-04T21:17:51Z",
+  "updated": "2026-12-05T09:33:55Z",
   "updated_by": "Main Lane",
   "start_approval": {
     "by": "Founder",
@@ -71,5 +71,14 @@
     "at": "2026-12-04T20:45:58Z",
     "commits": "1e966fe (parent 0d0ff32) = origin",
     "result": "Run 18:46–18:54Z, 0 scope violations, report 22d58aee…; index.js exposure route + tests only; (b′) budget 1.5M rows/day on misses, 503+Retry-After, fail closed; F1 CUSIP branch only when its CUSIPs hold ≤13,000 rows, placeholders dropped (E3 20,001 → 1); F2 smart apostrophes normalised; gen x2; golden 22/22 byte-equal; 9 new tests fail on 0d0ff32; EXPLAIN 0 rows, no SCAN of fund_holdings_monthly; dry run unchanged bindings."
-  }
+  },
+  "decision": {
+    "by": "Founder",
+    "at": "2026-12-04T21:28Z",
+    "ref": "DML-1204-8",
+    "words": "option 1 refined; 2.5M",
+    "resolved_by": "MA-DEC-ETF.EXPOSURE3 (R1 closed by EXPOSURE3.REVIEW)"
+  },
+  "closed_at": "2026-12-05T09:33:55Z",
+  "outcome": "1e966fe; R1 superseded by e7a120e"
 }
