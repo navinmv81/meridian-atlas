@@ -1,0 +1,65 @@
+{
+  "packet": "MA-DEC-OPS.SECURE.REVIEW",
+  "title": "Independent review of Ops security + dead-man watcher",
+  "state": "CLOSED",
+  "phase": "REVIEW",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "REVIEW-A / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Architect (REVIEW-A) — report only",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-OPS.SECURE.REVIEW_Control_v1.md",
+    "sha256": "4180f1992656ad1532fb94edff72e2b5678faca9f4e0db5e6faad70e8e8b79c3"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-OPS.SECURE.REVIEW_Task_v1.md",
+    "sha256": "79fbb1c49d4d48f780b4aa22f01d199d6280d5f69665ed613bee45dbb821ec3e"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-OPS.SECURE.REVIEW_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "reviews": [
+    "MA-DEC-OPS.SECURE"
+  ],
+  "reviewer": "—",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-05T20:55:23Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-05T19:05Z",
+    "words": "approve MA-DEC-OPS.SECURE.REVIEW",
+    "control_sha256": "4180f1992656ad1532fb94edff72e2b5678faca9f4e0db5e6faad70e8e8b79c3",
+    "task_sha256": "79fbb1c49d4d48f780b4aa22f01d199d6280d5f69665ed613bee45dbb821ec3e",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261205T190541Z-a5d2",
+    "mode": "interactive",
+    "session_id": "ab400a22-d61d-42d5-a5a2-dd391d7011f8",
+    "started": "2026-12-05T19:05:41Z",
+    "ended_by_session": "ab400a22-d61d-42d5-a5a2-dd391d7011f8",
+    "ended": "2026-12-05T19:13:12Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-OPS.SECURE.REVIEW_Report.md",
+    "report_sha256": "84dcb2400e795b034e438524c8ddf68b3741b853172c6efcdb474dfbb3a1b57d"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1205-7.",
+  "main_lane_verification": {
+    "at": "2026-12-05T20:55:23Z",
+    "result": "0 scope violations; report only; HEAD unchanged f9cb3dd"
+  },
+  "closed_at": "2026-12-05T20:55:23Z",
+  "outcome": "PASS_WITH_NOTES; C1–C5"
+}

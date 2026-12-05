@@ -45,8 +45,11 @@ account_id = "ea36070477560935a68ad9110a2fd40b"
 # schedule, same effect (Sunday 04:00 UTC) — corrected here only so this file
 # matches what's actually live and so future deploys don't hit the same
 # rejection. Not a change to the reviewed cadence.
+# MA-DEC-HLD.DAYS (DML-1202-1, C1b D1): same 04:00 UTC slot on Sunday, Wednesday and Friday — still ONE cron
+# trigger (account stays 4 of 5). Named days only (Cloudflare numbers days 1 = Sunday; see CLAUDE.md). The write
+# guard's limit is per UTC weekday in src/holdings-pipeline.js (Sun 80,000; Wed/Fri 55,000).
 [triggers]
-crons = ["0 4 * * sun"]
+crons = ["0 4 * * sun,wed,fri"]
 
 [[d1_databases]]
 binding = "DB"

@@ -176,8 +176,9 @@ test('B9: partial, empty_input and overrun-failed end events are accepted by the
   let r = await fire(db);
   assert.equal(endOf(r.bf).body.event, 'partial'); assert.ok(accepted(r.bf));
   db = workerDb(); enable(db);
-  // BFS.FIX M1: ≤ 3 batches a run, so run the days Tue 24 – Sat 28 Nov until the back-fill is done, then one more.
-  const days = ['2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28', '2026-12-01', '2026-12-02'];
+  // BFS.FIX M1: ≤ 3 batches a run, so run the run days from Tue 24 Nov until the back-fill is done, then one more.
+  // MA-DEC-HLD.DAYS: run days are Tue/Thu/Sat (Wed and Fri are holdings days now).
+  const days = ['2026-11-24', '2026-11-26', '2026-11-28', '2026-12-01', '2026-12-03', '2026-12-05', '2026-12-08'];
   let i = 0;
   do { r = await fire(db, { at: `${days[i++]}T06:00:20Z` }); assert.ok(accepted(r.bf)); } while (endOf(r.bf).body.event === 'partial' && i < days.length - 1);
   assert.equal(endOf(r.bf).body.event, 'success');

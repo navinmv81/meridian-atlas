@@ -12,7 +12,15 @@ const PIPELINE = process.env.PIPELINE_SRC || path.join(HERE, '../src/holdings-pi
 const P = await import(pathToFileURL(PIPELINE).href);
 
 const LIMIT = 80_000;
-const today = () => 'writes_today_' + new Date().toISOString().slice(0, 10);
+// MA-DEC-HLD.DAYS item 6: rows one fund can insert per run = MAX_BATCHES_PER_RUN × 100 (88 → 8,800; was 35 → 3,500).
+// Fund sizes below are derived from it so the hold / resume tests keep their shape (1 hold, or 2 holds, then done).
+const CAP = (P.MAX_BATCHES_PER_RUN ?? 35) * 100;
+const BIG_ROWS = CAP + 500;          // held once, done on the next run (was 4000)
+const BIG2_ROWS = 2 * CAP + 200;     // held twice, done on the third run (was 7200)
+// MA-DEC-HLD.DAYS: the write limit depends on the UTC weekday, so the harness runs on a fixed Sunday (80,000) and
+// the counter key is that day's. Tests of other weekdays pass their own `now` (holdings-days.test.mjs).
+const NOW = new Date('2026-12-20T04:00:00Z');   // Sunday
+const today = () => 'writes_today_' + NOW.toISOString().slice(0, 10);
 
 const SCHEMA = `
 CREATE TABLE etf_master (ticker TEXT PRIMARY KEY, name TEXT, cik TEXT, series_id TEXT, has_nport INTEGER DEFAULT 1,
@@ -95,7 +103,7 @@ function world(funds) {
     globalThis.setTimeout = (fn) => { fn(); return 0; };
     console.log = () => {};
     try {
-      const r = await P.runHoldingsPipeline({ DB: opts?.db || d1 }, opts);
+      const r = await P.runHoldingsPipeline({ DB: opts?.db || d1 }, { now: NOW, ...opts });
       const ops = d1.log.slice(logStart);
       const batches = new Set(ops.filter(o => o.kind === 'batch').map(o => o.batch)).size;
       const runCalls = calls.slice(callStart);
@@ -109,7 +117,7 @@ function world(funds) {
 const smalls = (n, prefix = 'F') => Array.from({ length: n }, (_, i) => ({ ticker: `${prefix}${String(i).padStart(2, '0')}`, rows: 3 }));
 
 test('(a) a partial fund holds the cursor, ends the batch, and is resumed first next run', async () => {
-  const w = world([{ ticker: 'AAA', rows: 5 }, { ticker: 'BIG', rows: 4000 }, { ticker: 'CCC', rows: 5 }]);
+  const w = world([{ ticker: 'AAA', rows: 5 }, { ticker: 'BIG', rows: BIG_ROWS }, { ticker: 'CCC', rows: 5 }]);
   const big = 'SBIG000000';
   let { r, efts } = await w.run();
   assert.deepEqual(efts, ['SAAA000000', big], 'CCC is not started after BIG goes partial');
@@ -118,10 +126,10 @@ test('(a) a partial fund holds the cursor, ends the batch, and is resumed first 
   let st = w.state();
   assert.equal(st.etf_cursor_series, big);
   assert.equal(st.etf_offset, '1');
-  assert.equal(st['offset_BIG_2026-09'], '3500');
+  assert.equal(st['offset_BIG_2026-09'], String(CAP));
   assert.equal(st.etf_cursor_stall, undefined, 'a hold with progress writes no stall count');
   // MA-DEC-HLD.COST: rows go in as 'complete'; the held month is invisible because it has no header.
-  assert.deepEqual(w.stored(big), { n: 3500, c: 3500 });
+  assert.deepEqual(w.stored(big), { n: CAP, c: CAP });
   assert.equal(w.header(big), null, 'a held fund has no header');
   assert.equal(P.holdingsEvent(r)[0], 'partial');
   assert.equal(P.holdingsEvent(r)[1].detail.held, 'BIG');
@@ -129,8 +137,8 @@ test('(a) a partial fund holds the cursor, ends the batch, and is resumed first 
 
   ({ r, efts } = await w.run());
   assert.deepEqual(efts, [big, 'SCCC000000'], 'BIG is resumed first, then CCC');
-  assert.deepEqual(w.stored(big), { n: 4000, c: 4000 });
-  assert.equal(w.header(big).holdings_count, 4000, 'header written once the last row is in');
+  assert.deepEqual(w.stored(big), { n: BIG_ROWS, c: BIG_ROWS });
+  assert.equal(w.header(big).holdings_count, BIG_ROWS, 'header written once the last row is in');
   st = w.state();
   assert.equal(st['offset_BIG_2026-09'], undefined, 'resume key cleared');
   assert.equal(r.complete, true);
@@ -229,13 +237,13 @@ test('(d) stall breaker: 3 zero-progress partial runs → errored for the pass, 
   assert.ok(new TextEncoder().encode(JSON.stringify(ev[1].detail)).length <= 2048);
 
   // partial WITH progress resets a running count and never stalls
-  const w2 = world([{ ticker: 'BIG', rows: 7200 }]);
+  const w2 = world([{ ticker: 'BIG', rows: BIG2_ROWS }]);
   w2.set('etf_cursor_stall', JSON.stringify({ s: 'SBIG000000', n: 2 }));
   const a = await w2.run();
   assert.equal(a.r.held, 'BIG'); assert.equal(a.r.stalled, null);
   assert.equal(w2.state().etf_cursor_stall, '');
   for (let i = 0; i < 2; i++) { const b = await w2.run(); assert.equal(b.r.stalled, null); }
-  assert.deepEqual(w2.stored('SBIG000000'), { n: 7200, c: 7200 });
+  assert.deepEqual(w2.stored('SBIG000000'), { n: BIG2_ROWS, c: BIG2_ROWS });
   assert.equal(Object.keys(w2.state()).filter(k => k.startsWith('stall_')).length, 0);
 });
 
@@ -311,12 +319,17 @@ test('subrequests: fixed overhead per run and the 50-subrequest limit (recorded 
   const e = await empty.run();
   const two = await w.run();
   const again = await w.run();                      // both funds already complete: EFTS + checks only
-  const big = world([{ ticker: 'BIG', rows: 4000 }, { ticker: 'CCC', rows: 5 }]);
+  const big = world([{ ticker: 'BIG', rows: BIG_ROWS }, { ticker: 'CCC', rows: 5 }]);
   const b = await big.run();
   const out = { empty_run: e.subrequests, two_new_funds: two.subrequests, two_complete_funds: again.subrequests, big_partial_run: b.subrequests };
   if (process.env.SUBREQ_REPORT) process.stdout.write(`SUBREQ ${JSON.stringify(out)}\n`);
   assert.ok(e.subrequests <= 9, `fixed overhead ${e.subrequests}`);
-  assert.ok(again.subrequests <= e.subrequests + 2 * 5);
+  // MA-DEC-HLD.DAYS: + 1 tier read (fund_snapshot_monthly headers) and + 1 tier-state write when it changed, on a
+  // run with funds (an empty list skips both). D1 calls count against the 1,000 internal limit (CURSOR.REVIEW Q2);
+  // fetches stay 1 discovery + 1 XML per fund: the big partial run (88 batches) is 2 fetches.
+  assert.ok(again.subrequests <= e.subrequests + 2 * 5 + 2, `two complete funds ${again.subrequests}`);
+  assert.ok(b.subrequests < 1000, `big partial run ${b.subrequests} D1 calls + fetches`);
+  assert.equal(b.fetches, 2);
 });
 
 // ── MA-DEC-HLD.COST (option 2): header-gated completion — review §8 items 1–4, 12; M1, M3, N4 ──────────────
@@ -352,7 +365,7 @@ test('COST (1) fresh month: header deleted first, rows inserted complete, header
 });
 
 test('COST (2) held fund: rows in, no header; the header appears only on the run that inserts the last row', async () => {
-  const w = world([{ ticker: 'BIG', rows: 7200 }]);
+  const w = world([{ ticker: 'BIG', rows: BIG2_ROWS }]);
   const s = 'SBIG000000';
   let from = w.d1.log.length;
   let { r } = await w.run();
@@ -368,8 +381,8 @@ test('COST (2) held fund: rows in, no header; the header appears only on the run
   const ops = opsOf(w, from);
   assert.ok(firstIdx(ops, HDR_INS) > lastIdx(ops, ROW_INS) && firstIdx(ops, HDR_INS) < lastIdx(ops, KEY_DEL), 'header after rows, before the key delete');
   assert.equal(writes(ops, HDR_DEL).length + writes(ops, ROWS_DEL).length, 0, 'resume runs never delete');
-  assert.deepEqual(w.stored(s), { n: 7200, c: 7200 });
-  assert.equal(w.header(s).holdings_count, 7200);
+  assert.deepEqual(w.stored(s), { n: BIG2_ROWS, c: BIG2_ROWS });
+  assert.equal(w.header(s).holdings_count, BIG2_ROWS);
 });
 
 test('COST (3) legacy month (old writer NULL prefix + key, header deleted by the migration): sweep BEFORE header, ends all complete with a header', async () => {
@@ -396,9 +409,9 @@ test('COST (3) legacy month (old writer NULL prefix + key, header deleted by the
 });
 
 test('COST (4) M3: crash after the header write and before the key delete → next run clears the key, inserts nothing, fetches no XML', async () => {
-  const w = world([{ ticker: 'CRS', rows: 4000 }, { ticker: 'NXT', rows: 3 }]);
+  const w = world([{ ticker: 'CRS', rows: BIG_ROWS }, { ticker: 'NXT', rows: 3 }]);
   const s = 'SCRS000000';
-  await w.run();                                      // CRS held at 3500
+  await w.run();                                      // CRS held at CAP rows
   // Next run dies on the key DELETE (after the header write).
   const d1 = w.d1;
   const dying = { ...d1, batch: (x) => d1.batch(x), prepare: (sql) => {
@@ -408,9 +421,9 @@ test('COST (4) M3: crash after the header write and before the key delete → ne
   } };
   let { r } = await w.run({ db: dying });
   assert.equal(r.errors, 1, 'the throw is caught as a fund error (cursor moves past)');
-  assert.equal(w.header(s).holdings_count, 4000, 'header was written');
-  assert.equal(w.state()['offset_CRS_2026-09'], '3500', 'key survived the crash');
-  assert.deepEqual(w.stored(s), { n: 4000, c: 4000 });
+  assert.equal(w.header(s).holdings_count, BIG_ROWS, 'header was written');
+  assert.equal(w.state()['offset_CRS_2026-09'], String(CAP), 'key survived the crash');
+  assert.deepEqual(w.stored(s), { n: BIG_ROWS, c: BIG_ROWS });
   // The cursor comes back to CRS (next pass); the resume path must see the header and stop.
   w.set('etf_cursor_series', s);
   const from = w.d1.log.length;
@@ -420,7 +433,7 @@ test('COST (4) M3: crash after the header write and before the key delete → ne
   assert.equal(w.state()['offset_CRS_2026-09'], undefined, 'key cleared');
   assert.equal(xml.filter(x => x.series === s).length, 0, 'no XML fetched for CRS');
   assert.equal(writes(ops, ROW_INS).filter(o => o.params[0] === s).length, 0, 'nothing re-inserted');
-  assert.deepEqual(w.stored(s), { n: 4000, c: 4000 }, 'no duplicates');
+  assert.deepEqual(w.stored(s), { n: BIG_ROWS, c: BIG_ROWS }, 'no duplicates');
   assert.equal(r.held, null);
 });
 
@@ -578,20 +591,20 @@ test('UIT (2) surrogate CIK feed with no NPORT-P → no_filings (done for the pa
 });
 
 test('UIT (3) a held surrogate fund: cursor holds on it, resumes through the CIK path, header on the last run; stall rules unchanged', async () => {
-  const w = world([{ ticker: 'SPY', series: 'C0000884394', rows: 4000 }, { ticker: 'NXT', rows: 3 }]);
+  const w = world([{ ticker: 'SPY', series: 'C0000884394', rows: BIG_ROWS }, { ticker: 'NXT', rows: 3 }]);
   const s = 'C0000884394';
   let { r, efts, subs } = await w.run();
   assert.equal(r.held, 'SPY');
   assert.deepEqual(subs, ['0000884394']); assert.deepEqual(efts, [], 'NXT not started after a partial fund');
   assert.equal(w.state().etf_cursor_series, s);
-  assert.equal(w.state()['offset_SPY_2026-09'], '3500');
+  assert.equal(w.state()['offset_SPY_2026-09'], String(CAP));
   assert.equal(w.header(s), null, 'held: no header');
   assert.equal(w.state().etf_cursor_stall, undefined, 'a hold with progress writes no stall count');
   ({ r, efts, subs } = await w.run());
   assert.deepEqual(subs, ['0000884394']); assert.deepEqual(efts, ['SNXT000000']);
   assert.equal(r.held, null);
-  assert.deepEqual(w.stored(s), { n: 4000, c: 4000 });
-  assert.equal(w.header(s).holdings_count, 4000);
+  assert.deepEqual(w.stored(s), { n: BIG_ROWS, c: BIG_ROWS });
+  assert.equal(w.header(s).holdings_count, BIG_ROWS);
   assert.equal(w.state()['offset_SPY_2026-09'], undefined);
   assert.equal(r.complete, true);
 

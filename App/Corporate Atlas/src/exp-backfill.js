@@ -34,7 +34,9 @@ export const OVERRUN_FACTOR = 1.25;              // a batch writing more than 1.
 export const MULT_EXPOSURE = 4;                  // table + PK autoindex + idx_exposure_entity + idx_exposure_holder
 export const MULT_COVERAGE = 2;                  // table + PK autoindex
 export const CANDIDATE_LIMIT = 300;
-export const SKIP_UTC_DAYS = [0, 1];             // Sun (holdings 04:00), Mon (entities-seed 04:00). C1 adds Wed (3).
+// MA-DEC-HLD.DAYS item 4 (COST.CR.REVIEW N6): Wed (3) and Fri (5) added — holdings now runs 04:00 Sun/Wed/Fri, so the
+// back-fill never shares a day with it (no candidate → batch race on a re-fetched month; no lagged-analytics stack).
+export const SKIP_UTC_DAYS = [0, 1, 3, 5];       // Sun, Wed, Fri (holdings 04:00), Mon (entities-seed 04:00). Runs Tue/Thu/Sat.
 
 // Per-invocation budget (CR three-point check 3; MA-NOV-EXP.BFS.FIX M1). Before each batch the run projects the
 // batch's D1 calls (1 count + 2 in batch() = 3) and rows read, and stops `partial` (detail.reason `run_limit`) if

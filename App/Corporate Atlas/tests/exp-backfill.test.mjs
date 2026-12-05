@@ -20,6 +20,8 @@ const TUE = new Date('2026-11-24T06:00:20Z');   // run day
 const SUN = new Date('2026-11-22T06:00:20Z');
 const MON = new Date('2026-11-23T06:00:20Z');
 const WED = new Date('2026-11-25T06:00:20Z');
+const FRI = new Date('2026-11-27T06:00:20Z');
+const THU = new Date('2026-11-26T06:00:20Z');   // run day   // MA-DEC-HLD.DAYS: Wed and Fri are holdings days → skip days
 const quiet = () => {};
 
 const rowsOf = (db, table) => db.prepare(table === 'exp'
@@ -134,6 +136,8 @@ test('B4 guards: hold, pause, Sun/Mon, analytics null, U = 58,000 → skipped wi
     ['pause', db => { db.exec(`DELETE FROM ops_job_pause`); enable(db, { registry: false, paused: true }); }, { U: 0, now: TUE }],
     ['out_of_window', () => {}, { U: 0, now: SUN }],
     ['out_of_window', () => {}, { U: 0, now: MON }],
+    ['out_of_window', () => {}, { U: 0, now: WED }],
+    ['out_of_window', () => {}, { U: 0, now: FRI }],
     ['budget', () => {}, { U: null, now: TUE }],
     ['budget', () => {}, { U: 58000, now: TUE }],
     ['budget', () => {}, { U: 55001, now: TUE }],
@@ -147,8 +151,8 @@ test('B4 guards: hold, pause, Sun/Mon, analytics null, U = 58,000 → skipped wi
     assert.ok(!env.DB.log.some(x => /INSERT/.test(x.sql)), 'no write statement issued');
     assert.ok(!env.DB.log.some(x => /fund_holdings_monthly/.test(x.sql)), 'guards cost no holdings read');
   }
-  const wed = makeDb(); enable(wed);
-  assert.notEqual((await runExpBackfill({ DB: d1(wed) }, { U: 0, now: WED, log: quiet })).reason, 'out_of_window', 'Wednesday is a run day in November');
+  const thu = makeDb(); enable(thu);   // MA-DEC-HLD.DAYS: Tue/Thu/Sat stay run days (Wed was one until holdings moved to Sun/Wed/Fri)
+  assert.notEqual((await runExpBackfill({ DB: d1(thu) }, { U: 0, now: new Date('2026-11-26T06:00:20Z'), log: quiet })).reason, 'out_of_window', 'Thursday is a run day');
   assert.equal(dayBudget(40000, 30000), 30000);
   assert.equal(dayBudget(40000, 0), 40000);
   assert.equal(dayBudget(40000, 55000), 5000);
@@ -335,9 +339,9 @@ test('B7 incomplete holdings: a holder-month with only snapshot_status NULL rows
   assert.equal(db.prepare(`SELECT COUNT(*) n FROM fund_exposure_coverage WHERE report_month = '2026-05' AND holder_entity_id = 38`).get().n, 0);
   // once the holdings pipeline marks it complete, the next run day picks it up (recurring mode)
   db.exec(`UPDATE fund_holdings_monthly SET snapshot_status = 'complete' WHERE series_id = 'S03' AND report_month = '2026-05'`);
-  const r = await runExpBackfill({ DB: d1(db) }, { U: 0, now: WED, log: quiet });
+  const r = await runExpBackfill({ DB: d1(db) }, { U: 0, now: THU, log: quiet });   // MA-DEC-HLD.DAYS: was WED (now a skip day)
   assert.equal(r.event, 'success'); assert.equal(r.metrics.holders_done, 1);
-  assert.equal(db.prepare(`SELECT computed_at c FROM fund_exposure_coverage WHERE report_month = '2026-05' AND holder_entity_id = 38`).get().c, 'g3v2s-20261125-01');
+  assert.equal(db.prepare(`SELECT computed_at c FROM fund_exposure_coverage WHERE report_month = '2026-05' AND holder_entity_id = 38`).get().c, 'g3v2s-20261126-01');
 });
 
 test('oversize holder (> 18,000) is skipped and counted; months stay in order', async () => {
@@ -361,9 +365,9 @@ test('extra: run token g3v2s-YYYYMMDD-NN (NN = batch number that day); never col
   for (const t of exTok) assert.ok(toks.includes(t));
 });
 
-test('extra: skip days are Sunday and Monday UTC only', () => {
+test('extra: skip days are Sunday, Monday, Wednesday and Friday UTC (MA-DEC-HLD.DAYS: holdings Sun/Wed/Fri, seed Mon)', () => {
   const days = Array.from({ length: 7 }, (_, i) => isSkipDay(new Date(Date.UTC(2026, 10, 22 + i, 6, 0, 30))));
-  assert.deepEqual(days, [true, true, false, false, false, false, false]);   // Sun 22 … Sat 28 Nov
+  assert.deepEqual(days, [true, true, false, true, false, true, false]);   // Sun 22 … Sat 28 Nov: runs Tue, Thu, Sat
   assert.equal(isSkipDay(new Date('2026-11-24T00:30:00+02:00')), true, 'UTC day decides: Mon 23 Nov 22:30Z (Tue in UTC+2)');
 });
 

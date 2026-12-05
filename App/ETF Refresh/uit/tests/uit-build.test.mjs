@@ -39,8 +39,22 @@ const COST_PIPELINE_SHA = 'dbc7444d510d67c2d211f89cb1fc0a28a3e53431a37636499ab77
 // must stay byte-identical to the COST writer's (COST_STORE_HOLDINGS_SLICE_SHA): the CIK path adds no write statement.
 const UITCIK_PIPELINE_SHA = '757ccc493e483ef63431a172d49e9781338f6e8ca55e14c346e4e846a48e4da1';
 const COST_STORE_HOLDINGS_SLICE_SHA = '6e74ab158f279d9b96ba7fe3163f4688118ad5e4f009f6ceefb45fee78e9ee8d';
-const HEADER_GATED_SHAS = [COST_PIPELINE_SHA, UITCIK_PIPELINE_SHA];   // states whose storeHoldings() is the header-gated one
-const ACCEPTED_PIPELINE_SHAS = [UIT_PIPELINE_SHA, FIX0_PIPELINE_SHA, CURSOR_PIPELINE_SHA, COST_PIPELINE_SHA, UITCIK_PIPELINE_SHA];
+// MA-DEC-HLD.DAYS (Control v1 items 2, 5, 6): a sixth accepted state — the UIT-CIK file plus per-weekday write limits,
+// tiering and MAX_BATCHES_PER_RUN 88. Its storeHoldings() differs from the COST writer's ONLY by the budget threading:
+// an 8th parameter `budget = { limit, day }`, `const DAILY_WRITE_LIMIT = budget.limit`, `budget.day` passed to the
+// counter helpers, and one comment line — same write statements, same order (DAYS_STORE_HOLDINGS_SLICE_SHA; the
+// test below checks the slice equals the COST slice after undoing exactly those edits).
+const DAYS_PIPELINE_SHA = 'b7fe190b1df65d0eaa4a3e645c781325828bdbc09b7c3eb191cceb9533f469c9';
+const DAYS_STORE_HOLDINGS_SLICE_SHA = 'd451ed33494e773357cc66cbbc0c2d088c222a932f7ca77bd0588fd1a7ba59f0';
+const HEADER_GATED_SHAS = [COST_PIPELINE_SHA, UITCIK_PIPELINE_SHA, DAYS_PIPELINE_SHA];   // states whose storeHoldings() is the header-gated one
+const ACCEPTED_PIPELINE_SHAS = [UIT_PIPELINE_SHA, FIX0_PIPELINE_SHA, CURSOR_PIPELINE_SHA, COST_PIPELINE_SHA, UITCIK_PIPELINE_SHA, DAYS_PIPELINE_SHA];
+// The MA-DEC-HLD.DAYS budget threading, undone: the DAYS storeHoldings() slice → the COST slice.
+const undoDaysBudget = (slice) => slice
+  .replace('export async function storeHoldings(db, series_id, ticker, reportMonth, fileDate, xml, insertOffset = 0, budget = budgetFor()) {\n  const DAILY_WRITE_LIMIT = budget.limit;\n',
+           'export async function storeHoldings(db, series_id, ticker, reportMonth, fileDate, xml, insertOffset = 0) {\n')
+  .replaceAll(', budget.day)', ')')
+  .replace('  // Stop after MAX_BATCHES_PER_RUN batch calls: one fund\'s share of a run (MA-DEC-HLD.DAYS item 6; see the header).\n',
+           '  // Stop after MAX_BATCHES_PER_RUN batch calls to stay within free-tier subrequest limit.\n');
 const STORE_HOLDINGS_SLICE_SHA = '433d13c411abd5d618d715ea40b7cc988e8fb1052f3aa0b71904a9f2484e665b';
 const PRE_CR_WRITER = path.join(UIT, '..', 'tests', 'fixtures', 'uit-writer-f099080', 'holdings-pipeline.js');
 const storeHoldingsSlice = (src) => src.slice(src.indexOf('export async function storeHoldings('), src.indexOf('// ── Phase readiness cache'));
@@ -102,6 +116,11 @@ test('holdings-pipeline.js: UIT build (only `export` on storeHoldings), plus the
   assert.equal(sha(storeHoldingsSlice(pre)), STORE_HOLDINGS_SLICE_SHA, 'pre-CR writer fixture carries the UIT storeHoldings()');
   if (HEADER_GATED_SHAS.includes(sha(cur))) {
     assert.notEqual(sha(storeHoldingsSlice(cur)), STORE_HOLDINGS_SLICE_SHA, 'COST writer: storeHoldings() is the header-gated one');
+    if (sha(cur) === DAYS_PIPELINE_SHA) {
+      assert.equal(sha(storeHoldingsSlice(cur)), DAYS_STORE_HOLDINGS_SLICE_SHA, 'storeHoldings() as pinned by MA-DEC-HLD.DAYS');
+      assert.equal(sha(undoDaysBudget(storeHoldingsSlice(cur))), COST_STORE_HOLDINGS_SLICE_SHA, 'DAYS changed only the budget threading');
+      return;
+    }
     assert.equal(sha(storeHoldingsSlice(cur)), COST_STORE_HOLDINGS_SLICE_SHA, 'header-gated storeHoldings() unchanged since MA-DEC-HLD.COST');
     return;
   }

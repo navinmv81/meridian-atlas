@@ -7,17 +7,49 @@ const PIPELINE_BATCH_SIZE = 20;    // ETFs per cron invocation
 // 100 is the documented D1 batch ceiling per call.
 const D1_BATCH_SIZE = 100;
 
-// Free tier Workers: 50 subrequests per invocation (covers fetch + D1 calls combined).
-// Per-ETF overhead: ~2 fetch (EFTS + XML) + ~4 D1 checks + ~2 D1 writes = ~8 subrequests.
-// Fixed invocation overhead: ~4 (SELECTs, state writes) — reduced from ~5 8
-// August 2026 after removing the redundant per-invocation ALTER TABLE
-// (MA-AUG-004 root-cause fix, see runHoldingsPipeline() above).
-// That leaves ~37 batch slots per ETF per invocation = 3,700 rows max.
-// Using 35 as a safe margin — covers AGG (13,186 rows) in 4 cron cycles (~8 h).
-const MAX_BATCHES_PER_RUN = 35;
+// MA-DEC-HLD.DAYS item 6 (CURSOR.REVIEW F5, corrected header). Two separate Workers Free limits apply:
+//  • fetch() subrequests: 50 per invocation. This Worker makes 1 discovery fetch (EFTS or the EDGAR submissions feed)
+//    + REPORT_MONTH_LOOKBACK (1) XML fetch per fund, ≤ PIPELINE_BATCH_SIZE funds a run (tier + cursor funds together),
+//    + 1 end heartbeat (+1 start if OPS_HEARTBEAT_START) → ≤ 20 × 2 + 2 = 42.
+//  • D1 binding calls count against "subrequests to internal services", 1,000 per invocation (CURSOR.REVIEW Q2:
+//    production runs of ≈ 300 D1 calls completed and saved their cursor). A db.batch() is one call.
+// Each 100-row insert batch costs 3 D1 calls (batch + counter read + counter upsert) and ≈ 900 rows_written
+// (9.0 per holding, MA-DEC-HLD.COST). The day's write guard therefore ends a run after ≈ limit ÷ 900 full batches:
+// Sunday 80,000 ÷ 900 ≈ 89, Wed/Fri 55,000 ÷ 900 ≈ 61. MAX_BATCHES_PER_RUN only caps one fund's share of a run;
+// 88 = ⌊80,000 ÷ (100 × 9.0)⌋, so on Sunday it binds no earlier than the guard and on Wed/Fri the guard binds.
+// D1 calls per run stay ≤ 9 fixed + 2 tier + ≈ 12 per fund × 20 + 3 × (⌈80,000 ÷ 800⌉ full + 20 partial batches)
+// = 251 + 360 ≈ 611 < 1,000, even at a pessimistic 8 writes per holding. Was 35 (sized on a 50-call model, F5).
+export const MAX_BATCHES_PER_RUN = 88;
 
-const DAILY_WRITE_LIMIT = 80_000;
+// MA-DEC-HLD.DAYS item 2 (DML-1202-1, DML-1203-1: D1 daily limits are hard). The write guard's limit by UTC weekday
+// (Date.getUTCDay(), 0 = Sunday — JS numbering, not Cloudflare's cron numbering). Sunday stays 80,000. Wed and Fri
+// share the day with the 06:00/06:50 enrich firings and the site, so they are lower: 55,000 + ≈ 2,000 overshoot
+// keeps holdings ≤ 58k (the 58k rule). Mon/Tue/Thu/Sat have no holdings cron; the same 55,000 applies to a manual
+// /run there. The guard compares against writes_today_<date>, which entities-seed increments too (Monday), so a
+// manual Monday run counts the seed's writes. Proof per weekday: claude/packets/MA-DEC-HLD.DAYS_Report.md §3.
+export const DAILY_WRITE_LIMITS = Object.freeze([80_000, 55_000, 55_000, 55_000, 55_000, 55_000, 55_000]);
+export function dailyWriteLimit(now = new Date()) { return DAILY_WRITE_LIMITS[now.getUTCDay()]; }
 const WRITE_COUNTER_PREFIX = 'writes_today_';
+const budgetFor = (now = new Date()) => ({ limit: dailyWriteLimit(now), day: now.toISOString().slice(0, 10) });
+
+// MA-DEC-HLD.DAYS item 5 — tiering (top funds first). Tier = the TIER_SIZE largest funds of today's list by
+// etf_master.net_assets, or, when that is NULL (≈ 155 funds), the net_assets of the fund's newest stored header
+// (NPORT-P netAssets); a fund with neither ranks last. A tier fund is due when it has a stored header whose month M
+// is old enough that the next quarterly public NPORT-P (period M + 3) should be out: end of month M + 3 plus
+// TIER_PUBLIC_LAG_DAYS (DATA2 §5: public NPORT-P is quarterly per fund, public ≈ 60 days after period end).
+// Each run visits up to TIER_MAX_PER_RUN due tier funds first (largest first; a tier fund held partial last run
+// first of all), then continues the series cursor. A tier fund checked (done or errored) is not visited by the
+// tier again for TIER_RECHECK_DAYS, so a fund whose filing is late costs one discovery fetch a week, not one a run.
+// Funds with no stored header at all are left to the cursor. State: etf_tier_state = {"c":{series:date},"h":series}.
+export const TIER_SIZE = 50;
+export const TIER_MAX_PER_RUN = 10;
+export const TIER_RECHECK_DAYS = 7;
+export const TIER_PUBLIC_LAG_DAYS = 60;
+const TIER_STATE_KEY = 'etf_tier_state';
+// Newest stored header per series and its net_assets (SQLite: the bare column comes from the MAX row).
+// Live plan (EXPLAIN, 5 Dec): SCAN fund_snapshot_monthly USING INDEX idx_snapshot_series — ≈ 1 index + 1 table
+// read per header (≈ 735 headers today, + ≈ 241 a quarter).
+const TIER_HEADERS_SQL = `SELECT series_id, MAX(report_month) AS m, net_assets AS na FROM fund_snapshot_monthly GROUP BY series_id`;
 
 // MA-DEC-HLD.CURSOR (C1b D1): the cursor is the series_id of the next fund to process, not a position.
 // etf_offset is still written (= the resolved position) for the heartbeat and the Ops views.
@@ -80,8 +112,10 @@ export default {
 
 // ── Main pipeline ─────────────────────────────────────────────────────────────
 
-export async function runHoldingsPipeline(env, { measure = false } = {}) {
+export async function runHoldingsPipeline(env, { measure = false, now = new Date() } = {}) {
   const db = env.DB;
+  const budget = budgetFor(now);   // MA-DEC-HLD.DAYS: { limit: this UTC weekday's limit, day: counter date }
+  const limit = budget.limit;
 
   // Emergency stop — checked first, before any other work. See checkHold() above.
   if (await checkHold(db)) {
@@ -89,7 +123,7 @@ export async function runHoldingsPipeline(env, { measure = false } = {}) {
     return { skipped: 'hold' };
   }
 
-  const startTime = new Date().toISOString();
+  const startTime = now.toISOString();
 
   // REMOVED 8 August 2026 (MA-AUG-004 root-cause fix): this Worker ran an
   // unconditional `ALTER TABLE ... ADD COLUMN snapshot_status` on every single
@@ -103,9 +137,10 @@ export async function runHoldingsPipeline(env, { measure = false } = {}) {
 
   await setPipelineState(db, 'last_full_run', startTime);
 
-  // Get all deep-coverage ETFs with series_id from etf_master
+  // Get all deep-coverage ETFs with series_id from etf_master (MA-DEC-HLD.DAYS: + net_assets for the tier ranking;
+  // live plan unchanged: SEARCH idx_etf_master_nport + temp b-tree for the ORDER BY)
   const { results: etfs } = await db.prepare(`
-    SELECT ticker, series_id, cik, name
+    SELECT ticker, series_id, cik, name, net_assets
     FROM etf_master
     WHERE has_nport = 1
       AND series_id IS NOT NULL
@@ -117,9 +152,9 @@ export async function runHoldingsPipeline(env, { measure = false } = {}) {
 
   // MA-DEC-HLD.CURSOR item 1: resolve the cursor by series_id in today's order, so an etf_master
   // order change (new fund, downgrade, net_assets move) neither skips nor re-checks funds.
-  // One query reads the cursor series, the legacy offset and the stall counter.
+  // One query reads the cursor series, the legacy offset, the stall counter and (MA-DEC-HLD.DAYS) the tier state.
   const { results: cursorRows } = await db.prepare(
-    `SELECT key, value FROM holdings_pipeline_state WHERE key IN ('etf_offset', '${CURSOR_SERIES_KEY}', '${CURSOR_STALL_KEY}')`
+    `SELECT key, value FROM holdings_pipeline_state WHERE key IN ('etf_offset', '${CURSOR_SERIES_KEY}', '${CURSOR_STALL_KEY}', '${TIER_STATE_KEY}')`
   ).all();
   const cursorState = Object.fromEntries((cursorRows || []).map(r => [r.key, r.value]));
   const { offset, fallback: cursorFallback } = resolveCursor(etfs, cursorState);
@@ -128,9 +163,7 @@ export async function runHoldingsPipeline(env, { measure = false } = {}) {
       ` — fell back to etf_offset ${cursorState.etf_offset ?? '(none)'} → position ${offset}`);
   }
   const stallBefore = parseStall(cursorState[CURSOR_STALL_KEY]);
-
-  const batch = etfs.slice(offset, offset + PIPELINE_BATCH_SIZE);
-  console.log(`Holdings pipeline: processing ETFs ${offset}–${offset + batch.length} of ${total}`);
+  const tierBefore = parseTierState(cursorState[TIER_STATE_KEY]);
 
   // Invocation-level write guard — skip if daily budget already approached
   // FIXED 2 August 2026 (Fix 2 / MA-AUG-004, Architect review completed):
@@ -138,16 +171,17 @@ export async function runHoldingsPipeline(env, { measure = false } = {}) {
   // gap flagged here since 28 July — a single large ETF's full insert loop
   // in storeHoldings() (up to 35 batches x ~9x multiplier, ~31,500 real
   // rows_written) had no checkpoint inside it, so one big ETF could carry
-  // the day's total well past DAILY_WRITE_LIMIT before the next ETF's
+  // the day's total well past the limit before the next ETF's
   // pre-check ever fired. storeHoldings()'s own insert loop now checks the
   // real running total after every batch (via incrementWriteCount()'s
   // returned value) and breaks early if the limit is hit — see that
   // function for the actual mid-loop checkpoint. This outer check remains
   // as the cheap first line of defense before even starting a new ETF.
-  const todayWrites = await getTodayWriteCount(db);
-  if (todayWrites >= DAILY_WRITE_LIMIT) {
+  // MA-DEC-HLD.DAYS: the limit is this UTC weekday's (dailyWriteLimit).
+  const todayWrites = await getTodayWriteCount(db, budget.day);
+  if (todayWrites >= limit) {
     console.log(
-      `Daily write limit approached (${todayWrites} rows). ` +
+      `Daily write limit approached (${todayWrites} of ${limit} rows). ` +
       `Skipping new ETF processing until UTC reset.`
     );
     await setPipelineState(
@@ -155,42 +189,97 @@ export async function runHoldingsPipeline(env, { measure = false } = {}) {
       'last_run_status',
       `write_limit:${todayWrites}:skipped`
     );
-    return { skipped: 'budget', offset, total, writes_today: todayWrites };
+    return { skipped: 'budget', offset, total, writes_today: todayWrites, limit };
   }
+
+  // MA-DEC-HLD.DAYS item 5: the due tier funds, visited before the cursor's funds (one read of the header index).
+  let tierQueue = [];
+  let tierSet = new Set();
+  if (total > 0) {
+    const { results: headers } = await db.prepare(TIER_HEADERS_SQL).all();
+    tierSet = new Set(tierFunds(etfs, headers || []).map(e => e.series_id));
+    tierQueue = tierDue(etfs, headers || [], tierBefore, now);
+  }
+  const tierState = { c: { ...tierBefore.c }, h: tierBefore.h };
 
   let completedCount = 0; // positions the cursor moves past this invocation (done, no filings, errored, stalled)
   let errors = 0;
   const perEtf = [];      // MA-OCT-002b B3 (b): [{t, w}] from the counter reads this loop already makes
   const noFilings = [];   // item 4: tickers whose EFTS search had no NPORT-P hit
-  let held = null;        // item 2: the partial fund the cursor stays on, {etf, rows}
+  let held = null;        // item 2: the partial fund the run ends on, {etf, rows, tier}
+  let budgetStop = false; // the per-ETF guard stopped the run
+  const doneThisRun = new Set();   // series finished (done or errored) by this run, tier phase or cursor phase
+  const tierVisited = [];          // tickers the tier phase started
+  let progressed = 0;              // distinct funds finished this run (done, no filings, errored, stalled)
+  let passedDone = 0;              // cursor positions passed because the tier phase finished them this run
 
-  for (const etf of batch) {
+  // One fund, either phase: per-ETF guard → process. Returns 'budget' | 'held' | 'done' | 'error'.
+  const visit = async (etf, tier) => {
     // Per-ETF write guard — stop starting new ETFs if limit reached mid-batch
-    const writesBeforeEtf = await getTodayWriteCount(db);
+    const writesBeforeEtf = await getTodayWriteCount(db, budget.day);
     if (perEtf.length) perEtf[perEtf.length - 1].w = writesBeforeEtf - perEtf[perEtf.length - 1].before;
-    if (writesBeforeEtf >= DAILY_WRITE_LIMIT) {
+    if (writesBeforeEtf >= limit) {
       console.log(
-        `Write limit reached mid-batch at ${writesBeforeEtf} rows. ` +
+        `Write limit reached mid-batch at ${writesBeforeEtf} of ${limit} rows. ` +
         `Completing current ETF only — no new ETFs this invocation.`
       );
-      break;
+      return 'budget';
     }
-
     perEtf.push({ t: etf.ticker, before: writesBeforeEtf, w: null });
     try {
-      const res = await processEtfHoldings(db, etf);
+      const res = await processEtfHoldings(db, etf, budget);
       if (!res.done) {
         // MA-DEC-HLD.CURSOR item 2: a partial fund ends the batch. It has a saved resume key
-        // (offset_<ticker>_<month>); the cursor stays on it, so the next run resumes it first.
-        held = { etf, rows: res.rows };
-        break;
+        // (offset_<ticker>_<month>); the next run resumes it first (cursor stays on it, or tier state h).
+        held = { etf, rows: res.rows, tier };
+        return 'held';
       }
-      completedCount++;
       if (res.noFilings) noFilings.push(etf.ticker);
+      return 'done';
     } catch (e) {
       console.error(`Pipeline error for ${etf.ticker}:`, e.message);
       errors++;
-      completedCount++; // advance past a hard-errored ETF to avoid an infinite retry loop
+      return 'error'; // done for this pass: advance past a hard-errored ETF to avoid an infinite retry loop
+    }
+  };
+
+  // Tier phase: due top funds first. A done or errored tier fund is recorded as checked today.
+  for (const etf of tierQueue) {
+    const v = await visit(etf, true);
+    if (v === 'budget') { budgetStop = true; break; }
+    tierVisited.push(etf.ticker);
+    if (v === 'held') break;
+    doneThisRun.add(etf.series_id);
+    progressed++;
+    tierState.c[etf.series_id] = budget.day;
+    if (tierState.h === etf.series_id) tierState.h = null;
+    // Rate limit between EDGAR fetches
+    await new Promise(r => setTimeout(r, SLEEP_MS));
+  }
+
+  // Cursor phase: walk from the cursor. Funds this run already finished are passed (they count as moved past);
+  // new funds start only while no fund is held, the guard allows, and the run has visits left (≤ PIPELINE_BATCH_SIZE
+  // funds a run in all, so the fetch bound is unchanged). The first unfinished fund stops the walk: the cursor
+  // stays on it (MA-DEC-HLD.CURSOR: positions moved past are contiguous).
+  let visitsLeft = PIPELINE_BATCH_SIZE - tierVisited.length;
+  const batch = [];       // the cursor funds this run planned to start (for items_attempted, as before)
+  for (let i = offset; i < total && batch.length < visitsLeft; i++) if (!doneThisRun.has(etfs[i].series_id)) batch.push(etfs[i]);
+  console.log(`Holdings pipeline: tier ${tierQueue.length} due (${tierVisited.length} started), cursor from ${offset} of ${total}, ` +
+    `${batch.length} planned, limit ${limit}`);
+  for (let i = offset; i < total; i++) {
+    const etf = etfs[i];
+    if (doneThisRun.has(etf.series_id)) { completedCount++; passedDone++; continue; }
+    if (held || budgetStop || visitsLeft <= 0) break;
+    const v = await visit(etf, false);
+    if (v === 'budget') { budgetStop = true; break; }
+    visitsLeft--;
+    if (v === 'held') break;
+    doneThisRun.add(etf.series_id);
+    progressed++;
+    completedCount++;
+    if (tierSet.has(etf.series_id)) {
+      tierState.c[etf.series_id] = budget.day;   // a tier fund finished by the cursor needs no tier visit this week
+      if (tierState.h === etf.series_id) tierState.h = null;
     }
     // Rate limit between EDGAR fetches
     await new Promise(r => setTimeout(r, SLEEP_MS));
@@ -199,6 +288,8 @@ export async function runHoldingsPipeline(env, { measure = false } = {}) {
   // MA-DEC-HLD.CURSOR item 3 — stall breaker. The same fund held with zero new rows in
   // STALL_RUNS consecutive runs is marked errored for this pass (stall_<series>) and passed.
   // A hold with progress resets the count; a run that never reached the fund leaves it as is.
+  // MA-DEC-HLD.DAYS: the held fund may come from the tier phase. Stalled: recorded as checked for the tier,
+  // and the cursor moves past it only if it is the cursor's fund (the first unfinished position).
   let stallAfter = stallBefore;
   let stalled = null;
   if (held) {
@@ -209,20 +300,23 @@ export async function runHoldingsPipeline(env, { measure = false } = {}) {
       console.log(`Stall: ${held.etf.ticker} (${s}) held with 0 new rows for ${n} runs — errored for this pass, cursor moves past it.`);
       await setPipelineState(db, STALL_KEY_PREFIX + s, JSON.stringify({ at: startTime, runs: n, ticker: held.etf.ticker }));
       errors++;
-      completedCount++;
+      progressed++;
+      if (held.tier) { tierState.c[s] = budget.day; if (tierState.h === s) tierState.h = null; }
+      if (etfs[offset + completedCount]?.series_id === s) completedCount++;
       held = null;
       stallAfter = null;
     } else {
       stallAfter = n > 0 ? { s, n } : null;
+      if (held.tier) tierState.h = s;
     }
-  } else if (completedCount > 0) {
-    stallAfter = null;   // the cursor moved: any count belonged to a fund now behind it
+  } else if (completedCount > 0 || (stallBefore && doneThisRun.has(stallBefore.s))) {
+    stallAfter = null;   // the cursor moved, or the counted fund finished: any count belonged to a fund now done
   }
   if (JSON.stringify(stallAfter) !== JSON.stringify(stallBefore)) {
     await setPipelineState(db, CURSOR_STALL_KEY, stallAfter ? JSON.stringify(stallAfter) : '');
   }
 
-  // Funds are processed in order and the batch ends at the first partial one, so the
+  // Funds are processed in order and the walk ends at the first unfinished one, so the
   // positions moved past are contiguous: offset + completedCount is the first unfinished fund.
   const newOffset = offset + completedCount;
   const passComplete = completedCount > 0 && newOffset >= total;
@@ -234,26 +328,91 @@ export async function runHoldingsPipeline(env, { measure = false } = {}) {
     console.log(`Pipeline pass complete. Total ETFs: ${total}. Offset reset to 0.`);
   } else {
     await setPipelineState(db, 'etf_offset', newOffset.toString());
-    await setPipelineState(db, 'last_run_status', `running:${newOffset}/${total}:partial:${batch.length - completedCount}`);
-    console.log(`Batch done. Offset: ${newOffset}/${total}. Moved past: ${completedCount}, Held: ${held ? held.etf.ticker : 'none'}, Errors: ${errors}, No filings: ${noFilings.length}`);
+    await setPipelineState(db, 'last_run_status', `running:${newOffset}/${total}:partial:${Math.max(0, batch.length - (completedCount - passedDone))}`);
+    console.log(`Batch done. Offset: ${newOffset}/${total}. Moved past: ${completedCount}, Tier: ${tierVisited.length}, Held: ${held ? held.etf.ticker : 'none'}, Errors: ${errors}, No filings: ${noFilings.length}`);
   }
+  // MA-DEC-HLD.DAYS: tier state after the cursor saves (losing it costs at most a repeat tier visit). Written only
+  // when it changed; entries older than TIER_RECHECK_DAYS no longer suppress a visit and are dropped.
+  const tierAfter = serializeTierState(tierState, etfs, now);
+  if (tierAfter !== (cursorState[TIER_STATE_KEY] ?? '')) await setPipelineState(db, TIER_STATE_KEY, tierAfter);
 
   // One extra counter read, only when a heartbeat will carry it: last ETF's cost + writes_today_after (B3 (a)/(b)).
   // ETF-PL C-1 (MA-OCT-002b.SIGNE): AFTER the etf_offset / last_run_status saves, so near the 50-subrequest limit
   // it can never cost the cursor save; a failure only drops the measurement.
   let writesAfter = null;
   if (measure && perEtf.length) {
-    try { writesAfter = await getTodayWriteCount(db); perEtf[perEtf.length - 1].w = writesAfter - perEtf[perEtf.length - 1].before; }
+    try { writesAfter = await getTodayWriteCount(db, budget.day); perEtf[perEtf.length - 1].w = writesAfter - perEtf[perEtf.length - 1].before; }
     catch (err) { console.log(`holdings-pipeline: post-run counter read failed (${err && err.message}); heartbeat sent without it.`); }
   }
 
-  return { offset, offset_after: passComplete ? 0 : newOffset, total, attempted: batch.length, completed: completedCount,
-           errors, complete: passComplete, writes_today: todayWrites, writes_today_after: writesAfter,
+  return { offset, offset_after: passComplete ? 0 : newOffset, total,
+           attempted: tierVisited.length + batch.length, completed: progressed,
+           errors, complete: passComplete, writes_today: todayWrites, writes_today_after: writesAfter, limit,
            per_etf: perEtf.map(({ t, w }) => ({ t, w })),
            // B3 (b): the next batch's tickers, so Ops can predict its cost without reading ETF tables.
            next: (passComplete ? etfs.slice(0, PIPELINE_BATCH_SIZE) : etfs.slice(newOffset, newOffset + PIPELINE_BATCH_SIZE)).map(e => e.ticker),
            // MA-DEC-HLD.CURSOR: what the cursor did this run (items 1–4).
-           held: held ? held.etf.ticker : null, stalled, no_filings: noFilings, cursor_fallback: cursorFallback };
+           held: held ? held.etf.ticker : null, stalled, no_filings: noFilings, cursor_fallback: cursorFallback,
+           // MA-DEC-HLD.DAYS: tier funds started this run (≤ TIER_MAX_PER_RUN).
+           tier: tierVisited };
+}
+
+// ── MA-DEC-HLD.DAYS: tiering helpers (pure) ───────────────────────────────────────────────────────────────────
+
+const DAY_MS = 86_400_000;
+// Last day of month M + 3 (UTC) plus TIER_PUBLIC_LAG_DAYS: from then on the next quarterly filing should be public.
+export function tierDueDate(month) {
+  const [y, m] = String(month).split('-').map(Number);
+  if (!Number.isInteger(y) || !Number.isInteger(m) || m < 1 || m > 12) return null;
+  return new Date(Date.UTC(y, m + 3, 0) + TIER_PUBLIC_LAG_DAYS * DAY_MS);   // Date.UTC(y, m + 3, 0) = last day of month m + 3
+}
+
+// The tier: the TIER_SIZE largest funds of the list (etf_master.net_assets, else the newest header's net_assets).
+// Ties keep the list order. headers: [{series_id, m, na}].
+export function tierFunds(etfs, headers) {
+  const hdr = new Map(headers.map(h => [h.series_id, h]));
+  const size = (e) => { const v = e.net_assets ?? hdr.get(e.series_id)?.na; return Number.isFinite(Number(v)) && v !== null ? Number(v) : -1; };
+  return etfs.map((e, i) => ({ e, i, s: size(e) })).sort((a, b) => b.s - a.s || a.i - b.i).slice(0, TIER_SIZE).map(x => x.e);
+}
+
+// Due tier funds in visit order (the tier fund held last run first, then largest first), ≤ TIER_MAX_PER_RUN.
+export function tierDue(etfs, headers, state, now) {
+  const hdr = new Map(headers.map(h => [h.series_id, h]));
+  const t = now.getTime();
+  const due = tierFunds(etfs, headers).filter(e => {
+    const h = hdr.get(e.series_id);
+    if (!h || !h.m) return false;                       // never stored: left to the cursor
+    const d = tierDueDate(h.m);
+    if (!d || d.getTime() > t) return false;            // next public filing not expected yet
+    const c = state.c[e.series_id];
+    return !(c && t - Date.parse(`${c}T00:00:00Z`) < TIER_RECHECK_DAYS * DAY_MS);
+  });
+  const i = due.findIndex(e => e.series_id === state.h);
+  if (i > 0) due.unshift(due.splice(i, 1)[0]);
+  return due.slice(0, TIER_MAX_PER_RUN);
+}
+
+function parseTierState(v) {
+  const out = { c: {}, h: null };
+  if (!v) return out;
+  try {
+    const o = JSON.parse(v);
+    if (o && typeof o.c === 'object' && o.c) for (const [k, d] of Object.entries(o.c)) if (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)) out.c[k] = d;
+    if (o && typeof o.h === 'string') out.h = o.h;
+  } catch { /* unreadable → empty: at worst one repeat tier visit */ }
+  return out;
+}
+
+// Only tier-list series, only entries still inside the recheck window, sorted keys: '' when empty.
+function serializeTierState(state, etfs, now) {
+  const inList = new Set(etfs.map(e => e.series_id));
+  const t = now.getTime();
+  const c = {};
+  for (const k of Object.keys(state.c).sort()) {
+    if (inList.has(k) && t - Date.parse(`${state.c[k]}T00:00:00Z`) < TIER_RECHECK_DAYS * DAY_MS) c[k] = state.c[k];
+  }
+  const h = state.h && inList.has(state.h) ? state.h : null;
+  return Object.keys(c).length || h ? JSON.stringify({ c, h }) : '';
 }
 
 // MA-DEC-HLD.CURSOR item 1: position of the cursor fund in today's order. The saved series wins;
@@ -280,7 +439,7 @@ function parseStall(v) {
 
 // Returns { done, rows, noFilings }. done === false only when the newest month was left partial
 // (it has a saved resume key); rows = holdings rows inserted for it this run.
-async function processEtfHoldings(db, etf) {
+async function processEtfHoldings(db, etf, budget = budgetFor()) {
   const { ticker, series_id, cik } = etf;
 
   // MA-DEC-HLD.UIT item 1: a series-less trust (SPY, DIA, MDY) is stored under the surrogate key 'C' + 10-digit
@@ -385,7 +544,7 @@ async function processEtfHoldings(db, etf) {
     if (keyCik ? !surrogateXmlMatches(xml, keyCik) : !xml.includes(series_id)) continue;
 
     const { done, nextOffset } = await storeHoldings(
-      db, series_id, ticker, reportMonth, fileDate, xml, insertOffset
+      db, series_id, ticker, reportMonth, fileDate, xml, insertOffset, budget
     );
 
     if (done) {
@@ -454,7 +613,9 @@ export function surrogateXmlMatches(xml, keyCik) {
 
 // ── Parse & store ─────────────────────────────────────────────────────────────
 
-export async function storeHoldings(db, series_id, ticker, reportMonth, fileDate, xml, insertOffset = 0) {
+// MA-DEC-HLD.DAYS: budget = { limit, day } — the run's weekday limit and counter date (default: now).
+export async function storeHoldings(db, series_id, ticker, reportMonth, fileDate, xml, insertOffset = 0, budget = budgetFor()) {
+  const DAILY_WRITE_LIMIT = budget.limit;
   // Lightweight tag extractor — text content only
   const getTag = (src, tag) => {
     const m = src.match(
@@ -539,13 +700,13 @@ export async function storeHoldings(db, series_id, ticker, reportMonth, fileDate
     const rowsDel = await db.prepare(`
       DELETE FROM fund_holdings_monthly WHERE series_id = ? AND report_month = ?
     `).bind(series_id, reportMonth).run();
-    await incrementWriteCount(db, (headerDel?.meta?.rows_written || 0) + (rowsDel?.meta?.rows_written || 0));
+    await incrementWriteCount(db, (headerDel?.meta?.rows_written || 0) + (rowsDel?.meta?.rows_written || 0), budget.day);
   }
 
   // Insert holdings[insertOffset..] in batches of D1_BATCH_SIZE (one subrequest per batch).
   // Rows are inserted as 'complete' (no per-row mark-complete UPDATE any more: −2 writes per row). They are
   // still never served early: every reader requires the header, which is written only after the last row.
-  // Stop after MAX_BATCHES_PER_RUN batch calls to stay within free-tier subrequest limit.
+  // Stop after MAX_BATCHES_PER_RUN batch calls: one fund's share of a run (MA-DEC-HLD.DAYS item 6; see the header).
   let batchesUsed = 0;
   let rowCursor = insertOffset;
 
@@ -575,7 +736,7 @@ export async function storeHoldings(db, series_id, ticker, reportMonth, fileDate
     // until real usage was ~7x the free-tier daily cap. Sum the batch's own
     // reported meta.rows_written instead — same unit the cap is defined in.
     const realWritten = batchResults.reduce((sum, r) => sum + (r?.meta?.rows_written || 0), 0);
-    const runningTotal = await incrementWriteCount(db, realWritten);
+    const runningTotal = await incrementWriteCount(db, realWritten, budget.day);
     rowCursor += chunk.length;
     batchesUsed++;
 
@@ -633,7 +794,7 @@ export async function storeHoldings(db, series_id, ticker, reportMonth, fileDate
   // for good if the sweep failed. Review N4: the pre-check also needs headroom for the sweep itself
   // (2 writes per NULL row: the row + its idx_holdings_status_series_month entry).
   if (done) {
-    const writesBeforeMarkComplete = await getTodayWriteCount(db);
+    const writesBeforeMarkComplete = await getTodayWriteCount(db, budget.day);
     // Legacy rows only (months the old writer left NULL); a month this writer inserted has none, ≈ 1 read.
     const legacy = await db.prepare(`
       SELECT COUNT(*) AS n FROM fund_holdings_monthly
@@ -656,7 +817,7 @@ export async function storeHoldings(db, series_id, ticker, reportMonth, fileDate
         UPDATE fund_holdings_monthly SET snapshot_status = 'complete'
         WHERE snapshot_status IS NULL AND series_id = ? AND report_month = ?
       `).bind(series_id, reportMonth).run();
-      await incrementWriteCount(db, sweep?.meta?.rows_written || 0);
+      await incrementWriteCount(db, sweep?.meta?.rows_written || 0, budget.day);
     }
 
     // All rows in and complete — write the header LAST. Only now does any reader serve the month.
@@ -673,7 +834,7 @@ export async function storeHoldings(db, series_id, ticker, reportMonth, fileDate
       totLiabs, holdings.length, rtn1, rtn2, rtn3,
       derivativesFlag, lendingFlag, fileDate, repPdEnd
     ).run();
-    await incrementWriteCount(db, headerWrite?.meta?.rows_written || 0);
+    await incrementWriteCount(db, headerWrite?.meta?.rows_written || 0, budget.day);
     console.log(`Stored all ${holdings.length} holdings for ${ticker} ${reportMonth}`);
 
     // AUM boundary check — downgrade sub-$200M ETFs after first successful ingestion
@@ -832,8 +993,7 @@ async function setPipelineState(db, key, value) {
 
 // ── Write budget tracking ─────────────────────────────────────────────────────
 
-async function getTodayWriteCount(db) {
-  const today = new Date().toISOString().slice(0, 10);
+async function getTodayWriteCount(db, today = new Date().toISOString().slice(0, 10)) {
   const key = WRITE_COUNTER_PREFIX + today;
   const row = await db.prepare(
     'SELECT value FROM holdings_pipeline_state WHERE key = ?'
@@ -841,10 +1001,9 @@ async function getTodayWriteCount(db) {
   return row ? parseInt(row.value || '0', 10) : 0;
 }
 
-async function incrementWriteCount(db, count) {
-  const today = new Date().toISOString().slice(0, 10);
+async function incrementWriteCount(db, count, today = new Date().toISOString().slice(0, 10)) {
   const key = WRITE_COUNTER_PREFIX + today;
-  const current = await getTodayWriteCount(db);
+  const current = await getTodayWriteCount(db, today);
   const newTotal = current + count;
   await db.prepare(
     `INSERT INTO holdings_pipeline_state (key, value)
@@ -1144,8 +1303,8 @@ async function computeUniverseChanges(db) {
 // MA-OCT-002b B2/B3: the run summary → one contract-v1 end event (detail ≤ 2 KB: ≤ 20 per_etf entries).
 export function holdingsEvent(r) {
   if (!r) return ['success', {}];
-  if (r.skipped) return ['skipped', { detail: { reason: r.skipped, ...(r.writes_today != null ? { metrics: { writes_today: r.writes_today } } : {}) } }];
-  const metrics = { errors: r.errors, total_etfs: r.total, writes_today_before: r.writes_today };
+  if (r.skipped) return ['skipped', { detail: { reason: r.skipped, ...(r.writes_today != null ? { metrics: { writes_today: r.writes_today, ...(r.limit != null ? { write_limit: r.limit } : {}) } } : {}) } }];
+  const metrics = { errors: r.errors, total_etfs: r.total, writes_today_before: r.writes_today, ...(r.limit != null ? { write_limit: r.limit } : {}) };
   if (r.writes_today_after != null) { metrics.writes_today_after = r.writes_today_after; metrics.rows_written_run = r.writes_today_after - r.writes_today; }
   return [r.completed < r.attempted ? 'partial' : 'success', {
     items_attempted: r.attempted, items_progressed: r.completed,
@@ -1155,5 +1314,7 @@ export function holdingsEvent(r) {
               // MA-DEC-HLD.CURSOR (inside detail only; bounded so detail stays ≤ 2 KB): held fund, stall, no-filing funds, cursor fallback.
               ...(r.held ? { held: r.held } : {}), ...(r.stalled ? { stalled: r.stalled } : {}),
               ...(r.no_filings && r.no_filings.length ? { no_filings: r.no_filings.slice(0, 20) } : {}),
-              ...(r.cursor_fallback ? { cursor_fallback: r.cursor_fallback } : {}) } }];
+              ...(r.cursor_fallback ? { cursor_fallback: r.cursor_fallback } : {}),
+              // MA-DEC-HLD.DAYS: tier funds started this run (≤ TIER_MAX_PER_RUN tickers).
+              ...(r.tier && r.tier.length ? { tier: r.tier.slice(0, TIER_MAX_PER_RUN) } : {}) } }];
 }

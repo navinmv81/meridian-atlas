@@ -1,0 +1,96 @@
+{
+  "packet": "MA-DEC-OPS.SECURE",
+  "title": "Ops security + dead-man watcher (ops-health behind Access, openfigi cache, ma-ops.js stamp) — build only",
+  "state": "CLOSED",
+  "phase": "BUILD",
+  "rev": 7,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-OPS / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Operations Lead",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-OPS.SECURE_Control_v1.md",
+    "sha256": "136d61462cdf25f824de17291f722e4353bffd2a046b56f390cc4773ba61cb22"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-OPS.SECURE_Task_v1.md",
+    "sha256": "d737e9d6ac549c9c889ffd97fe4184bf740e3f4086548ef924f253bde8f98d9c"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "App/Ops/src/",
+      "App/Ops/tests/",
+      "App/ETF Refresh/src/index.js",
+      "App/ETF Refresh/tests/",
+      "App/Corporate Atlas/src/entities-enrich.js",
+      "App/Corporate Atlas/tests/",
+      "App/ma-ops.js",
+      "claude/packets/MA-DEC-OPS.SECURE_Runbook.md",
+      "claude/packets/MA-DEC-OPS.SECURE_Control_v1.md",
+      "claude/packets/MA-DEC-OPS.SECURE_Task_v1.md",
+      "claude/packets/MA-DEC-OPS.SECURE_Report.md",
+      "claude/December_Decisions_Log.md",
+      "claude/packets/MA-DEC-OPS.JOBS.REVIEW_Control_v1.md",
+      "claude/packets/MA-DEC-OPS.JOBS.REVIEW_Report.md",
+      "claude/packets/MA-DEC-OPS.JOBS.REVIEW_Status.json",
+      "claude/packets/MA-DEC-OPS.JOBS.REVIEW_Task_v1.md",
+      "claude/packets/MA-DEC-OPS.JOBS_Report.md",
+      "claude/packets/MA-DEC-OPS.JOBS_Status.json"
+    ],
+    "allow_commits": true,
+    "allow_push": true
+  },
+  "requirements": [
+    "C1b D2 watcher",
+    "C1b D4 security",
+    "SEC-04",
+    "ASSESS.SEC F4/F5",
+    "ASSESS.OPS F8"
+  ],
+  "reviewer": "MA-DEC-OPS.SECURE.REVIEW",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "heavy",
+  "updated": "2026-12-05T20:55:23Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-05T15:07Z",
+    "words": "approve MA-DEC-OPS.SECURE",
+    "control_sha256": "136d61462cdf25f824de17291f722e4353bffd2a046b56f390cc4773ba61cb22",
+    "task_sha256": "d737e9d6ac549c9c889ffd97fe4184bf740e3f4086548ef924f253bde8f98d9c",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261205T151344Z-f960",
+    "mode": "interactive",
+    "session_id": "a90e5738-df0f-4e00-a8e3-3d44b831473f",
+    "started": "2026-12-05T15:13:44Z",
+    "ended_by_session": "a90e5738-df0f-4e00-a8e3-3d44b831473f",
+    "ended": "2026-12-05T15:31:35Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-OPS.SECURE_Report.md",
+    "report_sha256": "5f80c5828a514dec0d5b80b3ae37e912a72c52eeb60c2b5a6c5f86be59b6940a"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1205-6.",
+  "main_lane_verification": {
+    "at": "2026-12-05T15:32:50Z",
+    "commits": "f9cb3dd (parent 9281c50) = origin",
+    "result": "Run 15:13–15:31Z, 0 scope violations, report 5f80c582…; ops-health → GET /api/ops/admin/jobs?view=health (Access); openfigi-status snapshot row in ops_case_event (ops_control/openfigi-status/snapshot) — design to be judged by review; console ?v= stamp from one constant CONSOLE_RELEASE_STAMP; dead-man: entities-enrich 06:00Z fire-and-forget POST /api/ops/ingest/sweep with X-Ops-Check: deadman; runbook. Nothing deployed, no D1, no secret, no cron."
+  },
+  "review": {
+    "by": "MA-DEC-OPS.SECURE.REVIEW (Architect + Entities PL view, session ab400a22…)",
+    "verdict": "PASS_WITH_NOTES",
+    "report_sha256_prefix": "84dcb2400e79",
+    "go_live_conditions": "C1 N1 deadmanPing try/catch + test before step D (MA-DEC-PREFLIGHT); C2 CONSOLE_RELEASE_STAMP set with index.html stamps, meridian-ops deployed after Pages; C3 how to silence sweep_stale when the Mac is off on purpose; C4 re-read rollback targets for meridian-ops/proxy/enrich immediately before each deploy, after JOBS secret put; COST proxy rollback reopens /api/ops-health; C5 generate-docs clears ops-a; Access paths after step B",
+    "later": "R1 dedicated ops_snapshot table; R2 clear sweep_stale on next sweep; R3 openfigi as-of in Drift panel",
+    "copied_by": "Main Lane",
+    "at": "2026-12-05T20:55:23Z"
+  },
+  "closed_at": "2026-12-05T20:55:23Z",
+  "outcome": "f9cb3dd reviewed PASS_WITH_NOTES; N1 fix in MA-DEC-PREFLIGHT; ships in go-live"
+}
