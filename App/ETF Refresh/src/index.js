@@ -78,7 +78,7 @@ function buildFcMeta(asOfDate, coverageStatus, coverageDepth) {
 //    EXPOSURE_TTL; empty results and the no-data 404 for EXPOSURE_SHORT_TTL; errors never.
 // Bump EXPOSURE_CACHE_GEN with every change to this route's SQL or body, so no build serves another build's cache.
 // MA-DEC-ETF.EXPOSURE2 (gen x2): metered daily miss budget (b′), CUSIP trend bound (F1), smart apostrophes (F2).
-//  • (b′) every cache MISS first reads today's counter (holdings_pipeline_state key exposure_rows_YYYY-MM-DD, UTC;
+//  • (b′) [superseded by EXPOSURE3 below: reserve before compute, key exposure_meter_…] every cache MISS first reads today's counter (holdings_pipeline_state key exposure_rows_YYYY-MM-DD, UTC;
 //    it sorts before offset_, so rollback R0's offset_ range never sees it) and refuses with 503 + Retry-After
 //    (to 00:00 UTC) once the day's metered rows ≥ EXPOSURE_DAILY_ROWS_BUDGET; otherwise it computes and adds the
 //    exposure statement's meta.rows_read (or EXPOSURE_ROWS_FALLBACK) in ONE UPSERT. Hits never touch the counter.
@@ -88,14 +88,36 @@ function buildFcMeta(asOfDate, coverageStatus, coverageDepth) {
 //    character outside 0-9A-Za-z) and runs only when ALL its CUSIPs together hold ≤ EXPOSURE_TREND_CUSIP_MAX_ROWS rows
 //    (counted with a LIMIT, so the check itself reads ≤ cap + 1 index entries).
 //  • (F2) ‘ ’ ʼ (U+2018, U+2019, U+02BC) → ' before validation and keying.
+// MA-DEC-ETF.EXPOSURE3 (gen x3): reserve before compute (EXPOSURE2.REVIEW R1; Founder DML-1204-8). Replaces (b′)'s
+// read-then-check, which let N concurrent misses all pass one under-budget reading (10 broad misses → 8.7M rows).
+//  • State: ONE row per UTC day, holdings_pipeline_state key exposure_meter_YYYY-MM-DD (sorts before offset_ and
+//    writes_today_, so rollback R0 and the Ops write guard never see it), value JSON {"c": committed rows,
+//    "f": {"<claim id>": [reserve, expires_at_ms], …}} — the in-flight claims.
+//  • Claim (one statement, single row, PK conflict): admits the miss only if committed + live in-flight reserves
+//    < the day's budget, adding [EXPOSURE_CLAIM_RESERVE, now + EXPOSURE_CLAIM_TTL_MS] and pruning expired claims in
+//    the same write. D1 runs each statement atomically on its single writer, so the check and the add cannot
+//    interleave with another claim: admitted ≤ ⌈(budget − committed) / reserve⌉, total ≤ budget + one reserve.
+//  • Reconcile (one statement): removes the claim and adds the statement's actual meta.rows_read to "c" (no meta,
+//    or the compute threw → the reserve is kept).
+//  • Stale claims: a claim not reconciled within EXPOSURE_CLAIM_TTL_MS (an isolate died mid-compute) stops counting,
+//    so it cannot hold searches back beyond its expiry; its rows are then not metered (≤ one reserve per crash).
+//  • Refusals (503, never cached): "exhausted" when committed ≥ budget (Retry-After and resumesAt = next 00:00 UTC);
+//    "busy" when only in-flight claims stand in the way (Retry-After = retryAfterSec ≤ 10; the ETF tab retries).
+//    A refusal writes 0 rows (the claim's WHERE is false) and reads the row once more to classify.
+//  • Fail closed (as 1e966fe): any meter error → 503 before compute; a reconcile error → 503 and this isolate
+//    refuses misses until 00:00 UTC. Manual reset: DELETE the day's exposure_meter_ key.
 const EXPOSURE_CACHE_ORIGIN = 'https://meridian-cache';
-const EXPOSURE_CACHE_GEN = 'x2';
-const EXPOSURE_DAILY_ROWS_BUDGET = 1500000;   // 30% of D1's 5M rows-read/day account hard limit
-const EXPOSURE_ROWS_FALLBACK = 250000;        // charged when D1 returns no meta.rows_read
+const EXPOSURE_CACHE_GEN = 'x3';
+// Daily exposure rows budget by UTC weekday (DML-1204-8; ASSESS.OPS F6: FIRDS getCounts() may read 1.5–3M rows on
+// Sundays, unmeasured). Account-wide D1 hard limit is 5M rows read/day; this meter counts uncached exposure searches only.
+const EXPOSURE_DAILY_ROWS_BUDGET_MON_SAT = 2500000;
+const EXPOSURE_DAILY_ROWS_BUDGET_SUN = 1000000;
+const EXPOSURE_CLAIM_RESERVE = 750000;        // ≥ the broad-term worst case (≈ 0.72M rows read); also the no-meta fallback
+const EXPOSURE_CLAIM_TTL_MS = 120000;         // longer than any compute; an unreconciled claim stops counting after this
+const EXPOSURE_BUSY_RETRY_SEC = 5;            // ≤ 10: a claim normally reconciles within a few seconds
 const EXPOSURE_TREND_CUSIP_MAX_ROWS = 13000;  // = 13 months × EXPOSURE_TREND_MAX_HITS, the ticker/name branches' bound
-const EXPOSURE_BUSY_ERROR = 'busy: exposure search is resting until 00:00 UTC — try a recent search or later';
 const EXPOSURE_METER_ERROR = 'busy: exposure search is unavailable right now — try a recent search or later';
-let exposureMeterDownUntil = 0;               // per isolate: set by an UPSERT failure, cleared at 00:00 UTC
+let exposureMeterDownUntil = 0;               // per isolate: set by a reconcile failure, cleared at 00:00 UTC
 const EXPOSURE_TTL = 43200;          // 12 h: holdings change at most 3× a week (Sun/Wed/Fri at the most)
 const EXPOSURE_SHORT_TTL = 300;      // empty result / no data yet
 const EXPOSURE_TREND_MAX_HITS = 1000;
@@ -205,10 +227,10 @@ function exposureParams(params) {
   return { error: 'Provide ?stock=NVDA or ?country=US' };
 }
 
-// D1 meta.rows_read of one .all() result, or the fixed estimate when D1 gives none.
+// D1 meta.rows_read of one .all() result, or the reserve (kept) when D1 gives none.
 function exposureRowsRead(rs) {
   const n = rs && rs.meta && rs.meta.rows_read;
-  return Number.isFinite(n) && n >= 0 ? n : EXPOSURE_ROWS_FALLBACK;
+  return Number.isFinite(n) && n >= 0 ? n : EXPOSURE_CLAIM_RESERVE;
 }
 
 // → { status, body, ttl, rows } — ttl 0 = do not cache; rows = metered D1 rows read (the exposure statement).
@@ -284,26 +306,74 @@ async function exposureBuild(env, q) {
   return { status: 200, body, ttl: etfs.length ? EXPOSURE_TTL : EXPOSURE_SHORT_TTL, rows: exposureRowsRead(rs) };
 }
 
-// (b′) metered miss budget — see the EXPOSURE2 note above EXPOSURE_CACHE_GEN.
-function exposureSecondsToUtcMidnight(nowMs) {
+// Reserve-before-compute meter — see the EXPOSURE3 note above EXPOSURE_CACHE_GEN.
+function exposureNextUtcMidnightMs(nowMs) {
   const d = new Date(nowMs);
-  return Math.max(1, Math.ceil((Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1) - nowMs) / 1000));
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1);
+}
+function exposureSecondsToUtcMidnight(nowMs) {
+  return Math.max(1, Math.ceil((exposureNextUtcMidnightMs(nowMs) - nowMs) / 1000));
+}
+function exposureDailyRowsBudget(nowMs) {
+  return new Date(nowMs).getUTCDay() === 0 ? EXPOSURE_DAILY_ROWS_BUDGET_SUN : EXPOSURE_DAILY_ROWS_BUDGET_MON_SAT;
 }
 
-function exposureBusy(corsHeaders, error, retryAfter, used) {
+// 503, never cached. body: {ok:false, error:'busy', retryAfterSec} | {ok:false, error:'exhausted', resumesAt} |
+// {ok:false, error:EXPOSURE_METER_ERROR} (fail closed). budgetHeader = '<committed>/<budget>' or null.
+function exposureRefuse(corsHeaders, body, retryAfter, budgetHeader) {
   const headers = { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store',
                     'Retry-After': String(retryAfter), 'x-exposure-cache': 'miss' };
-  if (used !== null) headers['x-exposure-budget'] = `${used}/${EXPOSURE_DAILY_ROWS_BUDGET}`;
-  return new Response(JSON.stringify({ ok: false, error }), { status: 503, headers });
+  if (budgetHeader !== null) headers['x-exposure-budget'] = budgetHeader;
+  return new Response(JSON.stringify({ ok: false, ...body }), { status: 503, headers });
 }
 
+// Live (unexpired) claims of the stored row, at time ?4.
+const EXPOSURE_LIVE_CLAIMS = `
+  FROM json_each(holdings_pipeline_state.value, '$.f') j WHERE json_extract(j.value, '$[1]') > ?4`;
+// Claim: ?1 key, ?2 claim id, ?3 reserve, ?4 now (ms), ?5 expires (ms), ?6 budget. A row back = admitted; none = refused.
+// The json_type / >= 0 guards make a malformed meter refuse (→ the classify read throws → fail closed), never admit.
+const EXPOSURE_CLAIM_SQL = `
+INSERT INTO holdings_pipeline_state (key, value, updated_at)
+VALUES (?1, json_object('c', 0, 'f', json_object(?2, json_array(CAST(?3 AS INTEGER), CAST(?5 AS INTEGER)))), datetime('now'))
+ON CONFLICT(key) DO UPDATE SET
+  value = json_object('c', json_extract(holdings_pipeline_state.value, '$.c'),
+                      'f', json_set((SELECT json_group_object(j.key, json(j.value)) ${EXPOSURE_LIVE_CLAIMS}),
+                                    '$.' || ?2, json_array(CAST(?3 AS INTEGER), CAST(?5 AS INTEGER)))),
+  updated_at = excluded.updated_at
+WHERE json_type(holdings_pipeline_state.value, '$.c') = 'integer'
+  AND json_extract(holdings_pipeline_state.value, '$.c') >= 0
+  AND json_type(holdings_pipeline_state.value, '$.f') = 'object'
+  AND json_extract(holdings_pipeline_state.value, '$.c')
+      + (SELECT COALESCE(SUM(json_extract(j.value, '$[0]')), 0) ${EXPOSURE_LIVE_CLAIMS}) < ?6
+RETURNING key`;
+// Reconcile: ?1 key, ?2 claim id, ?3 rows to commit. Drops the claim, adds the rows; recreates the row if it was reset.
+const EXPOSURE_RECONCILE_SQL = `
+INSERT INTO holdings_pipeline_state (key, value, updated_at)
+VALUES (?1, json_object('c', CAST(?3 AS INTEGER), 'f', json_object()), datetime('now'))
+ON CONFLICT(key) DO UPDATE SET
+  value = json_set(json_remove(holdings_pipeline_state.value, '$.f.' || ?2), '$.c',
+                   CAST(json_extract(holdings_pipeline_state.value, '$.c') AS INTEGER) + CAST(?3 AS INTEGER)),
+  updated_at = excluded.updated_at
+RETURNING json_extract(value, '$.c') AS c`;
 const EXPOSURE_METER_READ_SQL = `SELECT value FROM holdings_pipeline_state WHERE key = ?`;
-const EXPOSURE_METER_ADD_SQL = `
-INSERT INTO holdings_pipeline_state (key, value, updated_at) VALUES (?1, CAST(CAST(?2 AS INTEGER) AS TEXT), datetime('now'))
-ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + CAST(?2 AS INTEGER) AS TEXT), updated_at = excluded.updated_at`;
 
-async function exposureMeterAdd(env, meterKey, rows) {
-  await env.DB.prepare(EXPOSURE_METER_ADD_SQL).bind(meterKey, Math.round(rows)).run();
+function exposureClaimId() {
+  return 'q' + [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+// Committed rows of a stored meter value (0 when no row); throws on anything malformed (→ fail closed).
+function exposureCommitted(row) {
+  if (!row) return 0;
+  const v = JSON.parse(row.value);
+  const ok = v && typeof v === 'object' && Number.isInteger(v.c) && v.c >= 0 &&
+             v.f && typeof v.f === 'object' && !Array.isArray(v.f);
+  if (!ok) throw new Error(`exposure meter: bad value ${row.value}`);
+  return v.c;
+}
+async function exposureReconcile(env, meterKey, claimId, rows) {
+  const r = await env.DB.prepare(EXPOSURE_RECONCILE_SQL).bind(meterKey, claimId, Math.round(rows)).first();
+  const c = r ? Number(r.c) : NaN;
+  if (!r || r.c === null || !Number.isFinite(c)) throw new Error('exposure meter: reconcile returned no committed total');
+  return c;
 }
 
 async function handleEtfExposure(env, params, corsHeaders, ctx) {
@@ -324,34 +394,50 @@ async function handleEtfExposure(env, params, corsHeaders, ctx) {
       return new Response(hit.body, { status: hit.status, headers: h });
     }
   }
-  // MISS: (b′) the day's meter decides whether this call may compute. Fail closed on any counter error.
+  // MISS: reserve before compute (EXPOSURE3). Fail closed on any meter error.
   const nowMs = Date.now();
   const toMidnight = exposureSecondsToUtcMidnight(nowMs);
-  if (nowMs < exposureMeterDownUntil) return exposureBusy(corsHeaders, EXPOSURE_METER_ERROR, toMidnight, null);
-  const meterKey = `exposure_rows_${new Date(nowMs).toISOString().slice(0, 10)}`;
-  let used;
+  if (nowMs < exposureMeterDownUntil) return exposureRefuse(corsHeaders, { error: EXPOSURE_METER_ERROR }, toMidnight, null);
+  const meterKey = `exposure_meter_${new Date(nowMs).toISOString().slice(0, 10)}`;
+  const budget = exposureDailyRowsBudget(nowMs);
+  const claimId = exposureClaimId();
+  let admitted;
   try {
-    const row = await env.DB.prepare(EXPOSURE_METER_READ_SQL).bind(meterKey).first();
-    used = row ? Number(row.value) : 0;
-    if (!Number.isFinite(used)) throw new Error(`exposure meter: bad value ${row.value}`);
+    admitted = await env.DB.prepare(EXPOSURE_CLAIM_SQL)
+      .bind(meterKey, claimId, EXPOSURE_CLAIM_RESERVE, nowMs, nowMs + EXPOSURE_CLAIM_TTL_MS, budget).first();
   } catch (_) {
-    return exposureBusy(corsHeaders, EXPOSURE_METER_ERROR, 60, null);
+    return exposureRefuse(corsHeaders, { error: EXPOSURE_METER_ERROR }, 60, null);
   }
-  if (used >= EXPOSURE_DAILY_ROWS_BUDGET) return exposureBusy(corsHeaders, EXPOSURE_BUSY_ERROR, toMidnight, used);
+  if (!admitted) {
+    // Refused (0 rows written). Classify with one PK read: committed ≥ budget → exhausted; else in-flight → busy.
+    let committed;
+    try {
+      committed = exposureCommitted(await env.DB.prepare(EXPOSURE_METER_READ_SQL).bind(meterKey).first());
+    } catch (_) {
+      return exposureRefuse(corsHeaders, { error: EXPOSURE_METER_ERROR }, 60, null);
+    }
+    if (committed >= budget) {
+      return exposureRefuse(corsHeaders, { error: 'exhausted', resumesAt: new Date(exposureNextUtcMidnightMs(nowMs)).toISOString() },
+                            toMidnight, `${committed}/${budget}`);
+    }
+    return exposureRefuse(corsHeaders, { error: 'busy', retryAfterSec: EXPOSURE_BUSY_RETRY_SEC },
+                          EXPOSURE_BUSY_RETRY_SEC, `${committed}/${budget}`);
+  }
 
   let out;
   try {
     out = await exposureBuild(env, q);
   } catch (e) {
-    // A failed statement may still have read rows: charge the estimate (best effort), then the route's 500.
-    try { await exposureMeterAdd(env, meterKey, EXPOSURE_ROWS_FALLBACK); } catch (_) { /* the 500 stands */ }
+    // A failed statement may still have read rows: keep the reserve (best effort), then the route's 500.
+    try { await exposureReconcile(env, meterKey, claimId, EXPOSURE_CLAIM_RESERVE); } catch (_) { /* the 500 stands */ }
     throw e;
   }
+  let used;
   try {
-    await exposureMeterAdd(env, meterKey, out.rows);
+    used = await exposureReconcile(env, meterKey, claimId, out.rows);
   } catch (_) {
     exposureMeterDownUntil = nowMs + toMidnight * 1000;   // unmetered: refuse further misses here until 00:00 UTC
-    return exposureBusy(corsHeaders, EXPOSURE_METER_ERROR, toMidnight, used);
+    return exposureRefuse(corsHeaders, { error: EXPOSURE_METER_ERROR }, toMidnight, null);
   }
   const text = JSON.stringify(out.body);
   const headers = { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': `public, s-maxage=${out.ttl}`,
@@ -362,7 +448,7 @@ async function handleEtfExposure(env, params, corsHeaders, ctx) {
   }
   // The meter reading belongs to this miss only: it is not stored with the cached copy.
   return new Response(text, { status: out.status, headers: {
-    ...headers, 'x-exposure-budget': `${used + Math.round(out.rows)}/${EXPOSURE_DAILY_ROWS_BUDGET}` } });
+    ...headers, 'x-exposure-budget': `${used}/${budget}` } });
 }
 
 export default {

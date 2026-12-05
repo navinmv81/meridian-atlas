@@ -2559,6 +2559,84 @@ window.switchExpTab = function(mode) {
     '<div style="text-align:center;padding:60px 20px;color:var(--dim);font-size:11px;">Search above.</div>';
 };
 
+// ── Exposure search budget handling (MA-DEC-ETF.EXPOSURE3, DML-1204-8) ──
+// The proxy refuses an uncached search with 503 {error:'busy', retryAfterSec} while other searches hold the day's
+// budget (retried here automatically, up to ETF_EXP_BUSY_RETRIES times), or {error:'exhausted', resumesAt} once the
+// day's budget is used. The terms this browser searched today are kept in localStorage (UTC day; no server list):
+// they are cached at the edge, so they still answer instantly after the limit is reached.
+const ETF_EXP_BUSY_RETRIES = 2;
+const ETF_EXP_TERMS_KEY = 'maEtfExposureTermsToday';
+let etfExpTermsMemory = null;   // fallback when storage is unavailable
+let etfExpCountdownTimer = null;
+
+function etfExpUtcDay(ms) { return new Date(ms).toISOString().slice(0, 10); }
+function etfExpEsc(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+// Today's searched terms [{ mode, q }] — anything stored on an earlier UTC day is dropped.
+function etfExpTermsToday() {
+  const today = etfExpUtcDay(Date.now());
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(ETF_EXP_TERMS_KEY) || 'null'); } catch (_) { saved = etfExpTermsMemory; }
+  if (!saved || saved.day !== today || !Array.isArray(saved.terms)) return [];
+  return saved.terms.filter(t => t && (t.mode === 'stock' || t.mode === 'country') && typeof t.q === 'string');
+}
+function etfExpRememberTerm(mode, q) {
+  const terms = etfExpTermsToday().filter(t => !(t.mode === mode && t.q === q));
+  terms.unshift({ mode, q });
+  const saved = { day: etfExpUtcDay(Date.now()), terms: terms.slice(0, 50) };
+  etfExpTermsMemory = saved;
+  try { localStorage.setItem(ETF_EXP_TERMS_KEY, JSON.stringify(saved)); } catch (_) { /* memory fallback only */ }
+}
+function etfExpCountdownText(ms) {
+  if (ms <= 0) return 'now — search again';
+  const s = Math.ceil(ms / 1000);
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  return `in ${h}h ${String(m).padStart(2, '0')}m ${String(r).padStart(2, '0')}s`;
+}
+function etfExpStopCountdown() {
+  if (etfExpCountdownTimer !== null) { clearInterval(etfExpCountdownTimer); etfExpCountdownTimer = null; }
+}
+function etfExpRenderExhausted(results, data) {
+  const parsed = Date.parse(data.resumesAt);
+  const now = Date.now();
+  const resumesAt = Number.isFinite(parsed) ? parsed
+    : Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate() + 1);
+  const terms = etfExpTermsToday();
+  const list = terms.length
+    ? `<div style="margin-top:16px;color:var(--dim);">Searched in this browser today (instant):</div>
+       <div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px;justify-content:center;">
+         ${terms.map((t, i) => `<button onclick="etfExpRerun(${i})"
+             style="padding:4px 10px;border:1px solid var(--border);border-radius:var(--r);background:var(--bg3);
+                    color:var(--text);font-size:11px;cursor:pointer;">${etfExpEsc(t.q)}${t.mode === 'country' ? ' (country)' : ''}</button>`).join('')}
+       </div>`
+    : `<div style="margin-top:16px;color:var(--dim);">No searches from this browser today.</div>`;
+  results.innerHTML = `
+    <div id="expExhausted" style="padding:32px 20px;text-align:center;color:var(--dim);font-size:11px;">
+      <div style="font-size:13px;font-weight:700;color:var(--text);margin-bottom:6px;">Today's limit for new exposure searches has been reached</div>
+      <div>Searches already made today still return instantly. New searches resume at 00:00 UTC —
+        <span id="expCountdown">${etfExpCountdownText(resumesAt - now)}</span>.</div>
+      ${list}
+    </div>`;
+  etfExpStopCountdown();
+  etfExpCountdownTimer = setInterval(() => {
+    const el = document.getElementById('expCountdown');
+    if (!el) { etfExpStopCountdown(); return; }
+    const left = resumesAt - Date.now();
+    el.textContent = etfExpCountdownText(left);
+    if (left <= 0) etfExpStopCountdown();
+  }, 1000);
+}
+window.etfExpRerun = function(i) {
+  const t = etfExpTermsToday()[i];
+  const panel = document.getElementById('etfExposurePanel');
+  const input = document.getElementById('exposureQuery');
+  if (!t || !panel || !input) return;
+  if ((panel._expMode || 'stock') !== t.mode) switchExpTab(t.mode);
+  input.value = t.q;
+  runExposureSearch();
+};
+
 window.runExposureSearch = async function() {
   const panel = document.getElementById('etfExposurePanel');
   if (!panel) return;
@@ -2566,6 +2644,9 @@ window.runExposureSearch = async function() {
   const query   = (document.getElementById('exposureQuery')?.value || '').trim().toUpperCase();
   const results = document.getElementById('exposureResults');
   if (!results || !query) return;
+  const seq = panel._expSeq = (panel._expSeq || 0) + 1;   // a newer search (or closing the panel) ends this one
+  const superseded = () => panel._expSeq !== seq || document.getElementById('etfExposurePanel') !== panel;
+  etfExpStopCountdown();
 
   results.innerHTML = `
     <div style="text-align:center;padding:60px 20px;color:var(--blue);font-size:11px;">
@@ -2578,14 +2659,32 @@ window.runExposureSearch = async function() {
       ? `${MY_WORKER_URL}/api/etf-exposure?stock=${encodeURIComponent(query)}&meta=fc`
       : `${MY_WORKER_URL}/api/etf-exposure?country=${encodeURIComponent(query)}&meta=fc`;
 
-    const res  = await fetch(url);
-    const data = await res.json();
+    let data;
+    for (let attempt = 0; ; attempt++) {
+      const res = await fetch(url);
+      data = await res.json();
+      if (superseded()) return;
+      if (!data || data.error !== 'busy' || attempt >= ETF_EXP_BUSY_RETRIES) break;
+      const waitSec = Math.min(10, Math.max(1, Number(data.retryAfterSec) || 5));
+      await new Promise(r => setTimeout(r, waitSec * 1000));   // the "Searching…" state stays up meanwhile
+      if (superseded()) return;
+    }
 
+    if (data.error === 'busy') {
+      results.innerHTML = `<div style="padding:32px;text-align:center;color:var(--dim);
+        font-size:11px;">Exposure search is busy right now — please try again in a few seconds.</div>`;
+      return;
+    }
+    if (data.error === 'exhausted') {
+      etfExpRenderExhausted(results, data);
+      return;
+    }
     if (data.error) {
       results.innerHTML = `<div style="padding:32px;text-align:center;color:var(--dim);
         font-size:11px;">${data.error}</div>`;
       return;
     }
+    etfExpRememberTerm(mode, query);   // answered (now cached at the edge): listed if today's limit is reached later
 
     // v2: freshness context chip on ETF context line
     const exposureFreshnessHtml = data.meta

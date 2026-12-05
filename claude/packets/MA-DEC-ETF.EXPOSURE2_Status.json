@@ -1,0 +1,75 @@
+{
+  "packet": "MA-DEC-ETF.EXPOSURE2",
+  "title": "Exposure read budget (b′), CUSIP trend bound (F1), smart apostrophes (F2) — build only",
+  "state": "DECISION_NEEDED",
+  "phase": "BUILD",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-ENG / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Engineering Lead (ETF domain rules)",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-ETF.EXPOSURE2_Control_v1.md",
+    "sha256": "c510592af9b157a73bc195dd3c4f2d6b212eccb0e22fba7866e6ce8e455cc7c2"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-ETF.EXPOSURE2_Task_v1.md",
+    "sha256": "240017307fff7049485f5f65bd3621ffc60e4baa86a3e5a04f57dc5dfe80d13d"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "App/ETF Refresh/src/index.js",
+      "App/ETF Refresh/tests/",
+      "claude/packets/MA-DEC-ETF.EXPOSURE2_Control_v1.md",
+      "claude/packets/MA-DEC-ETF.EXPOSURE2_Task_v1.md",
+      "claude/packets/MA-DEC-ETF.EXPOSURE2_Report.md",
+      "claude/December_Decisions_Log.md",
+      "claude/packets/MA-DEC-ETF.EXPOSURE.REVIEW_Control_v1.md",
+      "claude/packets/MA-DEC-ETF.EXPOSURE.REVIEW_Report.md",
+      "claude/packets/MA-DEC-ETF.EXPOSURE.REVIEW_Status.json",
+      "claude/packets/MA-DEC-ETF.EXPOSURE.REVIEW_Task_v1.md",
+      "claude/packets/MA-DEC-ETF.EXPOSURE_Report.md",
+      "claude/packets/MA-DEC-ETF.EXPOSURE_Status.json"
+    ],
+    "allow_commits": true,
+    "allow_push": true
+  },
+  "requirements": [
+    "EXPOSURE.REVIEW (b′), F1, F2 — go-live condition"
+  ],
+  "reviewer": "MA-DEC-ETF.EXPOSURE2.REVIEW",
+  "next_gate": "Founder: R1 decision from EXPOSURE2.REVIEW",
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-04T21:17:51Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-04T18:46Z",
+    "words": "approve MA-DEC-ETF.EXPOSURE2",
+    "control_sha256": "c510592af9b157a73bc195dd3c4f2d6b212eccb0e22fba7866e6ce8e455cc7c2",
+    "task_sha256": "240017307fff7049485f5f65bd3621ffc60e4baa86a3e5a04f57dc5dfe80d13d",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261204T184638Z-1884",
+    "mode": "interactive",
+    "session_id": "88bc6aa3-d427-4c03-96e2-835863fb566e",
+    "started": "2026-12-04T18:46:38Z",
+    "ended_by_session": "88bc6aa3-d427-4c03-96e2-835863fb566e",
+    "ended": "2026-12-04T18:54:38Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-ETF.EXPOSURE2_Report.md",
+    "report_sha256": "22d58aeec73a29d7432302fc44f4c6f3c841a29f3c6dfd4e60eec99bd8b142da"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1204-5.",
+  "main_lane_verification": {
+    "at": "2026-12-04T20:45:58Z",
+    "commits": "1e966fe (parent 0d0ff32) = origin",
+    "result": "Run 18:46–18:54Z, 0 scope violations, report 22d58aee…; index.js exposure route + tests only; (b′) budget 1.5M rows/day on misses, 503+Retry-After, fail closed; F1 CUSIP branch only when its CUSIPs hold ≤13,000 rows, placeholders dropped (E3 20,001 → 1); F2 smart apostrophes normalised; gen x2; golden 22/22 byte-equal; 9 new tests fail on 0d0ff32; EXPLAIN 0 rows, no SCAN of fund_holdings_monthly; dry run unchanged bindings."
+  }
+}

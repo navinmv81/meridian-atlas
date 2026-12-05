@@ -1,5 +1,6 @@
 // MA-DEC-ETF.EXPOSURE (COST.CR X1) — /api/etf-exposure cached and bounded. MA-DEC-ETF.EXPOSURE2: metered miss
-// budget (b′), CUSIP trend bound (F1), smart apostrophes (F2), cache generation x2. Runs the real src/index.js handler over
+// budget (b′), CUSIP trend bound (F1), smart apostrophes (F2). MA-DEC-ETF.EXPOSURE3: reserve-before-compute meter
+// (atomic claim, reconcile, busy/exhausted, stale-claim expiry, Sunday budget), cache generation x3. Runs the real src/index.js handler over
 // node:sqlite (live index set) with an in-memory caches.default. No network, no D1.
 //   node --test --no-warnings "App/ETF Refresh/tests/etf-exposure.test.mjs"
 //   PROXY_SRC=<another index.js> runs the same checks against that copy (mutation check: daae367 must fail).
@@ -32,9 +33,12 @@ async function get(db, p, { env } = {}) {
 const body = (r) => JSON.parse(r.text);
 
 // EXPOSURE2 helpers: the meter key for a time, the meter value, a D1 adapter that throws for matching SQL.
-const todayKey = (ms = Date.now()) => `exposure_rows_${new Date(ms).toISOString().slice(0, 10)}`;
-const meter = (db, key) => { const r = db.prepare(`SELECT value FROM holdings_pipeline_state WHERE key = ?`).get(key); return r ? Number(r.value) : null; };
-const setMeter = (db, key, v) => db.prepare(`INSERT OR REPLACE INTO holdings_pipeline_state (key, value) VALUES (?, ?)`).run(key, String(v));
+// EXPOSURE3: the meter row is JSON {c: committed rows, f: {claimId: [reserve, expiresAtMs]}}.
+const todayKey = (ms = Date.now()) => `exposure_meter_${new Date(ms).toISOString().slice(0, 10)}`;
+const meterRow = (db, key) => { const r = db.prepare(`SELECT value FROM holdings_pipeline_state WHERE key = ?`).get(key); return r ? JSON.parse(r.value) : null; };
+const meter = (db, key) => { const v = meterRow(db, key); return v ? v.c : null; };
+const setMeter = (db, key, v, f = {}) => db.prepare(`INSERT OR REPLACE INTO holdings_pipeline_state (key, value) VALUES (?, ?)`).run(key, JSON.stringify({ c: v, f }));
+const budgetToday = () => (new Date().getUTCDay() === 0 ? 1000000 : 2500000);
 function failing(db, re, calls = []) {
   const real = d1(db, calls);
   return { ...real, prepare(sql) { if (re.test(sql)) throw new Error('D1_ERROR: injected'); return real.prepare(sql); } };
@@ -63,8 +67,8 @@ test('cache: miss reads D1 once, the repeat is a hit with no D1 call, same bytes
   assert.equal(a.res.headers.get('x-exposure-cache'), 'miss');
   assert.equal(a.res.headers.get('cache-control'), 'public, s-maxage=43200');
   assert.equal(a.res.headers.get('access-control-allow-origin'), '*');
-  assert.equal(a.calls.length, 5, 'meter read + P14 + alias + one exposure statement + meter UPSERT');
-  assert.match(a.res.headers.get('x-exposure-budget'), /^\d+\/1500000$/);
+  assert.equal(a.calls.length, 5, 'meter claim + P14 + alias + one exposure statement + meter reconcile');
+  assert.match(a.res.headers.get('x-exposure-budget'), new RegExp(`^\\d+/${budgetToday()}$`));
   const b = await get(db, '/api/etf-exposure?stock=NVIDIA&meta=fc');
   assert.equal(b.res.headers.get('x-exposure-cache'), 'hit');
   assert.equal(b.calls.length, 0, 'a hit never touches D1 (nor the meter)');
@@ -73,7 +77,7 @@ test('cache: miss reads D1 once, the repeat is a hit with no D1 call, same bytes
   assert.equal(b.res.headers.get('content-type'), 'application/json');
   assert.equal(b.res.headers.get('access-control-allow-origin'), '*');
   const c1 = await get(db, '/api/etf-exposure?country=US&meta=fc');
-  assert.equal(c1.calls.length, 4, 'meter read + P14 + one exposure statement + meter UPSERT');
+  assert.equal(c1.calls.length, 4, 'meter claim + P14 + one exposure statement + meter reconcile');
   const c2 = await get(db, '/api/etf-exposure?country=US&meta=fc');
   assert.equal(c2.res.headers.get('x-exposure-cache'), 'hit');
   assert.equal(c2.calls.length, 0);
@@ -97,7 +101,7 @@ test('cache key is normalised: case, outer and repeated whitespace, unknown para
     assert.equal((await get(db, p)).res.headers.get('x-exposure-cache'), 'miss', p);
   }
   assert.equal(store.size, 5);
-  assert.ok([...store.keys()].every((k) => k.startsWith('https://meridian-cache/etf-exposure/x2/')), 'generation-scoped keys');
+  assert.ok([...store.keys()].every((k) => k.startsWith('https://meridian-cache/etf-exposure/x3/')), 'generation-scoped keys');
   // limit is clamped before keying: limit=1000 and limit=100 are one entry; garbage → the default 50.
   await get(db, '/api/etf-exposure?country=US&limit=1000');
   assert.equal((await get(db, '/api/etf-exposure?country=US&limit=100')).res.headers.get('x-exposure-cache'), 'hit');
@@ -129,15 +133,16 @@ test('TTL: results 12 h; empty results and no-data 404 5 min; 400s and errors ne
   assert.equal(r.res.status, 400);
   assert.equal(body(r).error, 'Provide ?stock=NVDA or ?country=US');
   assert.equal(r.res.headers.get('cache-control'), 'no-store');
-  // D1 down altogether: the meter read fails first → 503 (fail closed, EXPOSURE2), not computed.
+  // D1 down altogether: the meter claim fails first → 503 (fail closed), not computed.
   const broken = { DB: { prepare() { throw new Error('D1_ERROR: boom'); } } };
   r = await get(null, '/api/etf-exposure?stock=NVIDIA', { env: broken });
   assert.equal(r.res.status, 503);
-  // Meter fine, the exposure statement fails → the route's 500, and the fallback estimate is charged.
+  // Meter fine, the exposure statement fails → the route's 500, and the reserve is kept (EXPOSURE3).
   const half = makeDb();
   r = await get(null, '/api/etf-exposure?stock=NVIDIA', { env: { DB: failing(half, /fund_snapshot_monthly/) } });
   assert.equal(r.res.status, 500);
-  assert.equal(meter(half, todayKey()), 250000, 'a failed compute is charged the fixed estimate');
+  assert.equal(meter(half, todayKey()), 750000, 'a failed compute keeps the reserve');
+  assert.deepEqual(meterRow(half, todayKey()).f, {}, 'and its claim is gone');
   assert.equal(store.size, 0, 'neither the 400, the 503 nor the 500 was cached');
 });
 
@@ -165,7 +170,8 @@ test('bounded: no statement of any variant scans fund_holdings_monthly or its in
   store.clear();
   const db = makeDb();
   const tables = new Set(['h', 'f', 't', 'x', 'y', 'z', 'c', 'fund_holdings_monthly']);
-  const okScan = /^SCAN (s USING INDEX idx_snapshot_series|fund_snapshot_monthly USING COVERING INDEX idx_snapshot_series|lm|hit|agg|tk|tn|tc|tcn|cand|tr|g|\(subquery-\d+\)|CONSTANT ROW)$/;
+  // EXPOSURE3: `j VIRTUAL TABLE` is json_each over the meter row's own JSON (its few in-flight claims), not a table.
+  const okScan = /^SCAN (s USING INDEX idx_snapshot_series|fund_snapshot_monthly USING COVERING INDEX idx_snapshot_series|lm|hit|agg|tk|tn|tc|tcn|cand|tr|g|\(subquery-\d+\)|CONSTANT ROW|j VIRTUAL TABLE INDEX \d+:)$/;
   let n = 0;
   for (const p of ['/api/etf-exposure?stock=NVIDIA&meta=fc', '/api/etf-exposure?stock=NVDA', '/api/etf-exposure?stock=CORP&limit=2',
                    '/api/etf-exposure?country=US&meta=fc', '/api/etf-exposure?country=GB']) {
@@ -226,30 +232,58 @@ test('documented narrowing (D2): trend and meta come from the identities and fun
   assert.equal(r.meta.freshness.asOfDate, '2026-08-27');
 });
 
-// ═══ MA-DEC-ETF.EXPOSURE2 ═══════════════════════════════════════════════════════════════════════════════════════
+// ═══ MA-DEC-ETF.EXPOSURE2 → EXPOSURE3 (reserve before compute) ═════════════════════════════════════════════════════
 
-test('(b′) under budget: computes, adds the statement\'s meta.rows_read to today\'s counter, reports used/budget', async () => {
+const MON = '2026-12-07T10:00:00Z';   // Monday: budget 2.5M; 14 h to 00:00 UTC
+const SUN = '2026-12-06T10:00:00Z';   // Sunday: budget 1.0M
+const SAT = '2026-12-05T10:00:00Z';   // Saturday: budget 2.5M
+const isClaim = (sql) => /json_group_object/.test(sql);
+const isReconcile = (sql) => /json_remove/.test(sql);
+// A D1 adapter whose exposure statement reports `rows` (number or function) as meta.rows_read and, if `gate` is
+// given, waits on it before running — so tests can hold computes open while other requests claim.
+function envWith(db, { rows, gate, calls = [], onClaim } = {}) {
+  const real = d1(db, calls);
+  const wrap = (s, sql) => ({
+    bind: (...p) => wrap(s.bind(...p), sql),
+    async all() {
+      if (gate && /AS MATERIALIZED/.test(sql)) await gate();
+      const x = await s.all();
+      const n = typeof rows === 'function' ? rows() : rows;
+      return { results: x.results, meta: { rows_read: n === undefined ? x.meta.rows_read : n } };
+    },
+    async first() { const x = await s.first(); if (onClaim && isClaim(sql)) onClaim(x); return x; },
+    run: () => s.run(),
+  });
+  return { DB: { ...real, prepare: (sql) => wrap(real.prepare(sql), sql) } };
+}
+const totalChanges = (db) => db.prepare('SELECT total_changes() AS n').get().n;
+
+test('meter: under budget, claim then reconcile to meta.rows_read; one row per day; key outside offset_/writes_today_', async () => {
   store.clear();
   const db = makeDb();
-  const r = await get(db, '/api/etf-exposure?stock=NVIDIA&meta=fc');
-  assert.equal(r.res.status, 200);
-  const key = todayKey();
-  assert.ok(key < 'offset_', 'the meter key sorts before offset_ (invisible to rollback R0)');
-  const used1 = meter(db, key);
-  assert.ok(used1 > 0, 'counter created');
-  // The fixture adapter reports rows_read = result rows of the exposure statement.
-  const ex = r.calls.find((c) => c.sql.includes('hit AS MATERIALIZED'));
-  assert.equal(used1, db.prepare(ex.sql).all(...ex.params).length);
-  assert.equal(r.res.headers.get('x-exposure-budget'), `${used1}/1500000`);
-  const r2 = await get(db, '/api/etf-exposure?country=US');
-  const used2 = meter(db, key);
-  assert.ok(used2 > used1, 'second miss adds to the same day key');
-  assert.equal(r2.res.headers.get('x-exposure-budget'), `${used2}/1500000`);
-  assert.equal(r2.calls.filter((c) => /holdings_pipeline_state/.test(c.sql)).length, 2, 'one PK read + one UPSERT per miss');
-  assert.equal(db.prepare(`SELECT COUNT(*) n FROM holdings_pipeline_state`).get().n, 1, 'one row per day');
+  await atTime(MON, async () => {
+    const r = await get(db, '/api/etf-exposure?stock=NVIDIA&meta=fc');
+    assert.equal(r.res.status, 200);
+    const key = todayKey();
+    assert.equal(key, 'exposure_meter_2026-12-07');
+    assert.ok(key < 'offset_' && key < 'writes_today_', 'outside rollback R0 (offset_) and the Ops writes_today_ range');
+    const used1 = meter(db, key);
+    const ex = r.calls.find((c) => c.sql.includes('hit AS MATERIALIZED'));
+    assert.equal(used1, db.prepare(ex.sql).all(...ex.params).length, 'committed = the statement\'s rows_read');
+    assert.deepEqual(meterRow(db, key).f, {}, 'the claim is reconciled away');
+    assert.equal(r.res.headers.get('x-exposure-budget'), `${used1}/2500000`);
+    assert.ok(isClaim(r.calls[0].sql), 'the claim is the first D1 call of a miss');
+    assert.ok(isReconcile(r.calls.at(-1).sql), 'the reconcile is the last');
+    const r2 = await get(db, '/api/etf-exposure?country=US');
+    const used2 = meter(db, key);
+    assert.ok(used2 > used1, 'second miss adds to the same day key');
+    assert.equal(r2.res.headers.get('x-exposure-budget'), `${used2}/2500000`);
+    assert.equal(r2.calls.filter((c) => /holdings_pipeline_state/.test(c.sql)).length, 2, 'claim + reconcile per admitted miss');
+    assert.equal(db.prepare(`SELECT COUNT(*) n FROM holdings_pipeline_state`).get().n, 1, 'one row per day');
+  });
 });
 
-test('(b′) meta.rows_read absent → the fixed 250,000 estimate is charged', async () => {
+test('meter: meta.rows_read absent → the reserve (750,000) is kept', async () => {
   store.clear();
   const db = makeDb();
   const calls = [];
@@ -261,37 +295,241 @@ test('(b′) meta.rows_read absent → the fixed 250,000 estimate is charged', a
   } };
   const r = await get(null, '/api/etf-exposure?stock=AAPL', { env: { DB: noMeta } });
   assert.equal(r.res.status, 200);
-  assert.equal(meter(db, todayKey()), 250000);
+  assert.equal(meter(db, todayKey()), 750000);
 });
 
-test('(b′) at or over budget: 503 + Retry-After to 00:00 UTC, nothing computed, nothing cached', async () => {
-  for (const v of [1500000, 2400000]) {
+test('meter: reconcile below and above the reserve commits the actual rows (negative and positive adjustment)', async () => {
+  for (const actual of [100000, 900000]) {
+    store.clear();
+    const db = makeDb();
+    await atTime(MON, async () => {
+      setMeter(db, todayKey(), 1000000);
+      let during = null;
+      const r = await get(null, '/api/etf-exposure?stock=NVIDIA', { env: envWith(db, { rows: actual, gate: async () => { during = meterRow(db, todayKey()); } }) });
+      assert.equal(r.res.status, 200);
+      assert.equal(during.c, 1000000, 'committed unchanged while computing');
+      assert.deepEqual(Object.values(during.f).map((x) => x[0]), [750000], 'one live claim of the reserve');
+      assert.equal(Object.values(during.f)[0][1], Date.parse(MON) + 120000, 'expires 120 s after the claim');
+      assert.deepEqual(meterRow(db, todayKey()), { c: 1000000 + actual, f: {} });
+      assert.equal(r.res.headers.get('x-exposure-budget'), `${1000000 + actual}/2500000`);
+    });
+  }
+});
+
+test('exhausted: committed ≥ budget → 503 {error:"exhausted", resumesAt} + Retry-After to 00:00 UTC; nothing computed, written or cached', async () => {
+  for (const v of [2500000, 3400000]) {
     store.clear();
     const db = makeDb();
     await atTime('2026-12-07T21:00:00Z', async () => {
       setMeter(db, todayKey(), v);
+      const before = totalChanges(db);
       const r = await get(db, '/api/etf-exposure?stock=NVIDIA&meta=fc');
       assert.equal(r.res.status, 503);
-      assert.deepEqual(body(r), { ok: false, error: 'busy: exposure search is resting until 00:00 UTC — try a recent search or later' });
+      assert.deepEqual(body(r), { ok: false, error: 'exhausted', resumesAt: '2026-12-08T00:00:00.000Z' });
       assert.equal(r.res.headers.get('retry-after'), '10800', '3 h to midnight');
       assert.equal(r.res.headers.get('cache-control'), 'no-store');
-      assert.equal(r.res.headers.get('x-exposure-budget'), `${v}/1500000`);
+      assert.equal(r.res.headers.get('x-exposure-budget'), `${v}/2500000`);
       assert.equal(r.res.headers.get('access-control-allow-origin'), '*');
-      assert.equal(r.calls.length, 1, 'only the counter read — no compute');
-      assert.equal(meter(db, todayKey()), v, 'counter unchanged');
+      assert.equal(r.calls.length, 2, 'the claim (refused) + one PK read to classify — no compute');
+      assert.ok(isClaim(r.calls[0].sql));
+      assert.equal(totalChanges(db), before, 'a refusal writes 0 rows');
+      assert.deepEqual(meterRow(db, todayKey()), { c: v, f: {} }, 'meter unchanged');
       assert.equal(store.size, 0, 'the 503 is not cached');
     });
   }
-  // Just under: computes (overshoot is bounded by one call).
+  // Just under: computes (overshoot bounded by one reserve), then the next miss is exhausted.
   store.clear();
   const db = makeDb();
-  setMeter(db, todayKey(), 1499999);
-  assert.equal((await get(db, '/api/etf-exposure?stock=NVIDIA')).res.status, 200);
-  assert.ok(meter(db, todayKey()) > 1500000);
-  assert.equal((await get(db, '/api/etf-exposure?stock=APPLE')).res.status, 503, 'the next miss is refused');
+  await atTime(MON, async () => {
+    setMeter(db, todayKey(), 2499999);
+    assert.equal((await get(db, '/api/etf-exposure?stock=NVIDIA')).res.status, 200);
+    assert.ok(meter(db, todayKey()) > 2500000);
+    const r = await get(db, '/api/etf-exposure?stock=APPLE');
+    assert.equal(r.res.status, 503);
+    assert.equal(body(r).error, 'exhausted', 'the next miss is refused as exhausted');
+  });
 });
 
-test('(b′) a cache hit is served even when over budget or when the counter cannot be read', async () => {
+test('busy: only in-flight claims stand in the way → 503 {error:"busy", retryAfterSec ≤ 10} + Retry-After ≤ 10; nothing written', async () => {
+  store.clear();
+  const db = makeDb();
+  await atTime(MON, async () => {
+    const now = Date.now();
+    setMeter(db, todayKey(), 2000000, { qother: [750000, now + 60000] });
+    const before = totalChanges(db);
+    const r = await get(db, '/api/etf-exposure?stock=NVIDIA');
+    assert.equal(r.res.status, 503);
+    assert.deepEqual(body(r), { ok: false, error: 'busy', retryAfterSec: 5 });
+    assert.equal(r.res.headers.get('retry-after'), '5');
+    assert.ok(Number(r.res.headers.get('retry-after')) <= 10);
+    assert.equal(r.res.headers.get('cache-control'), 'no-store');
+    assert.equal(r.res.headers.get('x-exposure-budget'), '2000000/2500000');
+    assert.equal(r.calls.length, 2, 'claim + classify read, no compute');
+    assert.equal(totalChanges(db), before, 'a refusal writes 0 rows');
+    assert.equal(store.size, 0);
+    // The other search reconciles (say 200k): the retry is admitted.
+    db.prepare(`UPDATE holdings_pipeline_state SET value = ? WHERE key = ?`).run(JSON.stringify({ c: 2200000, f: {} }), todayKey());
+    assert.equal((await get(db, '/api/etf-exposure?stock=NVIDIA')).res.status, 200);
+  });
+});
+
+test('Sunday budget is 1.0M; Mon–Sat 2.5M (UTC weekday)', async () => {
+  for (const [iso, budget] of [[SUN, 1000000], [SAT, 2500000], [MON, 2500000], ['2026-12-06T23:59:59Z', 1000000], ['2026-12-07T00:00:00Z', 2500000]]) {
+    store.clear();
+    const db = makeDb();
+    await atTime(iso, async () => {
+      setMeter(db, todayKey(), budget - 1);
+      const ok = await get(db, '/api/etf-exposure?stock=NVIDIA');
+      assert.equal(ok.res.status, 200, iso);
+      assert.match(ok.res.headers.get('x-exposure-budget'), new RegExp(`/${budget}$`), iso);
+      setMeter(db, todayKey(), budget);
+      const no = await get(db, '/api/etf-exposure?stock=APPLE');
+      assert.equal(no.res.status, 503, iso);
+      assert.equal(body(no).error, 'exhausted', iso);
+      assert.equal(no.res.headers.get('x-exposure-budget'), `${budget}/${budget}`, iso);
+    });
+  }
+  // 1.0M on a Sunday is exhausted even though it would be fine on Saturday.
+  store.clear();
+  const db = makeDb();
+  await atTime(SUN, async () => { setMeter(db, todayKey(), 1200000); assert.equal(body(await get(db, '/api/etf-exposure?stock=NVIDIA')).error, 'exhausted'); });
+});
+
+test('sequential misses are never refused while committed < budget', async () => {
+  store.clear();
+  const db = makeDb();
+  await atTime(MON, async () => {
+    const env = envWith(db, { rows: 300000 });
+    const statuses = [];
+    for (let i = 0; i < 12; i++) {
+      const before = meter(db, todayKey()) ?? 0;
+      const r = await get(null, `/api/etf-exposure?stock=SEQ${i}`, { env });
+      statuses.push(r.res.status);
+      assert.equal(r.res.status, before < 2500000 ? 200 : 503, `miss ${i} at ${before}`);
+    }
+    assert.deepEqual(statuses, [200, 200, 200, 200, 200, 200, 200, 200, 200, 503, 503, 503], '0 … 2.4M admitted; 2.7M exhausted');
+  });
+});
+
+// N concurrent distinct misses; every admitted compute is held until all N claims have run.
+async function burst(db, n, rows, start) {
+  setMeter(db, todayKey(), start);
+  let claims = 0, release;
+  const gateP = new Promise((r) => { release = r; });
+  const fallback = setTimeout(() => release(), 1000);   // a build without claims never reaches n: fail, don't hang
+  gateP.then(() => clearTimeout(fallback));
+  const env = envWith(db, { rows, gate: () => gateP, onClaim: () => { if (++claims === n) setTimeout(release, 0); } });
+  const rs = await Promise.all(Array.from({ length: n }, (_, i) => get(null, `/api/etf-exposure?stock=BURST${start}X${i}`, { env })));
+  return { statuses: rs.map((r) => r.res.status), errors: rs.map((r) => (r.res.status === 503 ? body(r).error : null)), end: meter(db, todayKey()) };
+}
+
+test('concurrency: the review\'s 10 parallel broad misses (720k each) from 1,499,999 — 2 admitted, the rest busy, end ≤ budget + one reserve', async () => {
+  store.clear();
+  const db = makeDb();
+  await atTime(MON, async () => {
+    const r = await burst(db, 10, 720000, 1499999);
+    assert.equal(r.statuses.filter((s) => s === 200).length, 2, '⌈(2.5M − 1,499,999) / 750k⌉ = 2');
+    assert.deepEqual(r.errors.filter(Boolean), Array(8).fill('busy'), 'refused while claims were in flight → busy');
+    assert.equal(r.end, 1499999 + 2 * 720000, '2,939,999 (1e966fe: 8,699,999)');
+    assert.ok(r.end <= 2500000 + 750000);
+    assert.deepEqual(meterRow(db, todayKey()).f, {}, 'all claims reconciled');
+    const after = await get(db, '/api/etf-exposure?stock=AFTERBURST');
+    assert.equal(body(after).error, 'exhausted', 'once reconciled over budget → exhausted');
+  });
+});
+
+test('concurrency: admitted ≤ ⌈(budget − committed)/reserve⌉ and total ≤ budget + one reserve, for any N and start', async () => {
+  for (const n of [1, 3, 10, 25]) {
+    for (const start of [0, 1000000, 2249999, 2499999, 2500000]) {
+      store.clear();
+      const db = makeDb();
+      await atTime(MON, async () => {
+        const r = await burst(db, n, 750000, start);
+        const admitted = r.statuses.filter((s) => s === 200).length;
+        const bound = Math.max(0, Math.ceil((2500000 - start) / 750000));
+        assert.equal(admitted, Math.min(n, bound), `N=${n} start=${start}`);
+        assert.ok(r.end <= Math.max(start, 2500000 + 750000), `N=${n} start=${start}: end ${r.end}`);
+        assert.ok(r.statuses.every((s) => s === 200 || s === 503));
+      });
+    }
+  }
+  // Random actuals (≤ reserve) and random compute times, three overlapping waves: the bound still holds.
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  store.clear();
+  const db = makeDb();
+  await atTime(MON, async () => {
+    const env = envWith(db, { rows: () => Math.floor(rnd() * 750001), gate: () => new Promise((r) => setTimeout(r, Math.floor(rnd() * 5))) });
+    let admitted = 0;
+    for (let w = 0; w < 3; w++) {
+      const rs = await Promise.all(Array.from({ length: 20 }, (_, i) => get(null, `/api/etf-exposure?stock=WAVE${w}X${i}`, { env })));
+      admitted += rs.filter((r) => r.res.status === 200).length;
+      assert.ok(meter(db, todayKey()) <= 2500000 + 750000, `wave ${w}: ${meter(db, todayKey())}`);
+    }
+    assert.ok(admitted >= 4, `admitted ${admitted}`);
+    assert.deepEqual(meterRow(db, todayKey()).f, {});
+  });
+});
+
+test('stale claims expire: a claim never reconciled (isolate died) stops counting after 120 s', async () => {
+  store.clear();
+  const db = makeDb();
+  const T = Date.parse(MON);
+  setMeter(db, `exposure_meter_2026-12-07`, 1800000);
+  // A miss at T whose compute never returns (the isolate "dies" holding its claim).
+  await atTime(MON, async () => {
+    get(null, '/api/etf-exposure?stock=CRASHED', { env: envWith(db, { gate: () => new Promise(() => {}) }) });
+    await new Promise((r) => setTimeout(r, 5));
+  });
+  assert.equal(Object.keys(meterRow(db, 'exposure_meter_2026-12-07').f).length, 1, 'the dead claim is held');
+  for (const [dt, want] of [[60000, 'busy'], [119999, 'busy'], [120000, 200], [120001, 200]]) {
+    store.clear();
+    await atTime(new Date(T + dt).toISOString(), async () => {
+      const r = await get(db, `/api/etf-exposure?stock=AFTER${dt}`);
+      if (want === 200) {
+        assert.equal(r.res.status, 200, `+${dt} ms: admitted once the claim has expired`);
+        assert.ok(!Object.values(meterRow(db, 'exposure_meter_2026-12-07').f).some((c) => c[1] <= T + 120000), 'the expired claim is pruned');
+        setMeter(db, 'exposure_meter_2026-12-07', 1800000, { qdead: [750000, T + 120000] });   // restore for the next step
+      } else {
+        assert.equal(r.res.status, 503, `+${dt} ms`);
+        assert.equal(body(r).error, 'busy', `+${dt} ms: still live`);
+      }
+    });
+  }
+});
+
+test('fail closed: claim error, classify error and malformed meter values → 503 before any compute', async () => {
+  store.clear();
+  const db = makeDb();
+  await atTime(MON, async () => {
+    // Claim throws.
+    let calls = [];
+    let r = await get(null, '/api/etf-exposure?stock=NVIDIA', { env: { DB: failing(db, /json_group_object/, calls) } });
+    assert.equal(r.res.status, 503);
+    assert.match(body(r).error, /^busy: exposure search is unavailable/);
+    assert.equal(r.res.headers.get('retry-after'), '60');
+    assert.equal(calls.length, 0, 'nothing computed');
+    // Claim refused, classify read throws.
+    setMeter(db, todayKey(), 2600000);
+    calls = [];
+    r = await get(null, '/api/etf-exposure?stock=NVIDIA', { env: { DB: failing(db, /^SELECT value FROM holdings_pipeline_state/, calls) } });
+    assert.equal(r.res.status, 503);
+    assert.match(body(r).error, /^busy: exposure search is unavailable/);
+    assert.equal(calls.length, 1, 'only the (refused) claim ran');
+    // Malformed stored values.
+    for (const bad of ['abc', '', '123', 'null', '[]', '{"c":"x","f":{}}', '{"c":-5,"f":{}}', '{"c":1.5e7}', '{"f":{}}', '{"c":0,"f":"x"}', '{"c":0,"f":[1]}']) {
+      db.prepare(`INSERT OR REPLACE INTO holdings_pipeline_state (key, value) VALUES (?, ?)`).run(todayKey(), bad);
+      calls = [];
+      r = await get(null, '/api/etf-exposure?stock=NVIDIA', { env: { DB: d1(db, calls) } });
+      assert.equal(r.res.status, 503, `value ${JSON.stringify(bad)}`);
+      assert.ok(!calls.some((c) => /AS MATERIALIZED/.test(c.sql)), `value ${JSON.stringify(bad)}: not computed`);
+      if (bad !== '{"c":1.5e7}') assert.match(body(r).error, /^busy: exposure search is unavailable/, `value ${JSON.stringify(bad)}`);
+    }
+    assert.equal(store.size, 0);
+  });
+});
+
+test('a cache hit is served even when over budget or when the meter cannot be read', async () => {
   store.clear();
   const db = makeDb();
   const a = await get(db, '/api/etf-exposure?stock=NVIDIA&meta=fc');
@@ -302,7 +540,6 @@ test('(b′) a cache hit is served even when over budget or when the counter can
   assert.equal(b.res.headers.get('x-exposure-cache'), 'hit');
   assert.equal(b.text, a.text);
   assert.equal(b.calls.length, 0);
-  // Counter unreadable: hit still served; a miss is refused with 503 before any compute.
   const calls = [];
   const env = { DB: failing(db, /holdings_pipeline_state/, calls) };
   const c = await get(null, '/api/etf-exposure?stock=NVIDIA&meta=fc', { env });
@@ -317,11 +554,11 @@ test('(b′) a cache hit is served even when over budget or when the counter can
   assert.equal(store.size, 1, 'only the earlier 200 is cached');
 });
 
-test('(b′) UPSERT failure: 503, nothing served or cached; this isolate refuses misses until 00:00 UTC, then recovers', async () => {
+test('reconcile failure: 503, nothing served or cached; this isolate refuses misses until 00:00 UTC, then recovers', async () => {
   store.clear();
   const db = makeDb();
   await atTime('2026-01-10T12:00:00Z', async () => {
-    const r = await get(null, '/api/etf-exposure?stock=NVIDIA', { env: { DB: failing(db, /^\s*INSERT INTO holdings_pipeline_state/) } });
+    const r = await get(null, '/api/etf-exposure?stock=NVIDIA', { env: { DB: failing(db, /json_remove/) } });
     assert.equal(r.res.status, 503);
     assert.equal(r.res.headers.get('retry-after'), String(12 * 3600));
     assert.equal(store.size, 0);
@@ -333,27 +570,29 @@ test('(b′) UPSERT failure: 503, nothing served or cached; this isolate refuses
   await atTime('2026-01-11T00:00:01Z', async () => {
     const r = await get(db, '/api/etf-exposure?stock=APPLE');
     assert.equal(r.res.status, 200, 'the latch ends at 00:00 UTC');
-    assert.ok(meter(db, 'exposure_rows_2026-01-11') > 0);
+    assert.ok(meter(db, 'exposure_meter_2026-01-11') > 0);
   });
 });
 
-test('(b′) day rollover: a new UTC day uses a new key, so yesterday\'s exhausted budget no longer applies', async () => {
+test('day rollover: a new UTC day uses a new key, so yesterday\'s exhausted budget no longer applies', async () => {
   store.clear();
   const db = makeDb();
-  await atTime('2026-03-01T23:59:59Z', async () => {
-    setMeter(db, 'exposure_rows_2026-03-01', 1600000);
+  await atTime('2026-03-01T23:59:59Z', async () => {   // a Sunday (1.0M)
+    setMeter(db, 'exposure_meter_2026-03-01', 1600000);
     const r = await get(db, '/api/etf-exposure?stock=NVIDIA');
     assert.equal(r.res.status, 503);
+    assert.equal(body(r).error, 'exhausted');
+    assert.equal(body(r).resumesAt, '2026-03-02T00:00:00.000Z');
     assert.equal(r.res.headers.get('retry-after'), '1');
   });
   await atTime('2026-03-02T00:00:01Z', async () => {
     const r = await get(db, '/api/etf-exposure?stock=NVIDIA');
     assert.equal(r.res.status, 200);
-    const used = meter(db, 'exposure_rows_2026-03-02');
+    const used = meter(db, 'exposure_meter_2026-03-02');
     assert.ok(used > 0 && used < 1000);
-    assert.equal(r.res.headers.get('x-exposure-budget'), `${used}/1500000`);
+    assert.equal(r.res.headers.get('x-exposure-budget'), `${used}/2500000`);
   });
-  assert.equal(meter(db, 'exposure_rows_2026-03-01'), 1600000, 'yesterday untouched');
+  assert.equal(meter(db, 'exposure_meter_2026-03-01'), 1600000, 'yesterday untouched');
 });
 
 // F1: count the trend candidates the statement the handler issued would read (its CTEs up to cand).
@@ -410,7 +649,7 @@ test('F2: smart apostrophes (U+2018, U+2019, U+02BC) are accepted and keyed as \
   const a = await get(db, `/api/etf-exposure?stock=${encodeURIComponent('L’OREAL')}`);
   assert.equal(a.res.status, 200);
   assert.equal(body(a).query, "L'OREAL");
-  assert.deepEqual([...store.keys()], ["https://meridian-cache/etf-exposure/x2/stock/L'OREAL/50/plain"]);
+  assert.deepEqual([...store.keys()], ["https://meridian-cache/etf-exposure/x3/stock/L'OREAL/50/plain"]);
   for (const s of ["L'OREAL", 'l‘oreal', 'LʼOREAL']) {
     const r = await get(db, `/api/etf-exposure?stock=${encodeURIComponent(s)}`);
     assert.equal(r.res.headers.get('x-exposure-cache'), 'hit', s);
@@ -418,7 +657,7 @@ test('F2: smart apostrophes (U+2018, U+2019, U+02BC) are accepted and keyed as \
   const o = await get(db, `/api/etf-exposure?stock=${encodeURIComponent('O’REILLY')}`);
   assert.equal(o.res.status, 200);
   assert.equal(body(o).query, "O'REILLY");
-  assert.ok(store.has("https://meridian-cache/etf-exposure/x2/stock/O'REILLY/50/plain"));
+  assert.ok(store.has("https://meridian-cache/etf-exposure/x3/stock/O'REILLY/50/plain"));
   assert.equal(store.size, 2);
   // Other typographic quotes stay refused.
   assert.equal((await get(db, `/api/etf-exposure?stock=${encodeURIComponent('“NVIDIA”')}`)).res.status, 400);

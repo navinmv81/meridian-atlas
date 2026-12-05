@@ -1,0 +1,63 @@
+{
+  "packet": "MA-DEC-ETF.EXPOSURE2.REVIEW",
+  "title": "Independent review of the exposure read budget, CUSIP bound and apostrophe fix",
+  "state": "DECISION_NEEDED",
+  "phase": "REVIEW",
+  "rev": 5,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "REVIEW-A / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Architect (REVIEW-A) — report only",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-ETF.EXPOSURE2.REVIEW_Control_v1.md",
+    "sha256": "a96ed33efbd95f15642d331b1ef98fd1577cacedc2e97a5a79a5a9863a49cc67"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-ETF.EXPOSURE2.REVIEW_Task_v1.md",
+    "sha256": "4354a73be1e6b1dd9419846dfdabf30a73d5dd4e48b1a6ac36c805a57dc677e3"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-ETF.EXPOSURE2.REVIEW_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "reviews": [
+    "MA-DEC-ETF.EXPOSURE2"
+  ],
+  "reviewer": "—",
+  "next_gate": "Founder: R1 decision (reserve-before-compute)",
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "light",
+  "updated": "2026-12-04T21:17:51Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-04T20:47Z",
+    "words": "approve MA-DEC-ETF.EXPOSURE2.REVIEW",
+    "control_sha256": "a96ed33efbd95f15642d331b1ef98fd1577cacedc2e97a5a79a5a9863a49cc67",
+    "task_sha256": "4354a73be1e6b1dd9419846dfdabf30a73d5dd4e48b1a6ac36c805a57dc677e3",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261204T204730Z-ba68",
+    "mode": "interactive",
+    "session_id": "fbcaa2bf-d980-4275-bf01-31981b208717",
+    "started": "2026-12-04T20:47:30Z",
+    "ended_by_session": "fbcaa2bf-d980-4275-bf01-31981b208717",
+    "ended": "2026-12-04T20:57:56Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-ETF.EXPOSURE2.REVIEW_Report.md",
+    "report_sha256": "3ce2a244d0c36fa0ad1c775d255814d6dea2ba27c31c79a9729740d324273aff"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1204-6.",
+  "main_lane_verification": {
+    "at": "2026-12-04T21:17:51Z",
+    "result": "0 scope violations; report 3ce2a244…; verdict NEEDS_FOUNDER_DECISION on R1 (concurrent misses unbounded; 10 parallel broad misses at 1,499,999 → 8,699,999 > 5M); build otherwise correct; ETF PL SIGNED WITH CONDITIONS"
+  }
+}
