@@ -83,3 +83,15 @@ test('N1 (2) a throw from now(), or from ctx.waitUntil, also returns false', () 
     assert.equal(M.deadmanPing(ON, ctx, { fetchImpl: async () => new Response('{}') }), true, 'the normal path still sends');
   } finally { console.log = orig; }
 });
+
+// MA-DEC-PREFLIGHT2 N3 (PREFLIGHT.REVIEW §4): a 3xx whose body is valid-looking JSON. Here r.json() succeeds and the
+// body passes the ok/rowsWritten checks, so only the !r.ok check makes it null: the test pins that check itself.
+test('F3 (5) a 3xx with a valid-looking JSON body still reads as "no data" on the binding and URL paths', async () => {
+  const body = JSON.stringify({ ok: true, rowsWritten: 1234 });
+  for (const status of [301, 302, 303, 307, 308]) {
+    const a = () => new Response(body, { status, headers: { 'content-type': 'application/json', location: 'https://team.cloudflareaccess.com/cdn-cgi/access/login' } });
+    assert.equal(await a().json().then(d => d.rowsWritten), 1234, 'the body itself parses and would pass the body checks');
+    assert.equal(await M.analyticsWritesToday({ OPS: recorder(a) }), null, `binding: ${status}`);
+    assert.equal(await M.analyticsWritesToday({ OPS_D1_TODAY_URL: URL_ }, recorder(a).fetch), null, `url: ${status}`);
+  }
+});

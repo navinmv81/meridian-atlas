@@ -1,0 +1,94 @@
+{
+  "packet": "MA-DEC-PREFLIGHT",
+  "title": "Code fixes required before go-live (R1, R2, F1, F3, SECURE N1) — build only",
+  "state": "CLOSED",
+  "phase": "BUILD",
+  "rev": 7,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-ENG / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Engineering Lead",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-PREFLIGHT_Control_v1.md",
+    "sha256": "8313efb29b4fd14a96969b44f3e4d3d283267eae5d2c149537f58357ad16a4b8"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-PREFLIGHT_Task_v1.md",
+    "sha256": "aea59974d8a8a4667720e19bbfff397c90b2a3ff15d742132ea16bb680b0b368"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "App/ETF Refresh/src/holdings-pipeline.js",
+      "App/ETF Refresh/tests/",
+      "App/ETF Refresh/uit/tests/uit-build.test.mjs",
+      "App/Ops/src/lateness.js",
+      "App/Ops/src/sweep-ext.js",
+      "App/Ops/src/etf-cycle.js",
+      "App/Ops/tests/",
+      "App/Corporate Atlas/src/entities-enrich.js",
+      "App/Corporate Atlas/wrangler-entities-enrich.toml",
+      "App/Corporate Atlas/tests/",
+      "claude/packets/MA-DEC-PREFLIGHT_Control_v1.md",
+      "claude/packets/MA-DEC-PREFLIGHT_Task_v1.md",
+      "claude/packets/MA-DEC-PREFLIGHT_Report.md",
+      "claude/December_Decisions_Log.md",
+      "claude/packets/MA-DEC-HLD.DAYS.REVIEW_Control_v1.md",
+      "claude/packets/MA-DEC-HLD.DAYS.REVIEW_Report.md",
+      "claude/packets/MA-DEC-HLD.DAYS.REVIEW_Status.json",
+      "claude/packets/MA-DEC-HLD.DAYS.REVIEW_Task_v1.md",
+      "claude/packets/MA-DEC-HLD.DAYS_Report.md",
+      "claude/packets/MA-DEC-HLD.DAYS_Status.json"
+    ],
+    "allow_commits": true,
+    "allow_push": true
+  },
+  "requirements": [
+    "DAYS.REVIEW R1, R2, F1, F3",
+    "SECURE.REVIEW N1"
+  ],
+  "reviewer": "MA-DEC-PREFLIGHT.REVIEW",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "heavy",
+  "updated": "2026-12-06T10:09:46Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-06T08:45:00Z",
+    "words": "approve MA-DEC-PREFLIGHT",
+    "control_sha256": "8313efb29b4fd14a96969b44f3e4d3d283267eae5d2c149537f58357ad16a4b8",
+    "task_sha256": "aea59974d8a8a4667720e19bbfff397c90b2a3ff15d742132ea16bb680b0b368",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261206T084552Z-32e3",
+    "mode": "interactive",
+    "session_id": "737bcf6a-fde8-465b-babd-4fe3e9c5bf62",
+    "started": "2026-12-06T08:45:52Z",
+    "ended_by_session": "737bcf6a-fde8-465b-babd-4fe3e9c5bf62",
+    "ended": "2026-12-06T08:59:33Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-PREFLIGHT_Report.md",
+    "report_sha256": "ee175c87cab581e435bf4472c4e0a8db208a5e4deb340872586f632c9b4cc5ed"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1206-1.",
+  "main_lane_verification": {
+    "at": "2026-12-06T09:50:00Z",
+    "result": "HEAD=origin=ce2a544 (parent a3473f1); 23 files, all in allowed paths or pinned records; report ee175c87…; no locks; nothing deployed; no D1"
+  },
+  "review": {
+    "by": "MA-DEC-PREFLIGHT.REVIEW (Architect + ETF/Entities/Ops view)",
+    "verdict": "PASS_WITH_NOTES",
+    "report_sha256_prefix": "35ae2d39bbb0",
+    "go_live_conditions": "C1 EXPLAIN of R1 COUNT and chunk DELETE at step 0 (non-Sunday; SCAN → stop before step 4); C2 enrich deploy outside 05:50–07:10Z and output lists env.OPS; C3 fixed in MA-DEC-PREFLIGHT2",
+    "notes": "N1–N3 tests (PREFLIGHT2); N4 false job_frozen after R1 budget-stop (PREFLIGHT2); N5 nit; N6 watch expbf cost vs 15k margin 1,200; N7 call bound wording",
+    "copied_by": "Main Lane",
+    "at": "2026-12-06T10:09:46Z"
+  },
+  "closed_at": "2026-12-06T10:09:46Z",
+  "outcome": "ce2a544 reviewed PASS_WITH_NOTES; C3 → PREFLIGHT2; ships in go-live"
+}

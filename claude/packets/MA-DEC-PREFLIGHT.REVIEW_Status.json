@@ -1,0 +1,65 @@
+{
+  "packet": "MA-DEC-PREFLIGHT.REVIEW",
+  "title": "Independent review of ce2a544 (pre-go-live fixes)",
+  "state": "CLOSED",
+  "phase": "REVIEW",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-REV / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Reviewer (report only)",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-PREFLIGHT.REVIEW_Control_v1.md",
+    "sha256": "30819c024454902677e5c396505115f92082c8384ae778c62c295dfe071de5b0"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-PREFLIGHT.REVIEW_Task_v1.md",
+    "sha256": "2eefbd9908dc60eeebad0d91212a9d168ca01a715e3c25463dbe4e7c676ad47c"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-PREFLIGHT.REVIEW_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "requirements": [
+    "Review of MA-DEC-PREFLIGHT"
+  ],
+  "reviewer": "Main Lane verification",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-06T10:09:46Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-06T09:48:00Z",
+    "words": "approve MA-DEC-PREFLIGHT.REVIEW",
+    "control_sha256": "30819c024454902677e5c396505115f92082c8384ae778c62c295dfe071de5b0",
+    "task_sha256": "2eefbd9908dc60eeebad0d91212a9d168ca01a715e3c25463dbe4e7c676ad47c",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261206T094833Z-07a6",
+    "mode": "interactive",
+    "session_id": "b67ef4ee-d34c-490c-972f-166acad06c42",
+    "started": "2026-12-06T09:48:33Z",
+    "ended_by_session": "b67ef4ee-d34c-490c-972f-166acad06c42",
+    "ended": "2026-12-06T09:55:27Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-PREFLIGHT.REVIEW_Report.md",
+    "report_sha256": "35ae2d39bbb0d3ec26cd1b9b4c40029bd2c23a07d4cf1805c3afb15417495a40"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1206-2.",
+  "main_lane_verification": {
+    "at": "2026-12-06T10:09:46Z",
+    "result": "report only; HEAD unchanged ce2a544; no locks"
+  },
+  "closed_at": "2026-12-06T10:09:46Z",
+  "outcome": "PASS_WITH_NOTES; C1–C3; N1–N7"
+}

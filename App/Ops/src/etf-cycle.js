@@ -8,7 +8,7 @@
 //       seen use the mean observed cost. Warn (budget_risk sev3) when the prediction leaves < 5,000 under the
 //       holdings 80k guard (reading of §9's "prediction + baseline headroom < 5,000").
 
-import { tierProgress } from './lateness.js';   // MA-DEC-PREFLIGHT F1: the shared tier-progress rule (pure, Ops)
+import { tierProgress, staleDeleteProgress } from './lateness.js';   // MA-DEC-PREFLIGHT F1 / PREFLIGHT2 N4: shared progress rules (pure, Ops)
 
 export const HOLDINGS_JOB = 'cf.meridian-holdings';
 const GUARD = 80000, MARGIN = 5000, WEEK = 7 * 86400000;
@@ -27,7 +27,8 @@ export function cycleFrom(rows, nowMs) {
   const latestRun = ends.find(r => r.event_type === 'success' || r.event_type === 'partial');
   // MA-DEC-PREFLIGHT F1: a tier run that finished a fund is progress, not frozen.
   const frozen = !!latestRun && latestRun.cursor_before != null && latestRun.cursor_before === latestRun.cursor_after && !heldWithProgress(latestRun.d) &&
-    !tierProgress(latestRun.d, latestRun.items_progressed);
+    !tierProgress(latestRun.d, latestRun.items_progressed) &&
+    !staleDeleteProgress(latestRun.d);   // MA-DEC-PREFLIGHT2 N4: a run that deleted stale rows is progress too
   const cost = new Map();                                      // newest observation wins
   for (const r of [...ends].reverse()) for (const x of r.d.per_etf || []) if (Number.isInteger(x.w) && x.w >= 0) cost.set(x.t, x.w);
   const mean = cost.size ? Math.round([...cost.values()].reduce((a, b) => a + b, 0) / cost.size) : null;

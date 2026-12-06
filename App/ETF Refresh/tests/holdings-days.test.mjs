@@ -330,9 +330,9 @@ function orphans(w, ticker, n, month = '2026-09') {
 const rowsOfMonth = (w, ticker, month = '2026-09') => w.d1.backing.prepare(`SELECT COUNT(*) n FROM fund_holdings_monthly WHERE series_id = ? AND report_month = ?`).get(S(ticker), month).n;
 // rows_written of each stale-row DELETE × k: a meter that undercounts the per-row estimate, so the between-chunk guard decides.
 function inflateDeletes(d1, k) {
-  const wrap = (st, sql) => ({ bind: (...q) => wrap(st.bind(...q), sql), first: (c) => st.first(c), all: () => st.all(),
+  const wrap = (st, sql) => ({ _st: st, bind: (...q) => wrap(st.bind(...q), sql), first: (c) => st.first(c), all: () => st.all(),
     run: async () => { const r = await st.run(); return ORPHAN_ROWS_DEL.test(sql.replace(/\s+/g, ' ').trim()) ? { ...r, meta: { ...r.meta, rows_written: r.meta.rows_written * k } } : r; } });
-  return { ...d1, prepare: (q) => wrap(d1.prepare(q), q), batch: (l) => d1.batch(l) };
+  return { ...d1, prepare: (q) => wrap(d1.prepare(q), q), batch: (l) => d1.batch(l.map(x => x._st)) };   // PREFLIGHT2: unwrap, so inserts run
 }
 
 test('PREFLIGHT R1 (1) the next chunk over the remaining budget: nothing deleted, no key, no hold or stall; the cursor stays', async () => {
@@ -425,4 +425,123 @@ test('PREFLIGHT R1 (4) a tier fund stopped by the stale-row pre-check is not mar
   const n = await w.run(FRI);
   assert.deepEqual(n.r.tier, ['TOP']);
   assert.equal(w.newest(S('TOP')), '2026-09');
+});
+
+// ── MA-DEC-PREFLIGHT2 (PREFLIGHT.REVIEW C3, N1, N2, N4): R1 ends on a re-count; boundary and post-chunk guard pinned ──
+// A D1 whose stale-row DELETE reports a wrong meta.changes. noop: the DELETE does not run at all (rows stay), and
+// reports rows_written 0. Bounded: a loop that never ends would throw here instead of hanging the suite.
+function lyingDeletes(d1, changesOf, { noop = false } = {}) {
+  let calls = 0;
+  const wrap = (st, sql) => ({ _st: st, bind: (...q) => wrap(st.bind(...q), sql), first: (c) => st.first(c), all: () => st.all(),
+    run: async () => {
+      if (!ORPHAN_ROWS_DEL.test(sql.replace(/\s+/g, ' ').trim())) return st.run();
+      if (++calls > 50) throw new Error('stale-row delete loop did not terminate');
+      if (noop) return { success: true, meta: { changes: changesOf(0), rows_written: 0 } };
+      const r = await st.run();
+      return { ...r, meta: { ...r.meta, changes: changesOf(r.meta.changes) } };
+    } });
+  return { db: { ...d1, prepare: (q) => wrap(d1.prepare(q), q), batch: (l) => d1.batch(l.map(x => x._st)) }, calls: () => calls };
+}
+const firstIdx = (ops, re) => ops.findIndex(o => re.test(o.sql));
+const lastIdx = (ops, re) => ops.reduce((a, o, i) => (re.test(o.sql) ? i : a), -1);
+
+test('PREFLIGHT2 C3 (1) D1 under-reports changes (0): the re-count keeps deleting; no insert while stale rows remain; no duplicates', async () => {
+  const w = world([{ ticker: 'ORP', rows: 3 }]);
+  orphans(w, 'ORP', 2500);
+  const from = w.d1.log.length;
+  const { r } = await w.run(WED, { db: lyingDeletes(w.d1, () => 0).db });
+  const ops = w.d1.log.slice(from);
+  assert.ok(lastIdx(ops, ORPHAN_ROWS_DEL) < firstIdx(ops, ROW_INSERT), 'every stale-row DELETE before the first insert');
+  assert.equal(rowsOfMonth(w, 'ORP'), 3, 'only the fresh rows: no stale row left next to them');
+  assert.equal(w.newest(S('ORP')), '2026-09', 'header written once the month is clean');
+  assert.equal(r.held, null);
+  assert.equal(r.stale_rows_deleted, 2500, 'deleted rows counted from the re-count, not from meta.changes');
+});
+
+test('PREFLIGHT2 C3 (2) D1 over-reports changes: the re-count finds the rows left and deletes them before any insert', async () => {
+  const w = world([{ ticker: 'ORP', rows: 3 }]);
+  orphans(w, 'ORP', 2500);
+  const from = w.d1.log.length;
+  const { r } = await w.run(WED, { db: lyingDeletes(w.d1, () => 5000).db });
+  const ops = w.d1.log.slice(from);
+  assert.ok(lastIdx(ops, ORPHAN_ROWS_DEL) < firstIdx(ops, ROW_INSERT), 'every stale-row DELETE before the first insert');
+  assert.equal(rowsOfMonth(w, 'ORP'), 3);
+  assert.equal(w.newest(S('ORP')), '2026-09');
+  assert.equal(r.stale_rows_deleted, 2500);
+});
+
+test('PREFLIGHT2 C3 (3) rows left after a pass that removed none (changes 0 or over-reported): no insert, no header, no key', async () => {
+  for (const lie of [() => 0, () => 1000]) {
+    const w = world([{ ticker: 'ORP', rows: 3 }, { ticker: 'NXT' }]);
+    orphans(w, 'ORP', 2000);
+    const L = lyingDeletes(w.d1, lie, { noop: true });
+    const from = w.d1.log.length;
+    const { r, efts } = await w.run(WED, { db: L.db });
+    const ops = w.d1.log.slice(from);
+    assert.ok(L.calls() >= 1 && L.calls() <= 2, `one delete pass (≤ 2,000 counted rows → ≤ 2 chunks), then the re-count shows no progress and the run stops: ${L.calls()}`);
+    assert.equal(ops.filter(o => ROW_INSERT.test(o.sql)).length, 0, 'no insert');
+    assert.equal(ops.filter(o => /^INSERT OR REPLACE INTO fund_snapshot_monthly\b/.test(o.sql)).length, 0, 'no header');
+    assert.equal(rowsOfMonth(w, 'ORP'), 2000, 'the stale rows are still there, alone');
+    assert.equal(w.newest(S('ORP')), null, 'month unserved');
+    assert.equal(w.state()['offset_ORP_2026-09'], undefined, 'no resume key: the next visit is a first visit');
+    assert.equal(r.held, null);
+    assert.deepEqual(efts, [S('ORP')], 'treated as the write guard: no new fund started');
+    assert.equal(r.stale_rows_deleted, 0);
+  }
+});
+
+test('PREFLIGHT2 N1 the post-chunk guard after the LAST chunk: budget-stopped, no insert, no key (not a resume-key hold)', async () => {
+  const w = world([{ ticker: 'ORP', rows: 3 }, { ticker: 'NXT' }]);
+  orphans(w, 'ORP', 500);                                    // one chunk: it is also the last
+  w.set(counterKey(WED), 55000 - 5001);                      // pre-check: 49,999 + 500 × 10 = 54,999 < 55,000 → delete
+  const from = w.d1.log.length;
+  const { r, efts } = await w.run(WED, { db: inflateDeletes(w.d1, 20) });   // real cost 10,000 → 59,999 ≥ 55,000
+  const ops = w.d1.log.slice(from);
+  assert.equal(ops.filter(o => ORPHAN_ROWS_DEL.test(o.sql)).length, 1);
+  assert.equal(rowsOfMonth(w, 'ORP'), 0, 'the stale rows are gone');
+  assert.equal(ops.filter(o => ROW_INSERT.test(o.sql)).length, 0, 'no insert batch after the guard tripped');
+  assert.equal(w.state()['offset_ORP_2026-09'], undefined, 'budget-stopped, not a saved resume key');
+  assert.equal(r.held, null, 'not held');
+  assert.deepEqual(efts, [S('ORP')]);
+  assert.equal(r.stale_rows_deleted, 500);
+});
+
+test('PREFLIGHT2 N2 R1 pre-check boundary: writes + chunk × 10 = limit stops; one below deletes', async () => {
+  // Exactly at the limit: 45,000 + 1,000 × 10 = 55,000 ≥ 55,000 → nothing deleted.
+  let w = world([{ ticker: 'ORP', rows: 3 }]);
+  orphans(w, 'ORP', 1000);
+  w.set(counterKey(WED), 45000);
+  let from = w.d1.log.length;
+  await w.run(WED);
+  assert.equal(w.d1.log.slice(from).filter(o => ORPHAN_ROWS_DEL.test(o.sql)).length, 0, 'at the limit: stop');
+  assert.equal(rowsOfMonth(w, 'ORP'), 1000);
+  // One below: 44,999 + 10,000 = 54,999 < 55,000 → the chunk is deleted.
+  w = world([{ ticker: 'ORP', rows: 3 }]);
+  orphans(w, 'ORP', 1000);
+  w.set(counterKey(WED), 44999);
+  from = w.d1.log.length;
+  await w.run(WED);
+  assert.equal(w.d1.log.slice(from).filter(o => ORPHAN_ROWS_DEL.test(o.sql)).length, 1, 'one below: delete');
+  assert.equal(rowsOfMonth(w, 'ORP'), 3);
+});
+
+test('PREFLIGHT2 N4 a run that only deleted stale rows reports detail.stale_rows_deleted (items_progressed stays 0)', async () => {
+  // R1 (3)(a): one chunk deleted at its real cost, then the pre-check stops the run.
+  const w = world([{ ticker: 'ORP', rows: 3 }, { ticker: 'NXT' }]);
+  orphans(w, 'ORP', 2500);
+  w.set(counterKey(WED), 40000);
+  const { r } = await w.run(WED, { db: inflateDeletes(w.d1, 10) });
+  assert.equal(r.stale_rows_deleted, 1000);
+  const [type, ev] = P.holdingsEvent(r);
+  assert.equal(type, 'partial');
+  assert.equal(ev.items_progressed, 0, 'no fund finished');
+  assert.equal(ev.detail.stale_rows_deleted, 1000, 'the delete is reported as progress');
+  assert.ok(JSON.stringify(ev.detail).length <= 2048, 'detail stays ≤ 2 KB');
+  // A stop before any chunk deleted nothing: no field (and so no progress claim).
+  const v = world([{ ticker: 'ORP', rows: 3 }]);
+  orphans(v, 'ORP', 2000);
+  v.set(counterKey(WED), 55000 - 8000);
+  const s = await v.run(WED);
+  assert.equal(s.r.stale_rows_deleted, 0);
+  assert.equal(P.holdingsEvent(s.r)[1].detail.stale_rows_deleted, undefined);
 });

@@ -174,7 +174,8 @@ export function groupRuns(rows) {
       held,
       held_w: heldEntry ? heldEntry.w ?? null : null,
       stalled: !!detail.stalled,
-      tier_progress: tierProgress(detail, run.end ? run.end.items_progressed : null)
+      tier_progress: tierProgress(detail, run.end ? run.end.items_progressed : null),
+      stale_progress: staleDeleteProgress(run.end ? parseDetail(run.end.detail) : null)
     };
   }).sort((a, b) => a.startedMs - b.startedMs);
 }
@@ -198,7 +199,13 @@ const heldWithProgress = r => !!r.held && r.held_w > 0 && !r.stalled;
 export function tierProgress(detail, itemsProgressed) {
   return !!detail && Array.isArray(detail.tier) && detail.tier.length > 0 && Number(itemsProgressed) > 0;
 }
-const progressRun = r => heldWithProgress(r) || !!r.tier_progress;
+// MA-DEC-PREFLIGHT2 N4 (PREFLIGHT.REVIEW §4): a holdings run that deleted stale rows of a month (heartbeat
+// detail.stale_rows_deleted > 0, the R1 first-visit delete) made progress, even when it budget-stopped before any fund
+// finished (items_progressed 0) and the cursor did not move. Shared by the same three sites as tierProgress(). Pure.
+export function staleDeleteProgress(detail) {
+  return !!detail && Number(detail.stale_rows_deleted) > 0;
+}
+const progressRun = r => heldWithProgress(r) || !!r.tier_progress || !!r.stale_progress;
 
 // Per-job state: frozen when the last 3 ended success/partial runs share the same
 // non-null cursor_after, or the latest one attempted > 0 and progressed = 0 (F4).

@@ -219,6 +219,7 @@ export async function runHoldingsPipeline(env, { measure = false, now = new Date
   const tierVisited = [];          // tickers the tier phase started
   let progressed = 0;              // distinct funds finished this run (done, no filings, errored, stalled)
   let passedDone = 0;              // cursor positions passed because the tier phase finished them this run
+  let staleRowsDeleted = 0;        // MA-DEC-PREFLIGHT2 N4: stale rows the R1 first-visit delete removed this run
 
   // One fund, either phase: per-ETF guard → process. Returns 'budget' | 'held' | 'done' | 'error'.
   const visit = async (etf, tier) => {
@@ -235,6 +236,7 @@ export async function runHoldingsPipeline(env, { measure = false, now = new Date
     perEtf.push({ t: etf.ticker, before: writesBeforeEtf, w: null });
     try {
       const res = await processEtfHoldings(db, etf, budget);
+      staleRowsDeleted += res.staleDeleted || 0;
       if (res.budgetStopped) return 'budget';   // MA-DEC-PREFLIGHT R1: the stale-row delete hit the guard
       if (!res.done) {
         // MA-DEC-HLD.CURSOR item 2: a partial fund ends the batch. It has a saved resume key
@@ -362,7 +364,9 @@ export async function runHoldingsPipeline(env, { measure = false, now = new Date
            // MA-DEC-HLD.CURSOR: what the cursor did this run (items 1–4).
            held: held ? held.etf.ticker : null, stalled, no_filings: noFilings, cursor_fallback: cursorFallback,
            // MA-DEC-HLD.DAYS: tier funds started this run (≤ TIER_MAX_PER_RUN).
-           tier: tierVisited };
+           tier: tierVisited,
+           // MA-DEC-PREFLIGHT2 N4: a run that only deleted stale rows (R1 budget-stop) still made progress.
+           stale_rows_deleted: staleRowsDeleted };
 }
 
 // ── MA-DEC-HLD.DAYS: tiering helpers (pure) ───────────────────────────────────────────────────────────────────
@@ -551,25 +555,26 @@ async function processEtfHoldings(db, etf, budget = budgetFor()) {
     // A surrogate key never appears in the XML: check the filing is this trust's instead (MA-DEC-HLD.UIT).
     if (keyCik ? !surrogateXmlMatches(xml, keyCik) : !xml.includes(series_id)) continue;
 
-    const { done, nextOffset, budgetStopped } = await storeHoldings(
+    const { done, nextOffset, budgetStopped, staleDeleted = 0 } = await storeHoldings(
       db, series_id, ticker, reportMonth, fileDate, xml, insertOffset, budget
     );
 
     // MA-DEC-PREFLIGHT R1: stopped before (or while) deleting stale rows. No key is saved, so the next visit is a
     // first visit again (it re-counts what is left); the run treats it as the write guard (no hold, no stall count).
-    if (budgetStopped) return { done: false, rows: 0, noFilings: false, budgetStopped: true };
+    // MA-DEC-PREFLIGHT2 N4: staleDeleted (rows the first-visit delete removed) is passed up as progress on every path.
+    if (budgetStopped) return { done: false, rows: 0, noFilings: false, budgetStopped: true, staleDeleted };
 
     if (done) {
       // Clear the resume offset key — this ETF/month is complete
       await db.prepare(
         `DELETE FROM holdings_pipeline_state WHERE key = ?`
       ).bind(offsetKey).run();
-      return { done: true, rows: nextOffset - insertOffset, noFilings: false };
+      return { done: true, rows: nextOffset - insertOffset, noFilings: false, staleDeleted };
     } else {
       // Save progress so the next cron cycle resumes from here
       await setPipelineState(db, offsetKey, nextOffset.toString());
       console.log(`${ticker} ${reportMonth}: inserted up to row ${nextOffset}, will resume next cycle`);
-      return { done: false, rows: nextOffset - insertOffset, noFilings: false };
+      return { done: false, rows: nextOffset - insertOffset, noFilings: false, staleDeleted };
     }
   }
 
@@ -711,46 +716,72 @@ export async function storeHoldings(db, series_id, ticker, reportMonth, fileDate
   // guard is checked again. No key is saved on a stop, so the next visit is a first visit: it re-counts what is left.
   // The check is per chunk, not for all n rows at once: n × 10 for 8,800 rows is 88,000, over every day's limit, so
   // an all-at-once check would stop on that fund on every run for good.
+  // MA-DEC-PREFLIGHT2 C3 (PREFLIGHT.REVIEW §3): the loop ends on a re-count, not on meta.changes (D1's self-reported
+  // changes were wrong in MA-SEP-003/007). meta.changes only shortens a pass; after each pass the (series, month) COUNT
+  // is re-run, and while it is > 0 another pass runs under the same per-chunk pre-check. A pass that leaves the count
+  // where it was (nothing deleted) returns budgetStopped: never insert, never write a header, while stale rows remain.
+  // N4: the rows actually deleted (first count − last count) are returned as staleDeleted, so a run that only deleted
+  // reports progress (heartbeat detail.stale_rows_deleted) and is not judged frozen by Ops.
+  let staleDeleted = 0;
   if (insertOffset === 0) {
-    const stale = await db.prepare(`
+    const countStale = async () => (await db.prepare(`
       SELECT COUNT(*) AS n FROM fund_holdings_monthly WHERE series_id = ? AND report_month = ?
-    `).bind(series_id, reportMonth).first();
-    let staleLeft = stale?.n || 0;
+    `).bind(series_id, reportMonth).first())?.n || 0;
+    const staleFirst = await countStale();
+    let staleLeft = staleFirst;
     let writesSoFar = await getTodayWriteCount(db, budget.day);
     let pending = null;   // header delete rows_written, counted with the first chunk (null: not deleted yet)
+    // A stop after at least one chunk re-counts, so staleDeleted is the true number (one read, stops only).
+    const stopped = async () => {
+      if (pending !== null) staleDeleted = staleFirst - await countStale();
+      return { done: false, nextOffset: 0, budgetStopped: true, staleDeleted };
+    };
     for (;;) {
-      const next = Math.min(staleLeft, ORPHAN_DELETE_CHUNK);
-      if (writesSoFar + next * ORPHAN_DELETE_WRITES_PER_ROW >= DAILY_WRITE_LIMIT) {
-        console.log(
-          `[holdings-pipeline] Not deleting the next ${next} of ${staleLeft} stale rows of ${ticker} ${reportMonth} — ` +
-          `${writesSoFar}/${DAILY_WRITE_LIMIT} writes today; budget-stopped, retried on a later run.`
-        );
-        return { done: false, nextOffset: 0, budgetStopped: true };
-      }
-      if (pending === null) {
-        const headerDel = await db.prepare(`
-          DELETE FROM fund_snapshot_monthly WHERE series_id = ? AND report_month = ?
+      const passStart = staleLeft;
+      for (;;) {
+        const next = Math.min(staleLeft, ORPHAN_DELETE_CHUNK);
+        if (writesSoFar + next * ORPHAN_DELETE_WRITES_PER_ROW >= DAILY_WRITE_LIMIT) {
+          console.log(
+            `[holdings-pipeline] Not deleting the next ${next} of ${staleLeft} stale rows of ${ticker} ${reportMonth} — ` +
+            `${writesSoFar}/${DAILY_WRITE_LIMIT} writes today; budget-stopped, retried on a later run.`
+          );
+          return stopped();
+        }
+        if (pending === null) {
+          const headerDel = await db.prepare(`
+            DELETE FROM fund_snapshot_monthly WHERE series_id = ? AND report_month = ?
+          `).bind(series_id, reportMonth).run();
+          pending = headerDel?.meta?.rows_written || 0;
+        }
+        const rowsDel = await db.prepare(`
+          DELETE FROM fund_holdings_monthly WHERE rowid IN (
+            SELECT rowid FROM fund_holdings_monthly WHERE series_id = ? AND report_month = ? LIMIT ${ORPHAN_DELETE_CHUNK}
+          )
         `).bind(series_id, reportMonth).run();
-        pending = headerDel?.meta?.rows_written || 0;
+        const changes = rowsDel?.meta?.changes || 0;
+        writesSoFar = await incrementWriteCount(db, pending + (rowsDel?.meta?.rows_written || 0), budget.day);
+        pending = 0;
+        staleLeft -= changes;
+        if (writesSoFar >= DAILY_WRITE_LIMIT) {
+          console.log(
+            `[holdings-pipeline] Daily write limit reached while deleting stale rows of ${ticker} ${reportMonth} ` +
+            `(${writesSoFar}/${DAILY_WRITE_LIMIT}); budget-stopped, the rest is deleted on a later run.`
+          );
+          return stopped();
+        }
+        if (changes < ORPHAN_DELETE_CHUNK || staleLeft <= 0) break;
       }
-      const rowsDel = await db.prepare(`
-        DELETE FROM fund_holdings_monthly WHERE rowid IN (
-          SELECT rowid FROM fund_holdings_monthly WHERE series_id = ? AND report_month = ? LIMIT ${ORPHAN_DELETE_CHUNK}
-        )
-      `).bind(series_id, reportMonth).run();
-      const changes = rowsDel?.meta?.changes || 0;
-      writesSoFar = await incrementWriteCount(db, pending + (rowsDel?.meta?.rows_written || 0), budget.day);
-      pending = 0;
-      staleLeft -= changes;
-      if (writesSoFar >= DAILY_WRITE_LIMIT) {
+      staleLeft = await countStale();   // C3: the re-count decides, not meta.changes
+      if (staleLeft <= 0) break;
+      if (staleLeft >= passStart) {
         console.log(
-          `[holdings-pipeline] Daily write limit reached while deleting stale rows of ${ticker} ${reportMonth} ` +
-          `(${writesSoFar}/${DAILY_WRITE_LIMIT}); budget-stopped, the rest is deleted on a later run.`
+          `[holdings-pipeline] ${staleLeft} stale rows of ${ticker} ${reportMonth} still present after a delete pass that ` +
+          `removed none — budget-stopped, nothing inserted; retried on a later run.`
         );
-        return { done: false, nextOffset: 0, budgetStopped: true };
+        return stopped();
       }
-      if (changes < ORPHAN_DELETE_CHUNK || staleLeft <= 0) break;
     }
+    staleDeleted = staleFirst;
   }
 
   // Insert holdings[insertOffset..] in batches of D1_BATCH_SIZE (one subrequest per batch).
@@ -858,7 +889,7 @@ export async function storeHoldings(db, series_id, ticker, reportMonth, fileDate
         `${writesBeforeMarkComplete}/${DAILY_WRITE_LIMIT} writes today, legacy NULL rows ${legacyNull}; all ` +
         `${holdings.length} rows already inserted but the month stays unserved (no header) until budget resets.`
       );
-      return { done: false, nextOffset: rowCursor };
+      return { done: false, nextOffset: rowCursor, staleDeleted };
     }
 
     // Legacy sweep, before the header (M1). Only when the old writer left NULL rows in this month.
@@ -929,7 +960,7 @@ export async function storeHoldings(db, series_id, ticker, reportMonth, fileDate
     console.log(`${ticker} ${reportMonth}: inserted rows ${insertOffset}–${rowCursor - 1} of ${holdings.length} (budget exhausted)`);
   }
 
-  return { done, nextOffset: rowCursor };
+  return { done, nextOffset: rowCursor, staleDeleted };
 }
 
 // ── Phase readiness cache ─────────────────────────────────────────────────────
@@ -1366,5 +1397,7 @@ export function holdingsEvent(r) {
               ...(r.no_filings && r.no_filings.length ? { no_filings: r.no_filings.slice(0, 20) } : {}),
               ...(r.cursor_fallback ? { cursor_fallback: r.cursor_fallback } : {}),
               // MA-DEC-HLD.DAYS: tier funds started this run (≤ TIER_MAX_PER_RUN tickers).
-              ...(r.tier && r.tier.length ? { tier: r.tier.slice(0, TIER_MAX_PER_RUN) } : {}) } }];
+              ...(r.tier && r.tier.length ? { tier: r.tier.slice(0, TIER_MAX_PER_RUN) } : {}),
+              // MA-DEC-PREFLIGHT2 N4: stale rows deleted this run (> 0 only); Ops counts it as progress (not frozen).
+              ...(r.stale_rows_deleted > 0 ? { stale_rows_deleted: r.stale_rows_deleted } : {}) } }];
 }

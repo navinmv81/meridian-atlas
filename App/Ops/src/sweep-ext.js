@@ -13,7 +13,7 @@
 // Switches: OPS_SWEEP_GLEIF_CHECKS="false" → E1, E2, E4, E5, E6 off (0 reads).
 //           OPS_SWEEP_AUTORESOLVE must be exactly "true" to auto-resolve (absent/anything else = off, 0 reads).
 
-import { tierProgress } from './lateness.js';   // MA-DEC-PREFLIGHT F1: the shared tier-progress rule (pure, Ops)
+import { tierProgress, staleDeleteProgress } from './lateness.js';   // MA-DEC-PREFLIGHT F1 / PREFLIGHT2 N4: shared progress rules (pure, Ops)
 
 export const GLEIF_JOBS = new Set(['cf.meridian-entities-enrich.phase1', 'cf.meridian-entities-enrich.phase23',
   'local.entities-enrich-boost', 'cf.meridian-entities-delta']);   // manual.gleif-reconcile-011 excluded (REVDIL 003-4, N3-1)
@@ -35,7 +35,8 @@ const heldWithProgress = row => {
   return !!e && e.w > 0;
 };
 // MA-DEC-PREFLIGHT F1: or a tier run that finished a fund (lateness.js tierProgress).
-const progressRun = row => heldWithProgress(row) || tierProgress(parse(row.detail), row.items_progressed);
+// MA-DEC-PREFLIGHT2 N4: or a run that deleted stale rows (lateness.js staleDeleteProgress).
+const progressRun = row => heldWithProgress(row) || tierProgress(parse(row.detail), row.items_progressed) || staleDeleteProgress(parse(row.detail));
 
 // Which branch of lateness.js jobState() made a job frozen.
 export function frozenBranches(runRows) {

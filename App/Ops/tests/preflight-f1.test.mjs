@@ -53,7 +53,7 @@ test('F1 (6) the three sites share the one rule (sweep-ext and etf-cycle import 
   const fs = await import('node:fs');
   for (const f of ['sweep-ext.js', 'etf-cycle.js']) {
     const s = fs.readFileSync(path.join(SRC, f), 'utf8');
-    assert.match(s, /^import \{ tierProgress \} from '\.\/lateness\.js';/m, f);
+    assert.match(s, /^import \{ tierProgress, staleDeleteProgress \} from '\.\/lateness\.js';/m, f);   // + MA-DEC-PREFLIGHT2 N4
     assert.deepEqual([...s.matchAll(/^\s*import\s[^'"]*['"]([^'"]+)['"]/gm)].map(m => m[1]), ['./lateness.js'], `${f}: no other import`);
   }
   assert.equal([...fs.readFileSync(path.join(SRC, 'lateness.js'), 'utf8').matchAll(/^\s*import\s/gm)].length, 0, 'lateness.js imports nothing');

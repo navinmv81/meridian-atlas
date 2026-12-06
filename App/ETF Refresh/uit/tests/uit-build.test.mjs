@@ -58,8 +58,21 @@ const R1_BLOCK_END = '  // Insert holdings[insertOffset..]';
 const DAYS_R1_BLOCK = "  if (insertOffset === 0) {\n    const headerDel = await db.prepare(`\n      DELETE FROM fund_snapshot_monthly WHERE series_id = ? AND report_month = ?\n    `).bind(series_id, reportMonth).run();\n\n    const rowsDel = await db.prepare(`\n      DELETE FROM fund_holdings_monthly WHERE series_id = ? AND report_month = ?\n    `).bind(series_id, reportMonth).run();\n    await incrementWriteCount(db, (headerDel?.meta?.rows_written || 0) + (rowsDel?.meta?.rows_written || 0), budget.day);\n  }\n\n";
 const preflightR1Block = (slice) => { const a = slice.indexOf(PREFLIGHT_R1_START), b = slice.indexOf(R1_BLOCK_END); return a < 0 || b < a ? null : slice.slice(a, b); };
 const undoPreflightR1 = (slice) => slice.slice(0, slice.indexOf(PREFLIGHT_R1_START)) + DAYS_R1_BLOCK + slice.slice(slice.indexOf(R1_BLOCK_END));
-const HEADER_GATED_SHAS = [COST_PIPELINE_SHA, UITCIK_PIPELINE_SHA, DAYS_PIPELINE_SHA, PREFLIGHT_PIPELINE_SHA];   // states whose storeHoldings() is the header-gated one
-const ACCEPTED_PIPELINE_SHAS = [UIT_PIPELINE_SHA, FIX0_PIPELINE_SHA, CURSOR_PIPELINE_SHA, COST_PIPELINE_SHA, UITCIK_PIPELINE_SHA, DAYS_PIPELINE_SHA, PREFLIGHT_PIPELINE_SHA];
+// MA-DEC-PREFLIGHT2 (Control v1 items 1 and 5, PREFLIGHT.REVIEW C3/N4): an eighth accepted state — the PREFLIGHT file plus
+// staleDeleted / stale_rows_deleted reporting in processEtfHoldings()/visit()/the run summary/holdingsEvent() (N4), and
+// in storeHoldings() ONLY (a) the R1 block replaced by the re-count-terminated one (PREFLIGHT2_R1_BLOCK_SHA) and (b)
+// `staleDeleted` added to the two later returns. Same write statements, same order. Undoing exactly those edits — the
+// R1 block swapped back for the PREFLIGHT block (fixture tests/fixtures/preflight-r1-block.txt, itself pinned by
+// PREFLIGHT_R1_BLOCK_SHA) and the two return fields dropped — yields the PREFLIGHT slice byte for byte.
+const PREFLIGHT2_PIPELINE_SHA = 'a66883a41e5e515ca5df99a637aaa5605933cfb991f32e2a058cff28f211ca24';
+const PREFLIGHT2_STORE_HOLDINGS_SLICE_SHA = '18738f60fffde63c4ef48bcf8a91307751e83feb381e1bed89b1fe3daff954a4';
+const PREFLIGHT2_R1_BLOCK_SHA = '7a78dc49bb59a4657efa38f74aa7e1d4082283dcb3d58aa5cfd1cc907e57dc65';
+const PREFLIGHT_R1_BLOCK_FIXTURE = path.join(UIT, '..', 'tests', 'fixtures', 'preflight-r1-block.txt');
+const undoPreflight2 = (slice, prevBlock) => (slice.slice(0, slice.indexOf(PREFLIGHT_R1_START)) + prevBlock + slice.slice(slice.indexOf(R1_BLOCK_END)))
+  .replace('      return { done: false, nextOffset: rowCursor, staleDeleted };\n', '      return { done: false, nextOffset: rowCursor };\n')
+  .replace('  return { done, nextOffset: rowCursor, staleDeleted };\n', '  return { done, nextOffset: rowCursor };\n');
+const HEADER_GATED_SHAS = [COST_PIPELINE_SHA, UITCIK_PIPELINE_SHA, DAYS_PIPELINE_SHA, PREFLIGHT_PIPELINE_SHA, PREFLIGHT2_PIPELINE_SHA];   // states whose storeHoldings() is the header-gated one
+const ACCEPTED_PIPELINE_SHAS = [UIT_PIPELINE_SHA, FIX0_PIPELINE_SHA, CURSOR_PIPELINE_SHA, COST_PIPELINE_SHA, UITCIK_PIPELINE_SHA, DAYS_PIPELINE_SHA, PREFLIGHT_PIPELINE_SHA, PREFLIGHT2_PIPELINE_SHA];
 // The MA-DEC-HLD.DAYS budget threading, undone: the DAYS storeHoldings() slice → the COST slice.
 const undoDaysBudget = (slice) => slice
   .replace('export async function storeHoldings(db, series_id, ticker, reportMonth, fileDate, xml, insertOffset = 0, budget = budgetFor()) {\n  const DAILY_WRITE_LIMIT = budget.limit;\n',
@@ -128,6 +141,16 @@ test('holdings-pipeline.js: UIT build (only `export` on storeHoldings), plus the
   assert.equal(sha(storeHoldingsSlice(pre)), STORE_HOLDINGS_SLICE_SHA, 'pre-CR writer fixture carries the UIT storeHoldings()');
   if (HEADER_GATED_SHAS.includes(sha(cur))) {
     assert.notEqual(sha(storeHoldingsSlice(cur)), STORE_HOLDINGS_SLICE_SHA, 'COST writer: storeHoldings() is the header-gated one');
+    if (sha(cur) === PREFLIGHT2_PIPELINE_SHA) {
+      const slice = storeHoldingsSlice(cur);
+      const prevBlock = fs.readFileSync(PREFLIGHT_R1_BLOCK_FIXTURE, 'utf8');
+      assert.equal(sha(prevBlock), PREFLIGHT_R1_BLOCK_SHA, 'fixture = the PREFLIGHT R1 block as pinned');
+      assert.equal(sha(slice), PREFLIGHT2_STORE_HOLDINGS_SLICE_SHA, 'storeHoldings() as pinned by MA-DEC-PREFLIGHT2');
+      assert.equal(sha(preflightR1Block(slice) ?? ''), PREFLIGHT2_R1_BLOCK_SHA, 'the re-count R1 block as pinned');
+      assert.equal(sha(undoPreflight2(slice, prevBlock)), PREFLIGHT_STORE_HOLDINGS_SLICE_SHA, 'PREFLIGHT2 changed only the R1 block and the two return fields');
+      assert.equal(sha(undoDaysBudget(undoPreflightR1(undoPreflight2(slice, prevBlock)))), COST_STORE_HOLDINGS_SLICE_SHA, 'and earlier states as before');
+      return;
+    }
     if (sha(cur) === PREFLIGHT_PIPELINE_SHA) {
       const slice = storeHoldingsSlice(cur);
       assert.equal(sha(slice), PREFLIGHT_STORE_HOLDINGS_SLICE_SHA, 'storeHoldings() as pinned by MA-DEC-PREFLIGHT');

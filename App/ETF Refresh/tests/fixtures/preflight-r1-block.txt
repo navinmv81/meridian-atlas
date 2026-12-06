@@ -1,0 +1,49 @@
+  // MA-DEC-PREFLIGHT R1 (DAYS.REVIEW Q8): the stale-row delete is budget-checked and chunked. A killed invocation can
+  // leave up to MAX_BATCHES_PER_RUN × 100 rows with no key and no header (≈ 79k writes at cap 88). The rows are counted
+  // first (idx_holdings_series_month); then, before each ≤ ORPHAN_DELETE_CHUNK-row chunk, if writes today + the
+  // chunk's rows × ORPHAN_DELETE_WRITES_PER_ROW reach the limit, stop (budgetStopped), and after each chunk the
+  // guard is checked again. No key is saved on a stop, so the next visit is a first visit: it re-counts what is left.
+  // The check is per chunk, not for all n rows at once: n × 10 for 8,800 rows is 88,000, over every day's limit, so
+  // an all-at-once check would stop on that fund on every run for good.
+  if (insertOffset === 0) {
+    const stale = await db.prepare(`
+      SELECT COUNT(*) AS n FROM fund_holdings_monthly WHERE series_id = ? AND report_month = ?
+    `).bind(series_id, reportMonth).first();
+    let staleLeft = stale?.n || 0;
+    let writesSoFar = await getTodayWriteCount(db, budget.day);
+    let pending = null;   // header delete rows_written, counted with the first chunk (null: not deleted yet)
+    for (;;) {
+      const next = Math.min(staleLeft, ORPHAN_DELETE_CHUNK);
+      if (writesSoFar + next * ORPHAN_DELETE_WRITES_PER_ROW >= DAILY_WRITE_LIMIT) {
+        console.log(
+          `[holdings-pipeline] Not deleting the next ${next} of ${staleLeft} stale rows of ${ticker} ${reportMonth} — ` +
+          `${writesSoFar}/${DAILY_WRITE_LIMIT} writes today; budget-stopped, retried on a later run.`
+        );
+        return { done: false, nextOffset: 0, budgetStopped: true };
+      }
+      if (pending === null) {
+        const headerDel = await db.prepare(`
+          DELETE FROM fund_snapshot_monthly WHERE series_id = ? AND report_month = ?
+        `).bind(series_id, reportMonth).run();
+        pending = headerDel?.meta?.rows_written || 0;
+      }
+      const rowsDel = await db.prepare(`
+        DELETE FROM fund_holdings_monthly WHERE rowid IN (
+          SELECT rowid FROM fund_holdings_monthly WHERE series_id = ? AND report_month = ? LIMIT ${ORPHAN_DELETE_CHUNK}
+        )
+      `).bind(series_id, reportMonth).run();
+      const changes = rowsDel?.meta?.changes || 0;
+      writesSoFar = await incrementWriteCount(db, pending + (rowsDel?.meta?.rows_written || 0), budget.day);
+      pending = 0;
+      staleLeft -= changes;
+      if (writesSoFar >= DAILY_WRITE_LIMIT) {
+        console.log(
+          `[holdings-pipeline] Daily write limit reached while deleting stale rows of ${ticker} ${reportMonth} ` +
+          `(${writesSoFar}/${DAILY_WRITE_LIMIT}); budget-stopped, the rest is deleted on a later run.`
+        );
+        return { done: false, nextOffset: 0, budgetStopped: true };
+      }
+      if (changes < ORPHAN_DELETE_CHUNK || staleLeft <= 0) break;
+    }
+  }
+
