@@ -80,7 +80,7 @@ Step numbers keep their v1 meaning; only S8, S9, S11 and S13 move earlier, and n
 - **Lane block, ≈ 10:40–13:30Z (Founder reachable for a rollback decision, not at the keyboard):** S4 COST migration
   (holdings held from here) → S5 meridian-proxy (checks that would run into 11:40 pause for the freeze 11:40–12:10 and resume
   at 12:10) → S6 meridian-entities-api → S7 UIT link migration → S10 meridian-holdings (hold ends) → **S15-lite** (state and
-  deploy facts; no `/run` today, M2) → S17 end-of-day decision → S18 records (before 22:00, D-7).
+  deploy facts; no `/run` today, M2) → S17 end-of-day decision → S18 records.
 - **Deferred to a pre-freeze weekday (Mon 14 or Tue 15; never Sun/Wed/Fri):** S12 case clean-up (needs same-day counts and the
   Founder; bookkeeping only) and S14 manual `/run` (optional; the **Fri 11 04:00Z cron is the first observation**), each under
   the same release packet. S16 (manual FIRDS) is **dropped** for Thu 10 (§4.4).
@@ -119,7 +119,7 @@ None of these needs a Founder decision. §4.4 (manual FIRDS) is settled for Thu 
 | D-4 | Suites (§1.4) green on HEAD | all pass |
 | D-5 | Cron three-point check for the holdings expression change is on record (count stays 4 of 5; budget proof [DAYS] §3; trigger-first rollback §6.2) — CLAUDE.md non-negotiable | present |
 | D-6 | Comparison facts captured: the **Sun 6 Dec** holdings end event (old code, c ≈ 11) and the **Tue 8 / Wed 9** expbf write figures. The back-fill **may still be running** on Thu 10 ([DAYS.R] Q6 projects its end ≈ 10–11 Dec) | recorded |
-| D-7 | Founder usage: weekly usage resets Wed 08:00 (DML-1206-6). The **reset credit expires Thu 10 22:00 GMT** (DML-1128-2): finish S18 well before 22:00; a rollback after 22:00 runs on normal weekly usage. Safe pause points: before S4, and after S10 (§6.3) | Founder confirms |
+| D-7 | Founder usage: Thu 10 runs on the **weekly usage reset (Wed 9 08:00, DML-1206-6)**. The reset credit was used Sun 6 Dec (DML-1206-9), so there is **no 22:00 credit deadline**; the Founder confirms enough weekly usage for the go-live and a same-day rollback. Safe pause points: before S4, and after S10 (§6.3) | Founder confirms |
 | D-8 | Founder can sign in to: GitHub (Settings → Pages), Cloudflare dashboard, Zero Trust (the existing meridian-ops Access app), the Ops console; `$W whoami` shows `workers_scripts` and `d1` | confirmed |
 | D-9 | No exposure searches on the ETF tab until S5 on **Thu 10** (live proxy `9253b611` ≈ 1.9–4M rows per uncached search; DML-1204-4, [EXP.R] N7) | Founder aware |
 | D-10 | **DML-1206-6 gate:** the Founder is available ≈ 3 h from 07:10Z on Thu 10; the rehearsal (§7) passed; the D1 work (dupes, bond counts, EXPLAINs E1–E3, restore drill) is done Mon 7 – Wed 9; the S8 #7 list is confirmed. Otherwise the go-live moves to **Thu 17** (header FALLBACK, §8.2) | all true, else Thu 17 |
@@ -138,14 +138,14 @@ None of these needs a Founder decision. §4.4 (manual FIRDS) is settled for Thu 
 ### 1.4 Suites (D-4, and again at S0 on the release HEAD)
 ```bash
 for f in App/Ops/tests/*.mjs; do case "$f" in *ingest-contract.mjs) continue;; esac; node "$f" || echo "FAIL $f"; done
-node --test "App/ETF Refresh/tests/" "App/ETF Refresh/uit/tests/"
-node --test "App/Corporate Atlas/tests/"
+node --test "App/ETF Refresh/tests/"*.test.mjs "App/ETF Refresh/uit/tests/"*.test.mjs
+node --test "App/Corporate Atlas/tests/"*.test.mjs
 node --test tools/factory/test
 BOOST_RUNNER="App/Corporate Atlas/scripts/entities-enrich-boost-run.mjs" node App/Ops/tests/boost-heartbeat-resilience.mjs
 ```
 Expected: all green, `ops-a` 41/41 (after P4), `uit-build` 13/13, `fi-009-worker` passes in the repo tree ([PF2.R] Q5),
 `holdings-days`, `holdings-cursor`, `preflight-*`, `ops-secure`, `patch-rel`, `firds-ops-seed` (P6), `registry-days-f2` (P7; run by the first loop) green. `ingest-contract.mjs` is skipped (live endpoint).
-If `firds-ops-seed` "[writes unchanged]" fails once: re-run it alone and keep the full TAP output ([PF2.R] N-c; known 2 s cold-server timing).
+If `firds-ops-seed` "[writes unchanged]" fails with `firds_ref_refreshed:5` vs `:0`, it is the test's same-second re-run (PREP.REVIEW Q4), not a seed fault; it cannot happen once the C1 fix is in. Until then, re-run the file alone and keep the TAP.
 
 ### 1.5 Step 0 on the day — S0 (07:15Z, 30–40 min) [L], Founder present
 | # | Action | Expected / pass | Stop rule |
@@ -217,7 +217,7 @@ step that changed it). If not, STOP and record. Rollback commands are those of �
 - **1 — pre-check** `App/ETF Refresh/migrations/ma-dec-hld-cost-1-precheck.sql`, statements **1a, 1b, 1c**, one **D1R** each (≈ 2.4k, 2.4k, ≈ 10 rows read). Save the **1b JSON** to `$GL/cost-1b-headers.json` (the R3 header backup) and its sha256 to the release record.
   - **Expected:** 1a = exactly AVEM 2026-05 · BND 2026-06 · BNDX 2026-07 · IGLB 2026-08 · MBB 2026-08 · ONEQ 2026-08; 1c = exactly their 6 `offset_*` keys (and equal to S0.8).
   - **Stop:** anything else → STOP ([CR.R] M6). Nothing has changed; take branch §6.4.
-- **2 — delete** (M1: one statement, `changes` gated → **D1R**, as the file's own header line 8 says): `D1Q "App/ETF Refresh/migrations/ma-dec-hld-cost-2-delete.sql"` (the file is one statement; D1Q strips the comment lines and sends it with `--command`). Fail-closed: deletes only while the set has exactly 6 members.
+- **2 — delete** (M1: one statement, `changes` gated → **D1Q**, i.e. `--command`, as the file's own header line 8 says): `D1Q "App/ETF Refresh/migrations/ma-dec-hld-cost-2-delete.sql"` (the file is one statement; D1Q strips the comment lines and sends it with `--command`). Fail-closed: deletes only while the set has exactly 6 members.
   - **Expected:** `meta.changes` = **6**; `meta.rows_written` ≈ 18 — both from the `--json` output. **Record** both.
   - **Stop:** `changes` ≠ 6 → STOP; run the pre-check again and report.
 - **3 — post-check** `ma-dec-hld-cost-3-postcheck.sql`, one **D1R** per statement (3a; 3b rendered with the 6 pairs from 1a; 3c) (≈ 1.6k + 6 + 10 rows).
@@ -300,7 +300,7 @@ step that changed it). If not, STOP and record. Rollback commands are those of �
 - **FIRDS:** `"App/Corporate Atlas/scripts/firds-seed-status.sh"` (idle) → `"App/Corporate Atlas/scripts/firds-seed-install.sh"` → `plutil -p ~/Library/LaunchAgents/com.meridianatlas.firds-weekly-seed.plist | grep -E 'firds-local-seed|OPS_TRIGGER'`.
   Expected: `Ops reporting: key file present`; ProgramArguments end `scripts/firds-local-seed.mjs`; `OPS_TRIGGER => launchd`; schedule unchanged (Sunday 11:00 local).
 - **Boost (stays paused):** `ls -la "App/Corporate Atlas/.entities-enrich-boost-paused"` (exists) → `"App/Corporate Atlas/scripts/entities-enrich-boost-install.sh"` → `plutil -p ~/Library/LaunchAgents/com.meridianatlas.entities-enrich-boost.plist | grep -E 'boost-run|Hour'` → runner `scripts/entities-enrich-boost-run.mjs`, hours 11 and 17 at :50; the flag still exists after. (The installer refuses unless the Mac's zone is `Europe/London`.)
-- **Check:** the P6 test (§1.3) passes against the new plist and prints `installed FIRDS agent runs: scripts/firds-local-seed.mjs (new path)`: `node --test "App/Corporate Atlas/tests/firds-ops-seed.test.mjs"`.
+- **Check:** the P6 test (§1.3) passes against the new plist and prints `installed FIRDS agent runs: scripts/firds-local-seed.mjs (new path)`: `node --test "App/Corporate Atlas/tests/firds-ops-seed.test.mjs"` (the whole file; the C1 fix removed the same-second false red. On a tree without C1, use `node --test --test-name-pattern 'installer path' "App/Corporate Atlas/tests/firds-ops-seed.test.mjs"`).
 - **Stop rule:** wrong path or missing key line → roll back that agent.
 - **Rollback:** `SEED_SCRIPT_REL=firds-local-seed.mjs "App/Corporate Atlas/scripts/firds-seed-install.sh"`; `RUN_SCRIPT_REL=entities-enrich-boost-run.mjs "App/Corporate Atlas/scripts/entities-enrich-boost-install.sh"`.
 
@@ -335,7 +335,7 @@ step that changed it). If not, STOP and record. Rollback commands are those of �
 no `heartbeat()` wrapper; only `scheduled()` (`:85–91`) emits the end event. So **after a manual `/run` an empty `ops_job_run`
 result is expected, not a failure**. No code changes for this (the pipeline sha stays pinned).
 
-**S15-lite (Thu 10, [L]):** `D1R "SELECT key, value FROM holdings_pipeline_state WHERE key IN ('writes_today_2026-12-10','etf_offset','etf_cursor_series','etf_cursor_stall','etf_tier_state','last_run_status','hold_all_jobs')"` (≈ 7 rows).
+**S15-lite (Thu 10, [L]):** `D1R "SELECT key, value FROM holdings_pipeline_state WHERE key IN ('writes_today_2026-12-10','etf_offset','etf_cursor_series','etf_cursor_stall','etf_tier_state','last_run_status','hold_all_jobs')"` (≈ 7 rows) and the S0.8 R0 read `D1R "SELECT key, value FROM holdings_pipeline_state WHERE key >= 'offset_' AND key < 'offset\`'"` (≈ 6–10 rows).
 Pass: `hold_all_jobs` = `false` (or cleared per §6.3); `etf_offset` and the six `offset_*` keys as at S0.8 (S4 deletes headers, not the resume keys; no holdings run has happened); no `etf_cursor_series` yet (no new-code run); the S10 deploy output and the Ops Schedules view show `0 4 * * sun,wed,fri`.
 If S14 is run on a later day: read its tail `$GL/holdings-run-tail.txt` — `tier N due …, cursor from O of T, P planned, limit L` (`:277`), `Holdings cursor: series unset` (`:169`), `Batch done … Held: … No filings: …` (`:342`) — and the state keys above with that day's `writes_today_<date>`; the tail stands in for the heartbeat rows below.
 
@@ -368,11 +368,11 @@ If S14 is run on a later day: read its tail `$GL/holdings-run-tail.txt` — `tie
 - **Rollback:** none needed (no slot, idempotent writes). A failure gives a `job_failed` sev3 case — investigate before Sunday.
 
 ### S17 — End-of-day decision (≈ 13:45Z, after S15-lite) [F+L]
-Keep or roll back, using S1–S11, S13 and S15-lite results. Keep = all hard checks passed. Roll back = §6 (full or partial), started **before 22:00 GMT** where possible (D-7: the reset credit ends then), always **before 23:50Z** and never in 17:40–18:10Z. If keeping, write the watch-list owners (§5) into the release record.
+Keep or roll back, using S1–S11, S13 and S15-lite results. Keep = all hard checks passed. Roll back = §6 (full or partial), always **before 23:50Z** and never in 17:40–18:10Z. If keeping, write the watch-list owners (§5) into the release record.
 
 *Freeze 17:40–18:10Z: no action.*
 
-### S18 — Records (≈ 14:00Z, ≈ 45 min; well before 22:00 GMT, D-7) [L], per the release packet's Control and write ownership
+### S18 — Records (≈ 14:00Z, ≈ 45 min) [L], per the release packet's Control and write ownership
 1. **Release Ledger December** rows (one per production change, with old → new version, UTC time and rollback): Pages; meridian-ops code (ops-v1) and secret (ops-v2); COST migration (6 headers; 1b backup sha); meridian-proxy; meridian-entities-api; UIT link (4 rows); registry (JOBS #1–#5, #7; DAYS F2); meridian-entities-enrich; meridian-holdings code + cron; FIRDS + boost LaunchAgents; Access paths. The deferred S12 case clean-up and any S14 `/run` get their rows on the day they run.
 2. **CLAUDE.md Environment Truth:** DEPLOY_BRANCH → `December-2026` `/docs` (source commit, stamp `rel-20261210`), rollback source `November-2026` `/docs` at `7cdb345`; release path gains "set `CONSOLE_RELEASE_STAMP` with the `index.html` stamps; deploy meridian-ops after Pages" ([SECURE.R] C2); holdings cron line `0 4 * * sun,wed,fri`, count 4 of 5 ([DAYS.R] F8); the December Worker versions and rollback ids; LOCAL_MASTER branch line.
 3. Commit the records (explicit paths, never `git add -A`); push; `ls-remote`. The rendered `cases-2026-12-cleanup-apply.sql` is committed on the day S12 runs.
@@ -673,7 +673,7 @@ exact pre-image text and touches nothing if the value was changed since; `regist
 | §1.1 rehearsal Mon 7 – Wed 9; §7 title | Mon 7 – Tue 15 |
 | §1.2 Wed 9; D-10 | Wed 16; D-10 not needed |
 | D-6 Sun 6 / Tue 8 / Wed 9 | Sun 13 (old code) / Tue 15 / Wed 16 |
-| D-7 reset credit ends Thu 10 22:00 GMT | normal weekly usage; no 22:00 limit |
+| D-7 weekly reset Wed 9 08:00; no credit deadline | weekly reset Wed 16 08:00; no credit deadline |
 | D-9 until S5 Thu 10 | until S5 Thu 17 |
 | S0.2 Thu 10 | Thu 17 |
 | S0.5, §6.3 Sun 13 04:00Z | Sun 20 04:00Z |

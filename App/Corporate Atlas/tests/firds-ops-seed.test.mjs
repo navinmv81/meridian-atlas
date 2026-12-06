@@ -254,6 +254,9 @@ test('[writes unchanged] old and new seeds issue the same write statements and l
   assert.equal(rb.hb.filter(l => / HTTP 201 /.test(l)).length, 2);
   assert.ok(!/X-Ops|ops-ingest|test-only-firds-key/i.test(rb.out), 'nothing Ops-related (and never the key) on stdout/stderr');
   // Re-run on the same data: nothing new, both report +0 — and still the same writes.
+  // The refresh count is `last_updated_at >= <run-start second>` (src/firds.js:284-295): a re-run that starts in the
+  // same wall-clock second as the previous run's UPDATE re-counts its rows. Cross a second boundary first.
+  await new Promise(r => setTimeout(r, 1050 - (Date.now() % 1000)));
   const ra2 = runSeed(a), rb2 = await runSeed(b, {}, { async: true });
   assert.deepEqual(rb2.sql.filter(isWrite).slice(wb.length), ra2.sql.filter(isWrite).slice(wa.length));
   assert.equal(norm(rb2.runlog[1]), norm(ra2.runlog[1]));

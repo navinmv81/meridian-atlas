@@ -1,0 +1,95 @@
+{
+  "packet": "MA-DEC-GOLIVE.PREP",
+  "title": "Release preparation (stamps, docs, observability, registry SQL) and runbook v2 for Thu 10 Dec — build only",
+  "state": "CLOSED",
+  "phase": "BUILD",
+  "rev": 9,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-ENG / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Engineering Lead",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-GOLIVE.PREP_Control_v1.md",
+    "sha256": "b0c41ac34ba9df861827e4123bfb9e98fe23e94f6a25777596a9f2c6d005e43b"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-GOLIVE.PREP_Task_v1.md",
+    "sha256": "9e1e30dc61da0b792f3a3748cf8f6186c3389df651279cfd845375a863013fb2"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "App/index.html",
+      "App/Ops/src/console-page.js",
+      "App/Ops/tests/",
+      "App/Ops/migrations/",
+      "docs/",
+      "App/ETF Refresh/wrangler-holdings.toml",
+      "App/Corporate Atlas/tests/firds-ops-seed.test.mjs",
+      "claude/packets/MA-DEC-GOLIVE_Runbook.md",
+      "claude/packets/MA-DEC-GOLIVE.PREP_Control_v1.md",
+      "claude/packets/MA-DEC-GOLIVE.PREP_Task_v1.md",
+      "claude/packets/MA-DEC-GOLIVE.PREP_Report.md",
+      "claude/December_Decisions_Log.md",
+      "claude/packets/MA-DEC-GOLIVE.PLAN.REVIEW_Control_v1.md",
+      "claude/packets/MA-DEC-GOLIVE.PLAN.REVIEW_Report.md",
+      "claude/packets/MA-DEC-GOLIVE.PLAN.REVIEW_Status.json",
+      "claude/packets/MA-DEC-GOLIVE.PLAN.REVIEW_Task_v1.md",
+      "claude/packets/MA-DEC-GOLIVE.PLAN_Status.json"
+    ],
+    "allow_commits": true,
+    "allow_push": true
+  },
+  "requirements": [
+    "GOLIVE.PLAN.REVIEW §6 P1–P8, M1–M3",
+    "DML-1206-6"
+  ],
+  "reviewer": "MA-DEC-GOLIVE.PREP.REVIEW",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-06T16:51:26Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-06T14:21:00Z",
+    "words": "approve MA-DEC-GOLIVE.PREP",
+    "control_sha256": "b0c41ac34ba9df861827e4123bfb9e98fe23e94f6a25777596a9f2c6d005e43b",
+    "task_sha256": "9e1e30dc61da0b792f3a3748cf8f6186c3389df651279cfd845375a863013fb2",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261206T142222Z-21f3",
+    "mode": "interactive",
+    "session_id": "a4fbb3fe-867b-4774-b7b5-73e4e0d8c24d",
+    "started": "2026-12-06T14:22:22Z",
+    "ended_by_session": "a4fbb3fe-867b-4774-b7b5-73e4e0d8c24d",
+    "ended": "2026-12-06T16:30:01Z",
+    "outcome": "BLOCKED",
+    "blocked_reason": "lease expired before end — Main Lane to confirm"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1206-8.",
+  "main_lane_correction": {
+    "at": "2026-12-06T16:40:00Z",
+    "by": "Main Lane",
+    "reason": "Lease expired during a usage-limit pause (Founder applied the reset credit at the end of the run); work completed: commit 8c363cd pushed = origin, report present (sha 4728ec46…), all changed files in allowed paths. Not a gate stop. State moved by hand BLOCKED → READY → EXECUTING → REVIEW_NEEDED, as for COST.REVIEW (DML-1204-2)."
+  },
+  "main_lane_verification": {
+    "at": "2026-12-06T16:40:00Z",
+    "result": "HEAD=origin=8c363cd (parent bc4ab7b); 9 source/test/SQL/toml files + 3 docs + claude records, all in allowed paths; no locks; nothing deployed; no D1"
+  },
+  "review": {
+    "by": "MA-DEC-GOLIVE.PREP.REVIEW",
+    "verdict": "PASS_WITH_NOTES",
+    "report_sha256_prefix": "c81950361fec",
+    "conditions": "C1 one-line wait in firds-ops-seed test before rehearsal R1 (same-second re-run test defect, not a seed defect); C2 runbook §1.4 Node 24 glob text + line 148",
+    "notes": "N-a S4.2 wording; N-b S11 test pattern; N-c S15-lite offset_* read; N-d reset credit used Sun 6 — Thu 10 runs on the weekly reset; N-e two P7 test gaps",
+    "copied_by": "Main Lane",
+    "at": "2026-12-06T16:51:26Z"
+  },
+  "closed_at": "2026-12-06T16:51:26Z",
+  "outcome": "8c363cd reviewed PASS_WITH_NOTES; C1/C2/N-a–N-e in MA-DEC-REHEARSAL step A"
+}

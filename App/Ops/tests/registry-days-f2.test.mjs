@@ -85,6 +85,31 @@ test('[days-f2] re-apply: no change, no new event', () => {
   assert.deepEqual(snapshot(db), snap); assert.equal(allEvents(db), ev);
 });
 
+test('[days-f2] re-apply leaves updated_at untouched (the UPDATE keeps its exprs IS NOT guard — PREP.REVIEW N-e)', () => {
+  const db = liveDb();
+  db.exec(MIG(APPLY));
+  const SENTINEL = '2000-01-01T00:00:00.000Z';   // a value no apply could write, so a same-millisecond re-write cannot hide
+  db.exec(`UPDATE ops_job_registry SET updated_at = '${SENTINEL}' WHERE job_id = '${HLD}'`);
+  db.exec(MIG(APPLY));
+  assert.equal(db.prepare(`SELECT updated_at FROM ops_job_registry WHERE job_id = ?`).get(HLD).updated_at, SENTINEL, 're-apply rewrote the row');
+});
+
+test('[days-f2] rollback restores a NON-canonical pre-image byte for byte (PREP.REVIEW N-e)', () => {
+  const db = liveDb();
+  const canon = JSON.parse(sched(db));
+  const odd = '{ "kind": "cf_cron",  ' + JSON.stringify(Object.fromEntries(Object.entries(canon).filter(([k]) => k !== 'kind')), null, 1).slice(1);
+  assert.notEqual(odd, JSON.stringify(canon)); assert.deepEqual(JSON.parse(odd), canon, 'same JSON value, different text');
+  db.exec(`UPDATE ops_job_registry SET intended_schedule = '${odd.replace(/'/g, "''")}' WHERE job_id = '${HLD}'`);
+  const before = sched(db), snap0 = snapshot(db);
+  assert.equal(before, odd);
+  db.exec(MIG(APPLY));
+  assert.deepEqual(JSON.parse(sched(db)).exprs, NEW);
+  db.exec(MIG(ROLLBACK));
+  assert.equal(sched(db), odd, 'exact pre-image TEXT, not a rebuilt or json()-normalised value');
+  assert.deepEqual(snapshot(db), snap0);
+  assert.equal(nEvents(db, RKEY), 1);
+});
+
 test('[days-f2] apply after registry-2026-12-jobs-apply(+manual): no interference either way', () => {
   const a = liveDb();
   a.exec(MIG('registry-2026-12-jobs-apply.sql')); a.exec(MIG('registry-2026-12-jobs-apply-manual.sql'));

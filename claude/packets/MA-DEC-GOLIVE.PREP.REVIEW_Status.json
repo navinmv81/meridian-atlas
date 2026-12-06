@@ -1,0 +1,65 @@
+{
+  "packet": "MA-DEC-GOLIVE.PREP.REVIEW",
+  "title": "Independent review of 8c363cd (release prep + runbook v2); FIRDS test decision",
+  "state": "CLOSED",
+  "phase": "REVIEW",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-REV / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Reviewer (report only)",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-GOLIVE.PREP.REVIEW_Control_v1.md",
+    "sha256": "c212a42fdb74b51264319dec8a6b07a48fa5ae73b4f11e217b41168eb62f7010"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-GOLIVE.PREP.REVIEW_Task_v1.md",
+    "sha256": "4e27c33c31734f45c0cda3e485ac81d24e81bb2920fa627f9a309ce6afd6d70e"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-GOLIVE.PREP.REVIEW_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "requirements": [
+    "Review of MA-DEC-GOLIVE.PREP"
+  ],
+  "reviewer": "Main Lane verification",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-06T16:51:26Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-06T16:36:00Z",
+    "words": "approve MA-DEC-GOLIVE.PREP.REVIEW",
+    "control_sha256": "c212a42fdb74b51264319dec8a6b07a48fa5ae73b4f11e217b41168eb62f7010",
+    "task_sha256": "4e27c33c31734f45c0cda3e485ac81d24e81bb2920fa627f9a309ce6afd6d70e",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261206T163730Z-adaa",
+    "mode": "interactive",
+    "session_id": "9f2f970b-c6d5-4d1b-b679-f46166c20679",
+    "started": "2026-12-06T16:37:30Z",
+    "ended_by_session": "9f2f970b-c6d5-4d1b-b679-f46166c20679",
+    "ended": "2026-12-06T16:48:13Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-GOLIVE.PREP.REVIEW_Report.md",
+    "report_sha256": "c81950361fecd836e1b7f0ebaff6ca650be29e5600baf0d93a9c5f897375c641"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1206-9.",
+  "main_lane_verification": {
+    "at": "2026-12-06T16:51:26Z",
+    "result": "report only; HEAD unchanged 8c363cd; no locks"
+  },
+  "closed_at": "2026-12-06T16:51:26Z",
+  "outcome": "PASS_WITH_NOTES; FIRDS = test defect; Thu 10 not blocked"
+}
