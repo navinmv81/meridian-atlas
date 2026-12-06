@@ -177,7 +177,10 @@ const C1 = {
   'ii a held run with w = 0': { rows: [hRow('18', '0', 20, 0, hd(0))], frozen: true },
   'iii three held runs with progress': { rows: ['06', '12', '18'].map(d => hRow(d, '0', 20, 0, hd(30000))), frozen: false },
   'iv same cursor x3, no held': { rows: ['06', '12', '18'].map(d => hRow(d, '71', 20, 5, { per_etf: [{ t: 'BND', w: 30000 }] })), frozen: true },
-  'v a stalled run': { rows: [hRow('18', '0', 20, 0, hd(30000, { stalled: { t: 'BND', s: 'S1' } }))], frozen: true }
+  'v a stalled run': { rows: [hRow('18', '0', 20, 0, hd(30000, { stalled: { t: 'BND', s: 'S1' } }))], frozen: true },
+  // MA-DEC-PREFLIGHT F1: tier runs (MA-DEC-HLD.DAYS detail.tier) that finished funds are progress, not frozen.
+  'vi three tier runs with progress, cursor stuck': { rows: ['06', '12', '18'].map(d => hRow(d, '71', 12, 10, { per_etf: [{ t: 'VOO', w: 5000 }], tier: ['VOO', 'IVV'] })), frozen: false },
+  'vii three tier runs, nothing finished': { rows: ['06', '12', '18'].map(d => hRow(d, '71', 12, 0, { per_etf: [{ t: 'VOO', w: 0 }], tier: ['VOO'] })), frozen: true }
 };
 for (const [name, c] of Object.entries(C1)) {
   const b = frozenBranches(c.rows), js = jobState(groupRuns(c.rows));

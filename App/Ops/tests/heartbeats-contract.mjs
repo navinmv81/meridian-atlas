@@ -184,9 +184,11 @@ for (const [f, job] of [['ETF Refresh/src/holdings-pipeline.js', 'cf.meridian-ho
     sched.includes('heartbeat(') && sched.includes(job) && !/heartbeat\(|hb\./.test(fetchBody(s)), null);
 }
 { const h = rd('ETF Refresh/src/holdings-pipeline.js'); const fn = h.slice(h.indexOf('async function runHoldingsPipeline('), h.indexOf('// ── Per-ETF processing'));
-  const read = fn.indexOf('writesAfter = await getTodayWriteCount(db)'), saves = [...fn.matchAll(/setPipelineState\(db, '(etf_offset|last_run_status)'/g)].map(m => m.index);
+  // MA-DEC-PREFLIGHT: MA-DEC-HLD.DAYS threads the run's counter day (getTodayWriteCount(db, budget.day)); either form is the read.
+  const READ_RE = /writesAfter = await getTodayWriteCount\(db(, budget\.day)?\)/;
+  const read = fn.search(READ_RE), saves = [...fn.matchAll(/setPipelineState\(db, '(etf_offset|last_run_status)'/g)].map(m => m.index);
   check('[ETF-PL C-1] holdings measurement read comes AFTER every etf_offset / last_run_status save and sits inside try/catch',
-    read > 0 && saves.length >= 4 && saves.every(i => i < read) && /try \{ writesAfter = await getTodayWriteCount\(db\)/.test(fn) && /catch \(err\)/.test(fn.slice(read)), { read, saves }); }
+    read > 0 && saves.length >= 4 && saves.every(i => i < read) && /try \{ writesAfter = await getTodayWriteCount\(db(, budget\.day)?\)/.test(fn) && /catch \(err\)/.test(fn.slice(read)), { read, saves }); }
 check('[static] enrich SUBREQUEST_CHECKPOINT is 43 (44 − 1 reserved heartbeat)', /const SUBREQUEST_CHECKPOINT = 43;/.test(rd('Corporate Atlas/src/entities-enrich.js')));
 check('[static] holdings and bootstrap default to end-only (start only with OPS_HEARTBEAT_START="true", after B-2)',
   ['ETF Refresh/src/holdings-pipeline.js', 'ETF Refresh/src/bootstrap.js'].every(f => rd(f).includes(`endOnly: env.OPS_HEARTBEAT_START !== 'true'`)));

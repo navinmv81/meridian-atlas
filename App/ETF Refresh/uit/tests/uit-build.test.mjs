@@ -46,8 +46,20 @@ const COST_STORE_HOLDINGS_SLICE_SHA = '6e74ab158f279d9b96ba7fe3163f4688118ad5e4f
 // test below checks the slice equals the COST slice after undoing exactly those edits).
 const DAYS_PIPELINE_SHA = 'b7fe190b1df65d0eaa4a3e645c781325828bdbc09b7c3eb191cceb9533f469c9';
 const DAYS_STORE_HOLDINGS_SLICE_SHA = 'd451ed33494e773357cc66cbbc0c2d088c222a932f7ca77bd0588fd1a7ba59f0';
-const HEADER_GATED_SHAS = [COST_PIPELINE_SHA, UITCIK_PIPELINE_SHA, DAYS_PIPELINE_SHA];   // states whose storeHoldings() is the header-gated one
-const ACCEPTED_PIPELINE_SHAS = [UIT_PIPELINE_SHA, FIX0_PIPELINE_SHA, CURSOR_PIPELINE_SHA, COST_PIPELINE_SHA, UITCIK_PIPELINE_SHA, DAYS_PIPELINE_SHA];
+// MA-DEC-PREFLIGHT (Control v1 fixes 1–2, DAYS.REVIEW R1/R2): a seventh accepted state — the DAYS file plus
+// DAILY_WRITE_LIMITS 15,000 on Mon/Tue/Thu/Sat (R2), the budgetStopped path in processEtfHoldings()/visit() (R1), and in
+// storeHoldings() ONLY the first-visit delete block replaced by the counted, per-chunk budget-checked, chunked delete
+// (PREFLIGHT_R1_BLOCK_SHA). Swapping that block back for DAYS_R1_BLOCK yields the DAYS slice byte for byte.
+const PREFLIGHT_PIPELINE_SHA = '8b0f35696c86caddbda2adf1f29a2384b833fa9bb52e8179797ffce338b12689';
+const PREFLIGHT_STORE_HOLDINGS_SLICE_SHA = '58f90a56fc2a2a69489a4c9fd4f4a04fbdf6e14522e0ca0ce5206e2970493c1b';
+const PREFLIGHT_R1_BLOCK_SHA = '1ebd282b969dc2a8f404fad262ff9a16889ca61c26aed00a0121eec0a5798fa1';
+const PREFLIGHT_R1_START = '  // MA-DEC-PREFLIGHT R1 (DAYS.REVIEW Q8)';
+const R1_BLOCK_END = '  // Insert holdings[insertOffset..]';
+const DAYS_R1_BLOCK = "  if (insertOffset === 0) {\n    const headerDel = await db.prepare(`\n      DELETE FROM fund_snapshot_monthly WHERE series_id = ? AND report_month = ?\n    `).bind(series_id, reportMonth).run();\n\n    const rowsDel = await db.prepare(`\n      DELETE FROM fund_holdings_monthly WHERE series_id = ? AND report_month = ?\n    `).bind(series_id, reportMonth).run();\n    await incrementWriteCount(db, (headerDel?.meta?.rows_written || 0) + (rowsDel?.meta?.rows_written || 0), budget.day);\n  }\n\n";
+const preflightR1Block = (slice) => { const a = slice.indexOf(PREFLIGHT_R1_START), b = slice.indexOf(R1_BLOCK_END); return a < 0 || b < a ? null : slice.slice(a, b); };
+const undoPreflightR1 = (slice) => slice.slice(0, slice.indexOf(PREFLIGHT_R1_START)) + DAYS_R1_BLOCK + slice.slice(slice.indexOf(R1_BLOCK_END));
+const HEADER_GATED_SHAS = [COST_PIPELINE_SHA, UITCIK_PIPELINE_SHA, DAYS_PIPELINE_SHA, PREFLIGHT_PIPELINE_SHA];   // states whose storeHoldings() is the header-gated one
+const ACCEPTED_PIPELINE_SHAS = [UIT_PIPELINE_SHA, FIX0_PIPELINE_SHA, CURSOR_PIPELINE_SHA, COST_PIPELINE_SHA, UITCIK_PIPELINE_SHA, DAYS_PIPELINE_SHA, PREFLIGHT_PIPELINE_SHA];
 // The MA-DEC-HLD.DAYS budget threading, undone: the DAYS storeHoldings() slice → the COST slice.
 const undoDaysBudget = (slice) => slice
   .replace('export async function storeHoldings(db, series_id, ticker, reportMonth, fileDate, xml, insertOffset = 0, budget = budgetFor()) {\n  const DAILY_WRITE_LIMIT = budget.limit;\n',
@@ -116,6 +128,14 @@ test('holdings-pipeline.js: UIT build (only `export` on storeHoldings), plus the
   assert.equal(sha(storeHoldingsSlice(pre)), STORE_HOLDINGS_SLICE_SHA, 'pre-CR writer fixture carries the UIT storeHoldings()');
   if (HEADER_GATED_SHAS.includes(sha(cur))) {
     assert.notEqual(sha(storeHoldingsSlice(cur)), STORE_HOLDINGS_SLICE_SHA, 'COST writer: storeHoldings() is the header-gated one');
+    if (sha(cur) === PREFLIGHT_PIPELINE_SHA) {
+      const slice = storeHoldingsSlice(cur);
+      assert.equal(sha(slice), PREFLIGHT_STORE_HOLDINGS_SLICE_SHA, 'storeHoldings() as pinned by MA-DEC-PREFLIGHT');
+      assert.equal(sha(preflightR1Block(slice) ?? ''), PREFLIGHT_R1_BLOCK_SHA, 'the R1 delete block as pinned');
+      assert.equal(sha(undoPreflightR1(slice)), DAYS_STORE_HOLDINGS_SLICE_SHA, 'PREFLIGHT changed only the first-visit delete block');
+      assert.equal(sha(undoDaysBudget(undoPreflightR1(slice))), COST_STORE_HOLDINGS_SLICE_SHA, 'and DAYS only the budget threading');
+      return;
+    }
     if (sha(cur) === DAYS_PIPELINE_SHA) {
       assert.equal(sha(storeHoldingsSlice(cur)), DAYS_STORE_HOLDINGS_SLICE_SHA, 'storeHoldings() as pinned by MA-DEC-HLD.DAYS');
       assert.equal(sha(undoDaysBudget(storeHoldingsSlice(cur))), COST_STORE_HOLDINGS_SLICE_SHA, 'DAYS changed only the budget threading');

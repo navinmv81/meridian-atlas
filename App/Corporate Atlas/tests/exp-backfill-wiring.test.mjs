@@ -55,7 +55,8 @@ const opsEnv = { DB: OPS_DB, OPS_INGEST_ENABLED: 'true', OPS_INGEST_KEYS: JSON.s
 
 // ── Worker side ──────────────────────────────────────────────────────────────────────────────────────────────────
 let fetches = [], U = 0, analyticsStatus = 200;
-globalThis.fetch = async (url, init = {}) => {
+let sweepThrowsSync = false;   // MA-DEC-PREFLIGHT N1: the dead-man fetch throws synchronously (not a rejected promise)
+const fetchStub = async (url, init = {}) => {
   const u = String(url);
   if (u.endsWith('/api/ops/cf/d1-today')) { fetches.push({ kind: 'd1-today' }); return new Response(JSON.stringify({ ok: true, rowsWritten: U }), { status: analyticsStatus }); }
   if (u.endsWith('/api/ops/ingest/run-event')) {
@@ -72,6 +73,10 @@ globalThis.fetch = async (url, init = {}) => {
   fetches.push({ kind: 'other', url: u });
   return new Response('no network', { status: 599 });
 };
+globalThis.fetch = (url, init) => {
+  if (sweepThrowsSync && String(url).endsWith('/api/ops/ingest/sweep')) throw new TypeError('synchronous fetch failure');
+  return fetchStub(url, init);
+};
 const ctxOf = () => { const p = []; return { waitUntil: x => p.push(x), drain: () => Promise.allSettled(p) }; };
 const wenv = DB => ({ DB, OPS_INGEST_URL: 'https://meridian-ops.test/api/ops/ingest/run-event', OPS_EMITTER: 'entities-enrich-cf',
                       OPS_INGEST_KEY: KEY, OPS_D1_TODAY_URL: 'https://meridian-ops.test/api/ops/cf/d1-today', RUN_AUTH_SECRET: 's3cret' });
@@ -86,13 +91,13 @@ function workerDb(opts = {}) {
   return db;
 }
 
-async function fire(db, { at = '2026-11-24T06:00:20Z', cron = '0 6 * * *', dbOpts = {} } = {}) {
+async function fire(db, { at = '2026-11-24T06:00:20Z', cron = '0 6 * * *', dbOpts = {}, envExtra = {} } = {}) {
   NOW = Date.parse(at); fetches = [];
   const DB = d1(db, dbOpts);
   const ctx = ctxOf();
   console.log = (...a) => quietLogs.push(a.join(' ')); console.error = (...a) => quietLogs.push(a.join(' '));
   let threw = null;
-  try { await worker.scheduled({ cron }, wenv(DB), ctx); } catch (e) { threw = e; }
+  try { await worker.scheduled({ cron }, { ...wenv(DB), ...envExtra }, ctx); } catch (e) { threw = e; }
   await ctx.drain();
   console.log = origLog; console.error = origErr;
   const ev = job => fetches.filter(f => f.kind === 'event' && f.body.job_id === job);
@@ -227,4 +232,41 @@ test('B8 static: back-fill called only in scheduled() under isPhase1; fetch() ha
   if (pinned) for (const name of ['runPhase1', 'runPhase2', 'runPhase3', 'persistCombinedSubrequestCount', 'checkHold'])
     assert.equal(fn(src, name), fn(pinned, name), `${name} unchanged`);
   assert.ok(fn(src, 'runPhase3').includes('const SUBREQUEST_CHECKPOINT = 43;'));
+});
+
+// ── MA-DEC-PREFLIGHT ─────────────────────────────────────────────────────────────────────────────────────────────
+test('PREFLIGHT N1: a synchronous throw inside the dead-man ping does not fail the 06:00 enrich run', async () => {
+  const db = workerDb(); U = 1200; sweepThrowsSync = true;
+  try {
+    const r = await fire(db);
+    assert.equal(r.threw, null, 'scheduled() did not throw');
+    assert.deepEqual(r.p1.map(e => e.body.event), ['start', 'success'], 'Phase 1 ran and reported');
+    assert.ok(accepted(r.p1));
+    assert.equal(r.fetches.filter(f => f.kind === 'deadman').length, 0, 'no dead-man request made');
+    assert.equal(r.fetches.length, 3, '2 heartbeats + analytics');
+    assert.ok(quietLogs.some(l => /dead-man check not sent: TypeError/.test(l)), 'the throw is logged');
+  } finally { sweepThrowsSync = false; }
+});
+
+test('PREFLIGHT F3: with the OPS service binding, Phase 1 and the back-fill read d1-today through it (redirect manual), never the URL', async () => {
+  const calls = [];
+  const OPS = { fetch: async (u, init = {}) => { calls.push({ u: String(u), redirect: init.redirect }); return new Response(JSON.stringify({ ok: true, rowsWritten: 1500 }), { status: 200 }); } };
+  const db = workerDb(); enable(db, { cap: 40000 }); U = 99999;   // the URL path would answer 99,999: it must not be used
+  const r = await fire(db, { envExtra: { OPS } });
+  assert.equal(r.threw, null);
+  assert.deepEqual(calls, [{ u: 'https://ops/api/ops/cf/d1-today', redirect: 'manual' }], 'one binding call');
+  assert.equal(r.fetches.filter(f => f.kind === 'd1-today').length, 0, 'the workers.dev URL is not fetched');
+  assert.deepEqual(r.p1.map(e => e.body.event), ['start', 'success']);
+  assert.equal(endOf(r.bf).body.detail.metrics.analytics_U, 1500, 'the back-fill reuses the binding figure');
+  // Behind Access the URL would answer 302; the binding answering 302 (or 403) reads as no data: Phase 1 falls back to
+  // the counter, the back-fill gets no U, and there is no second (URL) attempt.
+  for (const status of [302, 403]) {
+    const OPSx = { fetch: async () => new Response('', { status, headers: status === 302 ? { location: 'https://team.cloudflareaccess.com/' } : {} }) };
+    const db2 = workerDb(); enable(db2, { cap: 40000 });
+    const x = await fire(db2, { envExtra: { OPS: OPSx } });
+    assert.equal(x.threw, null);
+    assert.equal(x.fetches.filter(f => f.kind === 'd1-today').length, 0, `${status}: no URL fallback after a binding answer`);
+    assert.deepEqual(x.p1.map(e => e.body.event), ['start', 'success'], `${status}: Phase 1 still runs on the counter`);
+    assert.equal(count(db2, 'fund_exposure_coverage'), 0, `${status}: the back-fill does not run without U`);
+  }
 });

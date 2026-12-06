@@ -1,0 +1,65 @@
+{
+  "packet": "MA-DEC-HLD.DAYS.REVIEW",
+  "title": "Independent review of a3473f1 (holdings Sun/Wed/Fri, budgets, tiering, batch cap)",
+  "state": "CLOSED",
+  "phase": "REVIEW",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-REV / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Reviewer (report only)",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-HLD.DAYS.REVIEW_Control_v1.md",
+    "sha256": "a60145d7f83d090ba9384a151f6bc03a302e07bb091409584c4a24f0470cb0ba"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-HLD.DAYS.REVIEW_Task_v1.md",
+    "sha256": "faf34e730fadb45188bc2bd6b2b8826c7a24ea1909e8b5a728c38c12bb0869df"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-HLD.DAYS.REVIEW_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "requirements": [
+    "Review of MA-DEC-HLD.DAYS"
+  ],
+  "reviewer": "Main Lane verification",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-06T08:44:02Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-06T07:02:00Z",
+    "words": "approve MA-DEC-HLD.DAYS.REVIEW",
+    "control_sha256": "a60145d7f83d090ba9384a151f6bc03a302e07bb091409584c4a24f0470cb0ba",
+    "task_sha256": "faf34e730fadb45188bc2bd6b2b8826c7a24ea1909e8b5a728c38c12bb0869df",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261206T083645Z-82b4",
+    "mode": "interactive",
+    "session_id": "57d8224c-5769-4609-8def-a2adbaa88c28",
+    "started": "2026-12-06T08:36:45Z",
+    "ended_by_session": "57d8224c-5769-4609-8def-a2adbaa88c28",
+    "ended": "2026-12-06T08:41:55Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-HLD.DAYS.REVIEW_Report.md",
+    "report_sha256": "817c8047f1d3c781a3880575a27218b58f2b36688f6fd13992fc7ba0ac49415f"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1205-9.",
+  "main_lane_verification": {
+    "at": "2026-12-06T08:44:02Z",
+    "result": "report only; HEAD unchanged a3473f1; no locks"
+  },
+  "closed_at": "2026-12-06T08:44:02Z",
+  "outcome": "PASS_WITH_NOTES; 4 code fixes to PREFLIGHT; go-live sequence §4"
+}

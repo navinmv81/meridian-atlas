@@ -41,3 +41,9 @@ crons = ["0 6 * * *", "50 6 * * *"]
 OPS_INGEST_URL = "https://meridian-ops.navinmv1981.workers.dev/api/ops/ingest/run-event"
 OPS_EMITTER = "entities-enrich-cf"
 OPS_D1_TODAY_URL = "https://meridian-ops.navinmv1981.workers.dev/api/ops/cf/d1-today"
+
+# MA-DEC-PREFLIGHT F3: Phase 1's d1-today read goes to meridian-ops through this service binding (no edge Access, no
+# secret; Free plan). OPS_D1_TODAY_URL above stays as the fallback only when the binding is absent.
+[[services]]
+binding = "OPS"
+service = "meridian-ops"

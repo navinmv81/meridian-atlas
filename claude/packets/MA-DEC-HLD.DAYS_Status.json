@@ -1,0 +1,91 @@
+{
+  "packet": "MA-DEC-HLD.DAYS",
+  "title": "Holdings on Sun/Wed/Fri with per-day budgets, top funds first, batch cap — build only",
+  "state": "CLOSED",
+  "phase": "BUILD",
+  "rev": 7,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-ENG / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Engineering Lead (ETF domain rules)",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-HLD.DAYS_Control_v1.md",
+    "sha256": "6bd31e7276928a190df3f03e59349c3d1efdbfe1f8a8a0b7029ce3e4e19f1b8e"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-HLD.DAYS_Task_v1.md",
+    "sha256": "268cc4956364b85ff1f5f278f0ba2b7fc6bd9b15daa90900dd3be8d4e43d1bb8"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "App/ETF Refresh/src/holdings-pipeline.js",
+      "App/ETF Refresh/wrangler-holdings.toml",
+      "App/ETF Refresh/tests/",
+      "App/ETF Refresh/uit/tests/uit-build.test.mjs",
+      "App/Corporate Atlas/src/exp-backfill.js",
+      "App/Corporate Atlas/tests/",
+      "claude/packets/MA-DEC-HLD.DAYS_Control_v1.md",
+      "claude/packets/MA-DEC-HLD.DAYS_Task_v1.md",
+      "claude/packets/MA-DEC-HLD.DAYS_Report.md",
+      "claude/December_Decisions_Log.md",
+      "claude/packets/MA-DEC-OPS.SECURE.REVIEW_Control_v1.md",
+      "claude/packets/MA-DEC-OPS.SECURE.REVIEW_Report.md",
+      "claude/packets/MA-DEC-OPS.SECURE.REVIEW_Status.json",
+      "claude/packets/MA-DEC-OPS.SECURE.REVIEW_Task_v1.md",
+      "claude/packets/MA-DEC-OPS.SECURE_Report.md",
+      "claude/packets/MA-DEC-OPS.SECURE_Status.json"
+    ],
+    "allow_commits": true,
+    "allow_push": true
+  },
+  "requirements": [
+    "C1b D1 more days + tiering",
+    "CURSOR.REVIEW Q5, F5",
+    "COST.CR.REVIEW N6"
+  ],
+  "reviewer": "MA-DEC-HLD.DAYS.REVIEW",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "heavy",
+  "updated": "2026-12-06T08:44:02Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-05T20:56:00Z",
+    "words": "approve MA-DEC-HLD.DAYS",
+    "control_sha256": "6bd31e7276928a190df3f03e59349c3d1efdbfe1f8a8a0b7029ce3e4e19f1b8e",
+    "task_sha256": "268cc4956364b85ff1f5f278f0ba2b7fc6bd9b15daa90900dd3be8d4e43d1bb8",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261205T205941Z-f773",
+    "mode": "interactive",
+    "session_id": "29c5b0b9-e767-487b-9f5e-145c404b7f94",
+    "started": "2026-12-05T20:59:41Z",
+    "ended_by_session": "29c5b0b9-e767-487b-9f5e-145c404b7f94",
+    "ended": "2026-12-05T21:20:26Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-HLD.DAYS_Report.md",
+    "report_sha256": "ebb37c8476260dec3d20a1fcd346515cf6ebf7be25274d07a8f5eff8920d46d5"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1205-8.",
+  "main_lane_verification": {
+    "at": "2026-12-05T21:35:00Z",
+    "result": "HEAD=origin=a3473f1 (parent f9cb3dd); 17 files, all within allowed paths or pinned records; report sha ebb37c84…d46d5 matches; no locks; nothing deployed"
+  },
+  "review": {
+    "by": "MA-DEC-HLD.DAYS.REVIEW (Architect + ETF PL + Ops view)",
+    "verdict": "PASS_WITH_NOTES",
+    "report_sha256_prefix": "817c8047f1d3",
+    "code_before_golive": "R1 budget-checked chunked orphan DELETE; R2 non-cron-day limit 15k; F1 Ops frozen exemption for tier runs; F3 OPS service binding for d1-today (before SECURE step E)",
+    "runbook": "F2 registry schedule; F4 via R2; F5 schedule check; F6 trigger-first rollback (§4); G-CPU; F8 CLAUDE.md",
+    "copied_by": "Main Lane",
+    "at": "2026-12-06T08:44:02Z"
+  },
+  "closed_at": "2026-12-06T08:44:02Z",
+  "outcome": "a3473f1 reviewed PASS_WITH_NOTES; R1/R2/F1/F3 in MA-DEC-PREFLIGHT; ships in go-live"
+}

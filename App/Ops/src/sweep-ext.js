@@ -13,6 +13,8 @@
 // Switches: OPS_SWEEP_GLEIF_CHECKS="false" → E1, E2, E4, E5, E6 off (0 reads).
 //           OPS_SWEEP_AUTORESOLVE must be exactly "true" to auto-resolve (absent/anything else = off, 0 reads).
 
+import { tierProgress } from './lateness.js';   // MA-DEC-PREFLIGHT F1: the shared tier-progress rule (pure, Ops)
+
 export const GLEIF_JOBS = new Set(['cf.meridian-entities-enrich.phase1', 'cf.meridian-entities-enrich.phase23',
   'local.entities-enrich-boost', 'cf.meridian-entities-delta']);   // manual.gleif-reconcile-011 excluded (REVDIL 003-4, N3-1)
 export const CONDITION_TYPES = ['job_frozen', 'gleif_no_progress', 'gleif_stuck_in_progress', 'gleif_frozen_source', 'local_auth_failure', 'blind_guard'];
@@ -32,14 +34,16 @@ const heldWithProgress = row => {
   const e = Array.isArray(d.per_etf) ? d.per_etf.filter(x => x && x.t === held).pop() : null;
   return !!e && e.w > 0;
 };
+// MA-DEC-PREFLIGHT F1: or a tier run that finished a fund (lateness.js tierProgress).
+const progressRun = row => heldWithProgress(row) || tierProgress(parse(row.detail), row.items_progressed);
 
 // Which branch of lateness.js jobState() made a job frozen.
 export function frozenBranches(runRows) {
   const done = ends(runRows).filter(r => r.event_type === 'success' || r.event_type === 'partial');
   const last3 = done.slice(-3), last = done[done.length - 1];
   return {
-    cursor: last3.length === 3 && last3[0].cursor_after != null && last3.every(r => r.cursor_after === last3[0].cursor_after && !heldWithProgress(r)),
-    f4: !!last && last.items_attempted > 0 && last.items_progressed === 0 && !heldWithProgress(last)
+    cursor: last3.length === 3 && last3[0].cursor_after != null && last3.every(r => r.cursor_after === last3[0].cursor_after && !progressRun(r)),
+    f4: !!last && last.items_attempted > 0 && last.items_progressed === 0 && !progressRun(last)
   };
 }
 

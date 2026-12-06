@@ -498,7 +498,10 @@ function meteredD1(d1) {
   const model = (sql, p, res, pre) => {
     const ch = res?.meta?.changes ?? 0;
     if (/^INSERT INTO fund_holdings_monthly\b/.test(sql)) return ch * (1 + 6 + (p[5] != null ? 1 : 0) + 1);
-    if (/^DELETE FROM fund_holdings_monthly\b/.test(sql)) return pre.n * 7 + pre.isin;
+    if (/^DELETE FROM fund_holdings_monthly\b/.test(sql)) {
+      if (!Number.isFinite(pre.n)) throw new Error(`meter: unmodelled rows DELETE: ${sql}`);
+      return pre.n * 7 + pre.isin;
+    }
     if (/^UPDATE fund_holdings_monthly SET snapshot_status\b/.test(sql)) return ch * 2;
     if (/^INSERT OR REPLACE INTO fund_snapshot_monthly\b/.test(sql)) return pre.exists ? 6 : 3;
     if (/^DELETE FROM fund_snapshot_monthly\b/.test(sql)) return ch * 3;
@@ -507,6 +510,10 @@ function meteredD1(d1) {
   const preOf = (sql, p) => {
     if (/^DELETE FROM fund_holdings_monthly WHERE series_id = \? AND report_month = \?$/.test(sql))
       return B.prepare(`SELECT COUNT(*) n, COUNT(isin) isin FROM fund_holdings_monthly WHERE series_id = ? AND report_month = ?`).get(...p);
+    // MA-DEC-PREFLIGHT R1: the chunked stale-row delete (rowid IN (… LIMIT k)) costs the rows its subquery selects.
+    const chunk = /^DELETE FROM fund_holdings_monthly WHERE rowid IN \( SELECT rowid FROM fund_holdings_monthly WHERE series_id = \? AND report_month = \? LIMIT (\d+) \)$/.exec(sql);
+    if (chunk)
+      return B.prepare(`SELECT COUNT(*) n, COUNT(isin) isin FROM (SELECT isin FROM fund_holdings_monthly WHERE series_id = ? AND report_month = ? LIMIT ${chunk[1]})`).get(...p);
     if (/^INSERT OR REPLACE INTO fund_snapshot_monthly\b/.test(sql))
       return { exists: !!B.prepare(`SELECT 1 FROM fund_snapshot_monthly WHERE series_id = ? AND report_month = ?`).get(p[0], p[1]) };
     return {};
@@ -670,4 +677,39 @@ test('UIT (5) subrequests: a surrogate fund costs the same as a series fund (1 d
   assert.equal(noA.subrequests, noB.subrequests);
   if (process.env.SUBREQ_REPORT) process.stdout.write(`UIT_SUBREQ ${JSON.stringify({ surrogate_new_fund: a.subrequests, series_new_fund: b.subrequests, surrogate_no_filings: noA.subrequests, series_no_filings: noB.subrequests })}\n`);
   assert.ok(a.subrequests < 50);
+});
+
+// MA-DEC-PREFLIGHT R1: on the live-schema meter (≈ 7 per deleted row here: no isin), an orphan month at cap 88
+// (8,800 rows). The pre-check is per chunk: an all-at-once check (8,800 × 10 = 88,000) would exceed every day's limit
+// and stop on this fund on every run. Wednesday: 7 chunks fit under 55,000, the rest waits; the next day finishes.
+// Sunday from 0: all 9 chunks, then the month is stored. The counter never passes the limit.
+test('PREFLIGHT R1 (5) live-schema meter: an 8,800-row orphan month is deleted chunk by chunk across days, never over the limit', async () => {
+  const WED = new Date('2026-12-23T04:00:00Z'), THU = new Date('2026-12-24T04:00:00Z'), SUN = new Date('2026-12-20T04:00:00Z');
+  const key = (d) => 'writes_today_' + d.toISOString().slice(0, 10);
+  const seed = (w) => { const st = w.d1.backing.prepare(`INSERT INTO fund_holdings_monthly (series_id, report_month, ticker, snapshot_status) VALUES ('SORP000000', '2026-09', 'ORP', 'complete')`); for (let i = 0; i < 8800; i++) st.run(); };
+  const n = (w) => w.d1.backing.prepare(`SELECT COUNT(*) n FROM fund_holdings_monthly WHERE series_id = 'SORP000000' AND report_month = '2026-09'`).get().n;
+  const dels = (w, from) => w.d1.log.slice(from).filter(o => /^DELETE FROM fund_holdings_monthly\b/.test(o.sql)).length;
+  let w = world([{ ticker: 'ORP', rows: 5 }]);
+  seed(w);
+  let from = w.d1.log.length;
+  let { r } = await w.run({ db: meteredD1(w.d1), now: WED });
+  assert.equal(dels(w, from), 7, '7 chunks: 6 × 7,000 + 10,000 < 55,000; the 8th would not fit');
+  assert.equal(n(w), 1800);
+  assert.equal(+w.state()[key(WED)], 7 * 7000, '7 chunks metered (orphans: no header to delete)');
+  assert.ok(+w.state()[key(WED)] < 55000);
+  assert.equal(r.held, null); assert.equal(w.state()['offset_ORP_2026-09'], undefined);
+  from = w.d1.log.length;
+  ({ r } = await w.run({ db: meteredD1(w.d1), now: THU }));   // Thursday limit 15,000: 1,000 rows (10,000 est.) fit, then 800 (8,000 est.) do not
+  assert.equal(dels(w, from), 1);
+  assert.equal(n(w), 800);
+  ({ r } = await w.run({ db: meteredD1(w.d1), now: SUN }));
+  assert.equal(n(w), 5, 'rest deleted, the month stored');
+  assert.ok(w.header('SORP000000'));
+  w = world([{ ticker: 'ORP', rows: 5 }]);
+  seed(w);
+  from = w.d1.log.length;
+  await w.run({ db: meteredD1(w.d1), now: SUN });
+  assert.equal(dels(w, from), 9, 'Sunday from 0: 8,800 rows → 9 chunks in one run');
+  assert.equal(n(w), 5);
+  assert.ok(+w.state()[key(SUN)] >= 8800 * 7 && +w.state()[key(SUN)] < 80000);
 });

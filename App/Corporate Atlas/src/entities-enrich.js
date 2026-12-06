@@ -52,12 +52,20 @@ const DAILY_CAP = 100000; // account-wide D1 daily write cap (soft), shared acro
 // 1 fetch) the check reads the real account total from meridian-ops GET /api/ops/cf/d1-today (OPS_D1_TODAY_URL)
 // against the F-5 ceiling (ML-1012-1: analytics lag 25–30 min → 60,000). Any failure falls back to the counter.
 // Phase 2+3 keeps the counter: its 4-subrequest margin needs a Data-Identity Lead ruling before another fetch.
+// MA-DEC-PREFLIGHT F3 (DAYS.REVIEW Q8): through the service binding OPS → meridian-ops when it is bound. A binding call
+// goes straight to the Worker and never meets the edge Access app that OPS.SECURE step E puts on workers.dev, and the
+// route has no in-Worker auth (ops-api.js dispatches it outside handleAdmin). OPS_D1_TODAY_URL is used only when OPS
+// is not bound (still one fetch, never two). redirect: 'manual' on both paths: an Access 302 (or any 3xx/4xx/5xx, or
+// a bad body) reads as "no data", and the caller falls back to the counter (fail closed, as before).
 const ANALYTICS_CEILING = 60000;
+export const OPS_BINDING_D1_TODAY = 'https://ops/api/ops/cf/d1-today';
 export async function analyticsWritesToday(env, fetchImpl = fetch) {
-  if (!env.OPS_D1_TODAY_URL) return null;
+  const bound = !!env.OPS && typeof env.OPS.fetch === 'function';
+  if (!bound && !env.OPS_D1_TODAY_URL) return null;
   try {
-    const r = await fetchImpl(env.OPS_D1_TODAY_URL, { signal: AbortSignal.timeout(2000) });
-    if (!r.ok) return null;
+    const init = { redirect: 'manual', signal: AbortSignal.timeout(2000) };
+    const r = bound ? await env.OPS.fetch(OPS_BINDING_D1_TODAY, init) : await fetchImpl(env.OPS_D1_TODAY_URL, init);
+    if (!r || !r.ok) return null;
     const d = await r.json();
     return d && d.ok && Number.isInteger(d.rowsWritten) ? d.rowsWritten : null;
   } catch { return null; }
@@ -649,17 +657,24 @@ export default {
 // emitter identity and key as its heartbeats; the URL is OPS_INGEST_URL with /run-event → /sweep (no new var).
 // Inert (0 subrequests) when the heartbeats are (missing URL/emitter/key, or OPS_HEARTBEATS_ENABLED="false").
 // +1 subrequest on the 06:00 firing (heartbeats 2 + analytics 1 + back-fill 2 today).
+// MA-DEC-PREFLIGHT (OPS.SECURE.REVIEW N1): never throws. A synchronous throw (from fetchImpl, AbortSignal.timeout,
+// crypto.randomUUID, now() or ctx.waitUntil) is logged and returns false, so it cannot fail the 06:00 enrich run.
 export function deadmanPing(env, ctx, { fetchImpl = fetch, now = () => new Date() } = {}) {
-  const on = !!(env.OPS_INGEST_URL && env.OPS_EMITTER && env.OPS_INGEST_KEY) && env.OPS_HEARTBEATS_ENABLED !== 'false';
-  const url = on && /\/run-event$/.test(env.OPS_INGEST_URL) ? env.OPS_INGEST_URL.replace(/\/run-event$/, '/sweep') : null;
-  if (!url) return false;
-  ctx.waitUntil(fetchImpl(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Ops-Check': 'deadman', 'X-Ops-Emitter': env.OPS_EMITTER, 'X-Ops-Ingest-Key': env.OPS_INGEST_KEY },
-    body: JSON.stringify({ v: 1, run_id: crypto.randomUUID(), at: now().toISOString() }), signal: AbortSignal.timeout(2000)
-  }).then(r => console.log(`[entities-enrich] dead-man check: HTTP ${r.status}`),
-          e => console.log(`[entities-enrich] dead-man check: ${(e && e.name) || 'error'}`)).catch(() => {}));
-  return true;
+  try {
+    const on = !!(env.OPS_INGEST_URL && env.OPS_EMITTER && env.OPS_INGEST_KEY) && env.OPS_HEARTBEATS_ENABLED !== 'false';
+    const url = on && /\/run-event$/.test(env.OPS_INGEST_URL) ? env.OPS_INGEST_URL.replace(/\/run-event$/, '/sweep') : null;
+    if (!url) return false;
+    ctx.waitUntil(fetchImpl(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Ops-Check': 'deadman', 'X-Ops-Emitter': env.OPS_EMITTER, 'X-Ops-Ingest-Key': env.OPS_INGEST_KEY },
+      body: JSON.stringify({ v: 1, run_id: crypto.randomUUID(), at: now().toISOString() }), signal: AbortSignal.timeout(2000)
+    }).then(r => console.log(`[entities-enrich] dead-man check: HTTP ${r.status}`),
+            e => console.log(`[entities-enrich] dead-man check: ${(e && e.name) || 'error'}`)).catch(() => {}));
+    return true;
+  } catch (e) {
+    console.log(`[entities-enrich] dead-man check not sent: ${(e && e.name) || 'error'}`);
+    return false;
+  }
 }
 
 // MA-OCT-002b B2: Phase 2+3 end event. GLEIF counters go in detail.metrics (flat integers, ≤ 16 keys).

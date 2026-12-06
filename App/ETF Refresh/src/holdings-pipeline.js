@@ -21,13 +21,20 @@ const D1_BATCH_SIZE = 100;
 // = 251 + 360 ≈ 611 < 1,000, even at a pessimistic 8 writes per holding. Was 35 (sized on a 50-call model, F5).
 export const MAX_BATCHES_PER_RUN = 88;
 
+// MA-DEC-PREFLIGHT R1: the first-visit delete of a month's stale rows. Pre-check cost per row (≈ 9 measured on the
+// live schema, rounded up) and the chunk size (each chunk is one D1 call; ≤ 8,800 orphan rows → ≤ 9 chunks).
+export const ORPHAN_DELETE_WRITES_PER_ROW = 10;
+export const ORPHAN_DELETE_CHUNK = 1_000;
+
 // MA-DEC-HLD.DAYS item 2 (DML-1202-1, DML-1203-1: D1 daily limits are hard). The write guard's limit by UTC weekday
 // (Date.getUTCDay(), 0 = Sunday — JS numbering, not Cloudflare's cron numbering). Sunday stays 80,000. Wed and Fri
 // share the day with the 06:00/06:50 enrich firings and the site, so they are lower: 55,000 + ≈ 2,000 overshoot
-// keeps holdings ≤ 58k (the 58k rule). Mon/Tue/Thu/Sat have no holdings cron; the same 55,000 applies to a manual
-// /run there. The guard compares against writes_today_<date>, which entities-seed increments too (Monday), so a
+// keeps holdings ≤ 58k (the 58k rule). Mon/Tue/Thu/Sat have no holdings cron, so only a manual /run uses them.
+// MA-DEC-PREFLIGHT R2 (DAYS.REVIEW Q1): 15,000 there, not 55,000. The guard counts only writes_today_*, and the
+// Tue/Thu/Sat exposure back-fill can write ≈ 75k that it does not see: 100k − 75k − 6.3k others − 2.5k overshoot
+// ≈ 16k. The guard compares against writes_today_<date>, which entities-seed increments too (Monday), so a
 // manual Monday run counts the seed's writes. Proof per weekday: claude/packets/MA-DEC-HLD.DAYS_Report.md §3.
-export const DAILY_WRITE_LIMITS = Object.freeze([80_000, 55_000, 55_000, 55_000, 55_000, 55_000, 55_000]);
+export const DAILY_WRITE_LIMITS = Object.freeze([80_000, 15_000, 15_000, 55_000, 15_000, 55_000, 15_000]);
 export function dailyWriteLimit(now = new Date()) { return DAILY_WRITE_LIMITS[now.getUTCDay()]; }
 const WRITE_COUNTER_PREFIX = 'writes_today_';
 const budgetFor = (now = new Date()) => ({ limit: dailyWriteLimit(now), day: now.toISOString().slice(0, 10) });
@@ -228,6 +235,7 @@ export async function runHoldingsPipeline(env, { measure = false, now = new Date
     perEtf.push({ t: etf.ticker, before: writesBeforeEtf, w: null });
     try {
       const res = await processEtfHoldings(db, etf, budget);
+      if (res.budgetStopped) return 'budget';   // MA-DEC-PREFLIGHT R1: the stale-row delete hit the guard
       if (!res.done) {
         // MA-DEC-HLD.CURSOR item 2: a partial fund ends the batch. It has a saved resume key
         // (offset_<ticker>_<month>); the next run resumes it first (cursor stays on it, or tier state h).
@@ -437,8 +445,8 @@ function parseStall(v) {
 
 // ── Per-ETF processing ────────────────────────────────────────────────────────
 
-// Returns { done, rows, noFilings }. done === false only when the newest month was left partial
-// (it has a saved resume key); rows = holdings rows inserted for it this run.
+// Returns { done, rows, noFilings[, budgetStopped] }. done === false when the newest month was left partial
+// (it has a saved resume key) or, with budgetStopped, when the stale-row delete hit the write guard (no key); rows = holdings rows inserted for it this run.
 async function processEtfHoldings(db, etf, budget = budgetFor()) {
   const { ticker, series_id, cik } = etf;
 
@@ -543,9 +551,13 @@ async function processEtfHoldings(db, etf, budget = budgetFor()) {
     // A surrogate key never appears in the XML: check the filing is this trust's instead (MA-DEC-HLD.UIT).
     if (keyCik ? !surrogateXmlMatches(xml, keyCik) : !xml.includes(series_id)) continue;
 
-    const { done, nextOffset } = await storeHoldings(
+    const { done, nextOffset, budgetStopped } = await storeHoldings(
       db, series_id, ticker, reportMonth, fileDate, xml, insertOffset, budget
     );
+
+    // MA-DEC-PREFLIGHT R1: stopped before (or while) deleting stale rows. No key is saved, so the next visit is a
+    // first visit again (it re-counts what is left); the run treats it as the write guard (no hold, no stall count).
+    if (budgetStopped) return { done: false, rows: 0, noFilings: false, budgetStopped: true };
 
     if (done) {
       // Clear the resume offset key — this ETF/month is complete
@@ -692,15 +704,53 @@ export async function storeHoldings(db, series_id, ticker, reportMonth, fileDate
   // First run only (insertOffset === 0): delete the header, then any stale rows. On resume runs the header is
   // already absent and the rows are kept — skip both to save subrequests.
   // Review N4: both deletes are counted by the write guard (the rows DELETE costs ≈ 9 per deleted row).
+  // MA-DEC-PREFLIGHT R1 (DAYS.REVIEW Q8): the stale-row delete is budget-checked and chunked. A killed invocation can
+  // leave up to MAX_BATCHES_PER_RUN × 100 rows with no key and no header (≈ 79k writes at cap 88). The rows are counted
+  // first (idx_holdings_series_month); then, before each ≤ ORPHAN_DELETE_CHUNK-row chunk, if writes today + the
+  // chunk's rows × ORPHAN_DELETE_WRITES_PER_ROW reach the limit, stop (budgetStopped), and after each chunk the
+  // guard is checked again. No key is saved on a stop, so the next visit is a first visit: it re-counts what is left.
+  // The check is per chunk, not for all n rows at once: n × 10 for 8,800 rows is 88,000, over every day's limit, so
+  // an all-at-once check would stop on that fund on every run for good.
   if (insertOffset === 0) {
-    const headerDel = await db.prepare(`
-      DELETE FROM fund_snapshot_monthly WHERE series_id = ? AND report_month = ?
-    `).bind(series_id, reportMonth).run();
-
-    const rowsDel = await db.prepare(`
-      DELETE FROM fund_holdings_monthly WHERE series_id = ? AND report_month = ?
-    `).bind(series_id, reportMonth).run();
-    await incrementWriteCount(db, (headerDel?.meta?.rows_written || 0) + (rowsDel?.meta?.rows_written || 0), budget.day);
+    const stale = await db.prepare(`
+      SELECT COUNT(*) AS n FROM fund_holdings_monthly WHERE series_id = ? AND report_month = ?
+    `).bind(series_id, reportMonth).first();
+    let staleLeft = stale?.n || 0;
+    let writesSoFar = await getTodayWriteCount(db, budget.day);
+    let pending = null;   // header delete rows_written, counted with the first chunk (null: not deleted yet)
+    for (;;) {
+      const next = Math.min(staleLeft, ORPHAN_DELETE_CHUNK);
+      if (writesSoFar + next * ORPHAN_DELETE_WRITES_PER_ROW >= DAILY_WRITE_LIMIT) {
+        console.log(
+          `[holdings-pipeline] Not deleting the next ${next} of ${staleLeft} stale rows of ${ticker} ${reportMonth} — ` +
+          `${writesSoFar}/${DAILY_WRITE_LIMIT} writes today; budget-stopped, retried on a later run.`
+        );
+        return { done: false, nextOffset: 0, budgetStopped: true };
+      }
+      if (pending === null) {
+        const headerDel = await db.prepare(`
+          DELETE FROM fund_snapshot_monthly WHERE series_id = ? AND report_month = ?
+        `).bind(series_id, reportMonth).run();
+        pending = headerDel?.meta?.rows_written || 0;
+      }
+      const rowsDel = await db.prepare(`
+        DELETE FROM fund_holdings_monthly WHERE rowid IN (
+          SELECT rowid FROM fund_holdings_monthly WHERE series_id = ? AND report_month = ? LIMIT ${ORPHAN_DELETE_CHUNK}
+        )
+      `).bind(series_id, reportMonth).run();
+      const changes = rowsDel?.meta?.changes || 0;
+      writesSoFar = await incrementWriteCount(db, pending + (rowsDel?.meta?.rows_written || 0), budget.day);
+      pending = 0;
+      staleLeft -= changes;
+      if (writesSoFar >= DAILY_WRITE_LIMIT) {
+        console.log(
+          `[holdings-pipeline] Daily write limit reached while deleting stale rows of ${ticker} ${reportMonth} ` +
+          `(${writesSoFar}/${DAILY_WRITE_LIMIT}); budget-stopped, the rest is deleted on a later run.`
+        );
+        return { done: false, nextOffset: 0, budgetStopped: true };
+      }
+      if (changes < ORPHAN_DELETE_CHUNK || staleLeft <= 0) break;
+    }
   }
 
   // Insert holdings[insertOffset..] in batches of D1_BATCH_SIZE (one subrequest per batch).

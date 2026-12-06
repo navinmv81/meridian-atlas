@@ -90,10 +90,14 @@ function world(funds) {
 const S = (t) => `S${t.padEnd(9, '0')}`;
 
 // ── item 2: per-UTC-weekday limits ─────────────────────────────────────────────────────────────────────────────
-test('DAYS (1) limit by UTC weekday: Sun 80,000; Wed/Fri 55,000; other days 55,000 (manual /run only)', () => {
-  assert.deepEqual([SUN, MON, TUE, WED, THU, FRI, SAT].map(d => P.dailyWriteLimit(d)), [80000, 55000, 55000, 55000, 55000, 55000, 55000]);
-  assert.equal(P.dailyWriteLimit(at('2026-12-23T00:30:00+02:00')), 55000, 'UTC decides: Tue 22:30Z is Tuesday');
-  assert.equal(P.dailyWriteLimit(at('2026-12-19T23:59:59Z')), 55000, 'Saturday 23:59:59Z');
+// MA-DEC-PREFLIGHT R2: the non-cron days (Mon/Tue/Thu/Sat, manual /run only) are 15,000 (DAYS.REVIEW Q1).
+test('DAYS (1) limit by UTC weekday: Sun 80,000; Wed/Fri 55,000; other days 15,000 (manual /run only, PREFLIGHT R2)', () => {
+  assert.deepEqual([SUN, MON, TUE, WED, THU, FRI, SAT].map(d => P.dailyWriteLimit(d)), [80000, 15000, 15000, 55000, 15000, 55000, 15000]);
+  assert.equal(P.dailyWriteLimit(at('2026-12-23T00:30:00+02:00')), 15000, 'UTC decides: Tue 22:30Z is Tuesday');
+  assert.equal(P.dailyWriteLimit(at('2026-12-19T23:59:59Z')), 15000, 'Saturday 23:59:59Z');
+  // Tue/Thu/Sat: the exposure back-fill can write ≈ 75k the guard does not see, others ≈ 6.3k, overshoot ≤ 2.5k.
+  for (const d of [TUE, THU, SAT]) assert.ok(P.dailyWriteLimit(d) + 75000 + 6300 + 2500 < 100000, `expbf day ${d.toISOString()}`);
+  for (const d of [MON, TUE, THU, SAT]) assert.equal(P.dailyWriteLimit(d), 15000);
   assert.equal(P.dailyWriteLimit(at('2026-12-20T00:00:00Z')), 80000, 'Sunday from 00:00Z');
   assert.ok(Object.isFrozen(P.DAILY_WRITE_LIMITS));
   for (const l of P.DAILY_WRITE_LIMITS) assert.ok(l + 2000 <= 82000 && (l === 80000 || l + 2000 <= 58000), `limit ${l} + overshoot`);
@@ -312,4 +316,113 @@ test('DAYS (10) the exposure back-fill skips every holdings day (and Monday) —
   assert.deepEqual([...SKIP_UTC_DAYS].sort(), [0, 1, 3, 5]);
   for (const d of [SUN, WED, FRI]) assert.equal(isSkipDay(new Date(d.getTime() + 2 * 3600e3)), true, `06:00Z ${d.toISOString().slice(0, 10)}`);
   for (const d of [TUE, THU, SAT]) assert.equal(isSkipDay(new Date(d.getTime() + 2 * 3600e3)), false);
+});
+
+// ── MA-DEC-PREFLIGHT R1: the first-visit delete of stale (orphan) rows is budget-checked and chunked ─────────────
+// A killed invocation can leave up to MAX_BATCHES_PER_RUN × 100 rows of a month with no resume key and no header.
+const ORPHAN_ROWS_DEL = /^DELETE FROM fund_holdings_monthly\b/;
+const HDR_DELETE = /^DELETE FROM fund_snapshot_monthly\b/;
+const ROW_INSERT = /^INSERT INTO fund_holdings_monthly\b/;
+function orphans(w, ticker, n, month = '2026-09') {
+  const st = w.d1.backing.prepare(`INSERT INTO fund_holdings_monthly (series_id, report_month, ticker, snapshot_status) VALUES (?, ?, ?, 'complete')`);
+  for (let i = 0; i < n; i++) st.run(S(ticker), month, ticker);
+}
+const rowsOfMonth = (w, ticker, month = '2026-09') => w.d1.backing.prepare(`SELECT COUNT(*) n FROM fund_holdings_monthly WHERE series_id = ? AND report_month = ?`).get(S(ticker), month).n;
+// rows_written of each stale-row DELETE × k: a meter that undercounts the per-row estimate, so the between-chunk guard decides.
+function inflateDeletes(d1, k) {
+  const wrap = (st, sql) => ({ bind: (...q) => wrap(st.bind(...q), sql), first: (c) => st.first(c), all: () => st.all(),
+    run: async () => { const r = await st.run(); return ORPHAN_ROWS_DEL.test(sql.replace(/\s+/g, ' ').trim()) ? { ...r, meta: { ...r.meta, rows_written: r.meta.rows_written * k } } : r; } });
+  return { ...d1, prepare: (q) => wrap(d1.prepare(q), q), batch: (l) => d1.batch(l) };
+}
+
+test('PREFLIGHT R1 (1) the next chunk over the remaining budget: nothing deleted, no key, no hold or stall; the cursor stays', async () => {
+  const w = world([{ ticker: 'ORP', rows: 3 }, { ticker: 'NXT' }]);
+  orphans(w, 'ORP', 2000);                                   // first chunk 1,000 × 10 = 10,000 > the 8,000 left on Wednesday
+  w.set(counterKey(WED), 55000 - 8000);
+  const from = w.d1.log.length;
+  const { r, efts } = await w.run(WED);
+  const ops = w.d1.log.slice(from);
+  assert.equal(ops.filter(o => ORPHAN_ROWS_DEL.test(o.sql)).length, 0, 'no rows DELETE issued');
+  assert.equal(ops.filter(o => HDR_DELETE.test(o.sql)).length, 0, 'no header DELETE either');
+  assert.equal(ops.filter(o => ROW_INSERT.test(o.sql)).length, 0, 'no insert');
+  assert.equal(rowsOfMonth(w, 'ORP'), 2000, 'orphan rows untouched');
+  assert.equal(+w.state()[counterKey(WED)], 47000, 'counter unchanged');
+  assert.equal(w.state()['offset_ORP_2026-09'], undefined, 'no resume key saved');
+  assert.equal(r.held, null); assert.equal(r.stalled, null);
+  assert.equal(w.state().etf_cursor_stall ?? '', '', 'no stall count');
+  assert.deepEqual(efts, [S('ORP')], 'the next fund is not started');
+  assert.equal(w.state().etf_cursor_series, S('ORP'), 'cursor stays on the stopped fund');
+  // A new day with room: re-counted, deleted, stored, header written last.
+  const n = await w.run(FRI);
+  assert.equal(n.r.held, null);
+  assert.equal(rowsOfMonth(w, 'ORP'), 3);
+  assert.equal(w.newest(S('ORP')), '2026-09');
+});
+
+test('PREFLIGHT R1 (2) orphan rows within budget: deleted in ≤ 1,000-row chunks, each counted before the next', async () => {
+  const w = world([{ ticker: 'ORP', rows: 3 }]);
+  orphans(w, 'ORP', 2500);
+  const from = w.d1.log.length;
+  const { r } = await w.run(WED);
+  const ops = w.d1.log.slice(from);
+  const dels = ops.map((o, i) => ({ o, i })).filter(x => ORPHAN_ROWS_DEL.test(x.o.sql));
+  assert.equal(dels.length, 3, '2,500 rows → 3 chunks (1,000 + 1,000 + 500)');
+  assert.ok(dels.every(x => /LIMIT 1000 \)$/.test(x.o.sql)), 'each chunk is limited to 1,000 rows');
+  for (let k = 0; k + 1 < dels.length; k++) {
+    const between = ops.slice(dels[k].i + 1, dels[k + 1].i);
+    assert.ok(between.some(o => /^INSERT INTO holdings_pipeline_state\b/.test(o.sql) && o.params[0] === counterKey(WED)), `chunk ${k + 1} counted before chunk ${k + 2}`);
+  }
+  const hdrDel = ops.findIndex(o => HDR_DELETE.test(o.sql));
+  assert.ok(hdrDel >= 0 && hdrDel < dels[0].i, 'header DELETE still before the rows DELETE');
+  assert.ok(dels.at(-1).i < ops.findIndex(o => ROW_INSERT.test(o.sql)), 'rows DELETE before the first insert');
+  assert.equal(r.held, null);
+  assert.equal(rowsOfMonth(w, 'ORP'), 3);
+  assert.equal(+w.state()[counterKey(WED)], 2500 + 3 + 1, 'every deleted row counted (recording D1: 1 per row) + inserts + header');
+});
+
+test('PREFLIGHT R1 (3) the guard is checked between chunks: stops with rows left, no key; the next run deletes the rest', async () => {
+  // (a) Before each chunk: 40,000 + chunk 1 (10,000 est.) < 55,000 → deleted (real cost 10 per row → 50,000);
+  //     50,000 + chunk 2 (10,000 est.) ≥ 55,000 → stop with 1,500 rows left.
+  let w = world([{ ticker: 'ORP', rows: 3 }, { ticker: 'NXT' }]);
+  orphans(w, 'ORP', 2500);
+  w.set(counterKey(WED), 40000);
+  let from = w.d1.log.length;
+  assert.equal((await w.run(WED, { db: inflateDeletes(w.d1, 10) })).r.held, null);
+  assert.equal(w.d1.log.slice(from).filter(o => ORPHAN_ROWS_DEL.test(o.sql)).length, 1, 'one chunk, then the pre-check stops');
+  assert.equal(rowsOfMonth(w, 'ORP'), 1500);
+  assert.equal(+w.state()[counterKey(WED)], 50000, 'chunk counted (orphans: no header, its delete is 0 rows)');
+  assert.ok(+w.state()[counterKey(WED)] < 55000, 'never over the limit');
+  // (b) After each chunk: the meter undercounts (real 60 per row) — chunk 1 alone reaches the guard → stop.
+  w = world([{ ticker: 'ORP', rows: 3 }, { ticker: 'NXT' }]);
+  orphans(w, 'ORP', 2500);
+  w.set(counterKey(WED), 55000 - 10001);                     // pre-check passes (1,000 × 10 = 10,000 < 10,001)
+  const db = inflateDeletes(w.d1, 60);
+  from = w.d1.log.length;
+  const { r, efts } = await w.run(WED, { db });
+  const ops = w.d1.log.slice(from);
+  assert.equal(ops.filter(o => ORPHAN_ROWS_DEL.test(o.sql)).length, 1, 'stopped after the chunk that reached the guard');
+  assert.equal(ops.filter(o => ROW_INSERT.test(o.sql)).length, 0, 'no insert after the stop');
+  assert.equal(rowsOfMonth(w, 'ORP'), 1500);
+  assert.equal(+w.state()[counterKey(WED)], 44999 + 60000, 'the chunk counted at its real cost');
+  assert.equal(w.state()['offset_ORP_2026-09'], undefined, 'no resume key');
+  assert.equal(r.held, null);
+  assert.deepEqual(efts, [S('ORP')], 'no new fund after the stop');
+  assert.equal(w.state().etf_cursor_series, S('ORP'));
+  const n = await w.run(FRI);
+  assert.equal(n.r.held, null);
+  assert.equal(rowsOfMonth(w, 'ORP'), 3, 'the remaining 1,500 deleted, the month stored');
+  assert.equal(w.newest(S('ORP')), '2026-09');
+});
+
+test('PREFLIGHT R1 (4) a tier fund stopped by the stale-row pre-check is not marked checked and stays due', async () => {
+  const w = world([{ ticker: 'TOP', na: 9e11, stored: '2026-03', filings: ['2026-09'], rows: 3 }, { ticker: 'SML', na: 1 }]);
+  orphans(w, 'TOP', 1000);                                   // chunk 1,000 × 10 = 10,000 > the 5,000 left on Wednesday
+  w.set(counterKey(WED), 50000);
+  const { r } = await w.run(WED);
+  assert.deepEqual(r.tier, [], 'not recorded as a tier visit');
+  assert.equal(rowsOfMonth(w, 'TOP'), 1000);
+  assert.ok(!(w.state().etf_tier_state || '').includes(S('TOP')), 'not marked checked: still due next run');
+  const n = await w.run(FRI);
+  assert.deepEqual(n.r.tier, ['TOP']);
+  assert.equal(w.newest(S('TOP')), '2026-09');
 });
