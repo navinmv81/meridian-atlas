@@ -1,0 +1,85 @@
+{
+  "packet": "MA-DEC-GOLIVE.PLAN",
+  "title": "One go-live runbook for Thu 17 Dec — documents only",
+  "state": "CLOSED",
+  "phase": "BUILD",
+  "rev": 7,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-ENG / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Engineering Lead (documents only)",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-GOLIVE.PLAN_Control_v1.md",
+    "sha256": "7b96fdb09e9538e2464bb185a5845b4b33eaa8975ce7d3ba93f32bf9cf110737"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-GOLIVE.PLAN_Task_v1.md",
+    "sha256": "65923e15a4903bcc74f3db3ed8d288622bcb92be3b29403de2da04d8c15a88b5"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-GOLIVE_Runbook.md",
+      "claude/packets/MA-DEC-GOLIVE.PLAN_Report.md",
+      "claude/packets/MA-DEC-GOLIVE.PLAN_Control_v1.md",
+      "claude/packets/MA-DEC-GOLIVE.PLAN_Task_v1.md",
+      "claude/December_Decisions_Log.md",
+      "claude/packets/MA-DEC-PREFLIGHT2.REVIEW_Control_v1.md",
+      "claude/packets/MA-DEC-PREFLIGHT2.REVIEW_Report.md",
+      "claude/packets/MA-DEC-PREFLIGHT2.REVIEW_Status.json",
+      "claude/packets/MA-DEC-PREFLIGHT2.REVIEW_Task_v1.md",
+      "claude/packets/MA-DEC-PREFLIGHT2_Report.md",
+      "claude/packets/MA-DEC-PREFLIGHT2_Status.json"
+    ],
+    "allow_commits": true,
+    "allow_push": true
+  },
+  "requirements": [
+    "DML-1204-5 single release",
+    "all review conditions"
+  ],
+  "reviewer": "MA-DEC-GOLIVE.PLAN.REVIEW",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-06T14:12:37Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-06T11:55:00Z",
+    "words": "approve MA-DEC-GOLIVE.PLAN",
+    "control_sha256": "7b96fdb09e9538e2464bb185a5845b4b33eaa8975ce7d3ba93f32bf9cf110737",
+    "task_sha256": "65923e15a4903bcc74f3db3ed8d288622bcb92be3b29403de2da04d8c15a88b5",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261206T124501Z-1aac",
+    "mode": "interactive",
+    "session_id": "1a5eba0d-5bc1-46dc-ad1b-41e805193199",
+    "started": "2026-12-06T12:45:01Z",
+    "ended_by_session": "1a5eba0d-5bc1-46dc-ad1b-41e805193199",
+    "ended": "2026-12-06T12:59:26Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-GOLIVE.PLAN_Report.md",
+    "report_sha256": "825b620b7d459abd7d8396882e3799d9224663080ffea2b621b0805afb375d05"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1206-5.",
+  "main_lane_verification": {
+    "at": "2026-12-06T13:05:00Z",
+    "result": "HEAD=origin=bc4ab7b (parent 9006cbe); documents only (all changes under claude/); runbook 541 lines; report 825b620b…; uncovered conditions: none; no locks"
+  },
+  "review": {
+    "by": "MA-DEC-GOLIVE.PLAN.REVIEW",
+    "verdict": "PASS_WITH_NOTES",
+    "report_sha256_prefix": "eaefa8385137",
+    "must_fix": "M1 D1F (--file) cannot show pre/post-check rows or changes → --command for checks and gated single-statement applies, --yes on D1F; M2 manual /run emits no ops_job_run → S15 reads the run tail + state keys, heartbeat checks move to Fri 11 04:00 cron; M3 dry-run never prints crons/observability → check toml text",
+    "date": "Thu 10: 31 date lines (§5.1); S16 FIRDS dropped (first new-code run Sun 13 11:00Z); W0 expected 20–75k (back-fill may still run) so S14 likely gated out; Founder-first order §5.3",
+    "copied_by": "Main Lane",
+    "at": "2026-12-06T14:12:37Z"
+  },
+  "closed_at": "2026-12-06T14:12:37Z",
+  "outcome": "runbook v1 bc4ab7b reviewed PASS_WITH_NOTES; v2 (M1–M3, Thu 10) in MA-DEC-GOLIVE.PREP"
+}

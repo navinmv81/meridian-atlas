@@ -203,13 +203,19 @@ test.after(() => server.close());
 const baseDb = path.join(mkdtempSync(path.join(tmpdir(), 'firds-base-')), 'base.sqlite');
 seedDb(baseDb);
 
-test('[safe for Sun 6 Dec] the installed agent runs the OLD file; the new code lives only in scripts/', () => {
+// MA-DEC-GOLIVE.PREP P6 (JOBS.R F2/G4): replaces "[safe for Sun 6 Dec]". Green before AND after the go-live's S11
+// agent switch: the installer default is the new seed; an installed agent may run either the old or the new path.
+test('[installer path] installer default is scripts/firds-local-seed.mjs; an installed agent runs the old or the new path', () => {
   const inst = readFileSync(path.join(CA, 'scripts/firds-seed-install.sh'), 'utf8');
   assert.match(inst, /SEED_SCRIPT_REL="\$\{SEED_SCRIPT_REL:-scripts\/firds-local-seed\.mjs\}"/);
   const plist = path.join(process.env.HOME, 'Library/LaunchAgents/com.meridianatlas.firds-weekly-seed.plist');
   if (existsSync(plist)) {   // read-only look at the installed agent on this Mac
     const j = JSON.parse(spawnSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', plist], { encoding: 'utf8' }).stdout);
-    assert.match(j.ProgramArguments[2], /&& "[^"]+" firds-local-seed\.mjs$/, 'installed agent must still run ../firds-local-seed.mjs');
+    const m = String(j.ProgramArguments[2]).match(/&& "[^"]+" ((?:scripts\/)?firds-local-seed\.mjs)$/);
+    assert.ok(m, `installed agent must run firds-local-seed.mjs or scripts/firds-local-seed.mjs: ${j.ProgramArguments[2]}`);
+    console.log(`# installed FIRDS agent runs: ${m[1]} (${m[1].startsWith('scripts/') ? 'new' : 'old'} path)`);
+  } else {
+    console.log('# installed FIRDS agent: no plist on this machine (installer default checked only)');
   }
 });
 

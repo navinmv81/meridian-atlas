@@ -51,6 +51,10 @@ account_id = "ea36070477560935a68ad9110a2fd40b"
 [triggers]
 crons = ["0 4 * * sun,wed,fri"]
 
+# MA-DEC-GOLIVE.PREP P5 (DML-1203-3, CURSOR.R Q7(d)): Workers Logs on, as for ops / enrich / entities-seed.
+[observability]
+enabled = true
+
 [[d1_databases]]
 binding = "DB"
 database_name = "meridian-etf"

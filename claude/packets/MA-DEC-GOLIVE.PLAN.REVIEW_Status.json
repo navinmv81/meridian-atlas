@@ -1,0 +1,66 @@
+{
+  "packet": "MA-DEC-GOLIVE.PLAN.REVIEW",
+  "title": "Independent review of the go-live runbook (bc4ab7b), re-targeted to Thu 10 Dec",
+  "state": "CLOSED",
+  "phase": "REVIEW",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-REV / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Reviewer (report only)",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-GOLIVE.PLAN.REVIEW_Control_v1.md",
+    "sha256": "b1f5b24b84bf8ea5c572025b69cc58cc06a9c94df1c5140d02688eece2fc33e3"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-GOLIVE.PLAN.REVIEW_Task_v1.md",
+    "sha256": "c03cca79f647e56d580c3d403803f79a678e8776be29f0be0a8f809be0e90206"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-GOLIVE.PLAN.REVIEW_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "requirements": [
+    "Review of MA-DEC-GOLIVE.PLAN",
+    "DML-1206-6 date"
+  ],
+  "reviewer": "Main Lane verification",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-06T14:12:37Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-06T13:36:00Z",
+    "words": "approve MA-DEC-GOLIVE.PLAN.REVIEW",
+    "control_sha256": "b1f5b24b84bf8ea5c572025b69cc58cc06a9c94df1c5140d02688eece2fc33e3",
+    "task_sha256": "c03cca79f647e56d580c3d403803f79a678e8776be29f0be0a8f809be0e90206",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261206T134220Z-9f0b",
+    "mode": "interactive",
+    "session_id": "b9e96ba9-00d9-4ec9-8d5a-960f96e63f22",
+    "started": "2026-12-06T13:42:20Z",
+    "ended_by_session": "b9e96ba9-00d9-4ec9-8d5a-960f96e63f22",
+    "ended": "2026-12-06T13:50:38Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-GOLIVE.PLAN.REVIEW_Report.md",
+    "report_sha256": "eaefa8385137bc9f7609d21f290a2b3484f064b931a734e065ab5232728ca422"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1206-7.",
+  "main_lane_verification": {
+    "at": "2026-12-06T14:12:37Z",
+    "result": "report only; HEAD unchanged bc4ab7b; no locks"
+  },
+  "closed_at": "2026-12-06T14:12:37Z",
+  "outcome": "PASS_WITH_NOTES; M1–M3; PREP scope §6"
+}
