@@ -1,0 +1,91 @@
+{
+  "packet": "MA-DEC-PREFLIGHT2",
+  "title": "R1 ends on a re-count; R1 test gaps; R1 stop reported as progress — build only",
+  "state": "CLOSED",
+  "phase": "BUILD",
+  "rev": 7,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-ENG / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Engineering Lead",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-PREFLIGHT2_Control_v1.md",
+    "sha256": "07722a9aa78d1174ece8dccf2c8295758016af0de3ed7bc1e68f4a98575e97e8"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-PREFLIGHT2_Task_v1.md",
+    "sha256": "b11222f99b21c451f7afff0aeb70ad71b30f71d761408f97296603ad6f972e3b"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "App/ETF Refresh/src/holdings-pipeline.js",
+      "App/ETF Refresh/tests/",
+      "App/ETF Refresh/uit/tests/uit-build.test.mjs",
+      "App/Ops/src/lateness.js",
+      "App/Ops/src/sweep-ext.js",
+      "App/Ops/src/etf-cycle.js",
+      "App/Ops/tests/",
+      "App/Corporate Atlas/tests/",
+      "claude/packets/MA-DEC-PREFLIGHT2_Control_v1.md",
+      "claude/packets/MA-DEC-PREFLIGHT2_Task_v1.md",
+      "claude/packets/MA-DEC-PREFLIGHT2_Report.md",
+      "claude/December_Decisions_Log.md",
+      "claude/packets/MA-DEC-PREFLIGHT.REVIEW_Control_v1.md",
+      "claude/packets/MA-DEC-PREFLIGHT.REVIEW_Report.md",
+      "claude/packets/MA-DEC-PREFLIGHT.REVIEW_Status.json",
+      "claude/packets/MA-DEC-PREFLIGHT.REVIEW_Task_v1.md",
+      "claude/packets/MA-DEC-PREFLIGHT_Report.md",
+      "claude/packets/MA-DEC-PREFLIGHT_Status.json"
+    ],
+    "allow_commits": true,
+    "allow_push": true
+  },
+  "requirements": [
+    "PREFLIGHT.REVIEW C3, N1–N4"
+  ],
+  "reviewer": "MA-DEC-PREFLIGHT2.REVIEW",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "light",
+  "updated": "2026-12-06T10:47:52Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-06T10:17:00Z",
+    "words": "approve MA-DEC-PREFLIGHT2",
+    "control_sha256": "07722a9aa78d1174ece8dccf2c8295758016af0de3ed7bc1e68f4a98575e97e8",
+    "task_sha256": "b11222f99b21c451f7afff0aeb70ad71b30f71d761408f97296603ad6f972e3b",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261206T102037Z-085c",
+    "mode": "interactive",
+    "session_id": "f76f76a3-04cd-4bc1-bffe-3c351a50443e",
+    "started": "2026-12-06T10:20:37Z",
+    "ended_by_session": "f76f76a3-04cd-4bc1-bffe-3c351a50443e",
+    "ended": "2026-12-06T10:29:29Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-PREFLIGHT2_Report.md",
+    "report_sha256": "b1c44dddf6decb301ba5ee8b2b303c576979d15b1eb2ad18ad576feb7ca45e37"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1206-3.",
+  "main_lane_verification": {
+    "at": "2026-12-06T10:40:00Z",
+    "result": "HEAD=origin=9006cbe (parent ce2a544); 19 files in allowed paths or pinned records; report b1c44ddd…; no locks; nothing deployed; no D1"
+  },
+  "review": {
+    "by": "MA-DEC-PREFLIGHT2.REVIEW",
+    "verdict": "PASS_WITH_NOTES",
+    "report_sha256_prefix": "9e342983e49b",
+    "go_live_conditions": "none new; PREFLIGHT C1/C2 carry forward; C3 closed",
+    "notes": "firds-ops-seed flake: 0/29 recurrences; test-harness 2 s ceiling on a cold in-process server; not a blocker",
+    "copied_by": "Main Lane",
+    "at": "2026-12-06T10:47:52Z"
+  },
+  "closed_at": "2026-12-06T10:47:52Z",
+  "outcome": "9006cbe reviewed PASS_WITH_NOTES; ships in go-live"
+}

@@ -1,0 +1,65 @@
+{
+  "packet": "MA-DEC-PREFLIGHT2.REVIEW",
+  "title": "Independent light review of 9006cbe (R1 re-count, N1–N4)",
+  "state": "CLOSED",
+  "phase": "REVIEW",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-REV / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Reviewer (report only)",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-PREFLIGHT2.REVIEW_Control_v1.md",
+    "sha256": "a353fa6d3af3320bae20e5e27a30afe813b26e6f4a3ad41e5c444cc3a1eaede1"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-PREFLIGHT2.REVIEW_Task_v1.md",
+    "sha256": "f481272d9fd2bbc5f2230982b88eec970bc5231671c774498faaa3570c257809"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-PREFLIGHT2.REVIEW_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "requirements": [
+    "Review of MA-DEC-PREFLIGHT2"
+  ],
+  "reviewer": "Main Lane verification",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "light",
+  "updated": "2026-12-06T10:47:52Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-06T10:40:00Z",
+    "words": "approve MA-DEC-PREFLIGHT2.REVIEW",
+    "control_sha256": "a353fa6d3af3320bae20e5e27a30afe813b26e6f4a3ad41e5c444cc3a1eaede1",
+    "task_sha256": "f481272d9fd2bbc5f2230982b88eec970bc5231671c774498faaa3570c257809",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261206T104039Z-fa62",
+    "mode": "interactive",
+    "session_id": "6df1b0b0-d3ce-488c-ac79-861acd74a6b2",
+    "started": "2026-12-06T10:40:39Z",
+    "ended_by_session": "6df1b0b0-d3ce-488c-ac79-861acd74a6b2",
+    "ended": "2026-12-06T10:46:40Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-PREFLIGHT2.REVIEW_Report.md",
+    "report_sha256": "9e342983e49b69ce4731444494a8e75e0836e92ec72882bf2bb5eb62dc96a0cb"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1206-4.",
+  "main_lane_verification": {
+    "at": "2026-12-06T10:47:52Z",
+    "result": "report only; HEAD unchanged 9006cbe; no locks"
+  },
+  "closed_at": "2026-12-06T10:47:52Z",
+  "outcome": "PASS_WITH_NOTES; no new conditions"
+}
