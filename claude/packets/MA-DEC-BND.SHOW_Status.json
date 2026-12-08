@@ -1,0 +1,88 @@
+{
+  "packet": "MA-DEC-BND.SHOW",
+  "title": "Show the deal total (proceeds_total) in the bond view and un-withhold it — build only",
+  "state": "CLOSED",
+  "phase": "BUILD",
+  "rev": 7,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-ENG / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Engineering Lead (Entities domain)",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-BND.SHOW_Control_v1.md",
+    "sha256": "98fc4d43c85dc545961262c9833df9d9ae3fb09547de8b69238d69a9866c0dbd"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-BND.SHOW_Task_v1.md",
+    "sha256": "5df3a0aefd6bcc82ae45040633305779e59de9b527634d2ccd5efbd17e5327dd"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "App/ma-entities.js",
+      "App/Corporate Atlas/bonds/bonds-offering.mjs",
+      "App/Corporate Atlas/bonds/tests/",
+      "App/Corporate Atlas/tests/",
+      "claude/packets/MA-DEC-BND.SHOW_Control_v1.md",
+      "claude/packets/MA-DEC-BND.SHOW_Task_v1.md",
+      "claude/packets/MA-DEC-BND.SHOW_Report.md",
+      "claude/December_Decisions_Log.md",
+      "claude/packets/MA-DEC-BND.BUILD.REVIEW_Control_v1.md",
+      "claude/packets/MA-DEC-BND.BUILD.REVIEW_Report.md",
+      "claude/packets/MA-DEC-BND.BUILD.REVIEW_Sheet.md",
+      "claude/packets/MA-DEC-BND.BUILD.REVIEW_Status.json",
+      "claude/packets/MA-DEC-BND.BUILD.REVIEW_Task_v1.md",
+      "claude/packets/MA-DEC-BND.BUILD_Report.md",
+      "claude/packets/MA-DEC-BND.BUILD_Status.json"
+    ],
+    "allow_commits": true,
+    "allow_push": true
+  },
+  "requirements": [
+    "BND-01 proceeds_total ship"
+  ],
+  "reviewer": "MA-DEC-BND.SHOW.REVIEW",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "light",
+  "updated": "2026-12-08T20:29:40Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-08T18:28:00Z",
+    "words": "approve MA-DEC-BND.SHOW",
+    "decision": "ship proceeds_total in the 17 Dec release (DML-1208-2)",
+    "control_sha256": "98fc4d43c85dc545961262c9833df9d9ae3fb09547de8b69238d69a9866c0dbd",
+    "task_sha256": "5df3a0aefd6bcc82ae45040633305779e59de9b527634d2ccd5efbd17e5327dd",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261208T183542Z-963f",
+    "mode": "interactive",
+    "session_id": "a0c869e6-8503-4184-8060-b0deb1b4880c",
+    "started": "2026-12-08T18:35:42Z",
+    "ended_by_session": "a0c869e6-8503-4184-8060-b0deb1b4880c",
+    "ended": "2026-12-08T18:38:50Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-BND.SHOW_Report.md",
+    "report_sha256": "e0139ef939e9014cd9101f1fe62661039e03895174917c6c35bbcf63d8254f0a"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1208-2.",
+  "main_lane_verification": {
+    "at": "2026-12-08T18:50:00Z",
+    "result": "HEAD=origin=b21aaa0 (parent 6d8cc54); 7 source/test files + records, all in scope; report e0139ef9…; no D1; nothing deployed"
+  },
+  "review": {
+    "by": "MA-DEC-BND.SHOW.REVIEW",
+    "verdict": "PASS_WITH_NOTES",
+    "report_sha256_prefix": "7c30feacc74a",
+    "notes": "N-1 CAD symbol; N-2 rollback leaves bnd-show test red (live unaffected; release notes it); N-3 fallback row has no link (consistent); N-4 visual check in release post-deploy verification",
+    "copied_by": "Main Lane",
+    "at": "2026-12-08T20:29:40Z"
+  },
+  "closed_at": "2026-12-08T20:29:40Z",
+  "outcome": "b21aaa0 reviewed PASS_WITH_NOTES; ships 17 Dec"
+}

@@ -1,0 +1,65 @@
+{
+  "packet": "MA-DEC-BND.SHOW.REVIEW",
+  "title": "Independent light review of b21aaa0 (proceeds total shown and un-withheld)",
+  "state": "CLOSED",
+  "phase": "REVIEW",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-REV / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Reviewer (report only)",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-BND.SHOW.REVIEW_Control_v1.md",
+    "sha256": "496754b6f8f6f2f2103e2fd2f48aa81f0918678495b4c6d18920264ccc907991"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-BND.SHOW.REVIEW_Task_v1.md",
+    "sha256": "a29b01d76c49d7b21789221978f6dfcc4a754eb63c118d07cbf7451d6255145d"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-BND.SHOW.REVIEW_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "requirements": [
+    "Review of MA-DEC-BND.SHOW"
+  ],
+  "reviewer": "Main Lane verification",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "light",
+  "updated": "2026-12-08T20:29:40Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-08T20:15:00Z",
+    "words": "approve MA-DEC-BND.SHOW.REVIEW",
+    "control_sha256": "496754b6f8f6f2f2103e2fd2f48aa81f0918678495b4c6d18920264ccc907991",
+    "task_sha256": "a29b01d76c49d7b21789221978f6dfcc4a754eb63c118d07cbf7451d6255145d",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261208T201757Z-25cc",
+    "mode": "interactive",
+    "session_id": "2c6afabb-58d8-4b23-947b-c0fb60c05c67",
+    "started": "2026-12-08T20:17:57Z",
+    "ended_by_session": "2c6afabb-58d8-4b23-947b-c0fb60c05c67",
+    "ended": "2026-12-08T20:19:30Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-BND.SHOW.REVIEW_Report.md",
+    "report_sha256": "7c30feacc74a1883a1ed107fcb2ab44e9d24064fdacfc572c1bdc2bcf412af42"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1208-3.",
+  "main_lane_verification": {
+    "at": "2026-12-08T20:29:40Z",
+    "result": "report only; HEAD unchanged b21aaa0"
+  },
+  "closed_at": "2026-12-08T20:29:40Z",
+  "outcome": "PASS_WITH_NOTES"
+}
