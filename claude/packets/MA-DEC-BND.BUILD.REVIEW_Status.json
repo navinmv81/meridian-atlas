@@ -1,0 +1,67 @@
+{
+  "packet": "MA-DEC-BND.BUILD.REVIEW",
+  "title": "Independent review of 6d8cc54 (BND-02, proceeds_total fix) and the proceeds_total re-check",
+  "state": "CLOSED",
+  "phase": "REVIEW",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-REV / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Reviewer (report + sheet only)",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-BND.BUILD.REVIEW_Control_v1.md",
+    "sha256": "f41abd666313becd10091c6d4d029714001db58c0861a7d2335b8a8890260a82"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-BND.BUILD.REVIEW_Task_v1.md",
+    "sha256": "012c3258bd74b689f021135114b884375ce447d86da24fd5dac5f635ce78e54d"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-BND.BUILD.REVIEW_Report.md",
+      "claude/packets/MA-DEC-BND.BUILD.REVIEW_Sheet.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "requirements": [
+    "Review of MA-DEC-BND.BUILD",
+    "proceeds_total re-check"
+  ],
+  "reviewer": "Main Lane verification; Founder decides proceeds_total",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-08T18:02:02Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-08T07:48:00Z",
+    "words": "approve MA-DEC-BND.BUILD.REVIEW",
+    "control_sha256": "f41abd666313becd10091c6d4d029714001db58c0861a7d2335b8a8890260a82",
+    "task_sha256": "012c3258bd74b689f021135114b884375ce447d86da24fd5dac5f635ce78e54d",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261208T075414Z-ec76",
+    "mode": "interactive",
+    "session_id": "8d74182f-61a9-446b-9ea9-6838dd907383",
+    "started": "2026-12-08T07:54:14Z",
+    "ended_by_session": "8d74182f-61a9-446b-9ea9-6838dd907383",
+    "ended": "2026-12-08T08:02:19Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-BND.BUILD.REVIEW_Report.md",
+    "report_sha256": "3e98e39610190ab31f1dc1ba9a9e40ee75c308d1d427ea6380f4f619e9ea77c5"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1208-1.",
+  "main_lane_verification": {
+    "at": "2026-12-08T18:02:02Z",
+    "result": "report + sheet only; HEAD unchanged 6d8cc54; 0 D1, 0 SEC; no locks"
+  },
+  "closed_at": "2026-12-08T18:02:02Z",
+  "outcome": "PASS_WITH_NOTES; proceeds_total SHIP"
+}

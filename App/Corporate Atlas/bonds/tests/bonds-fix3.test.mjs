@@ -157,12 +157,12 @@ test('F9 Oracle 25-217490: "PNC Capital Markets LLC", not the decode artifact "P
 
 // ── Withheld fields (spec v2 §6.3 gate) ──
 
-test('withheld: use_of_proceeds and proceeds_total are not written; selling_restrictions keeps link + heading without places', () => {
-  assert.deepEqual(Object.keys(WITHHELD_FIELDS).sort(), ['proceeds_total', 'selling_restrictions', 'use_of_proceeds']);
+test('withheld: use_of_proceeds is not written (proceeds_total released, MA-DEC-BND.BUILD); selling_restrictions keeps link + heading without places', () => {
+  assert.deepEqual(Object.keys(WITHHELD_FIELDS).sort(), ['selling_restrictions', 'use_of_proceeds']);
   const r = run('abbvie-424b5-tranche-banks-2026-02-26');
   assert.ok(fact(r, 'use_of_proceeds') && fact(r, 'selling_restrictions').value_text, 'the extractor still reads them');
   const w = applyWithheld(r.facts);
-  assert.equal(w.filter(f => f.field === 'use_of_proceeds' || f.field === 'proceeds_total').length, 0);
+  assert.equal(w.filter(f => f.field === 'use_of_proceeds').length, 0);
   const sr = w.find(f => f.field === 'selling_restrictions');
   assert.equal(sr.value_text, null);
   assert.ok(sr.source_url && sr.source_part === 'underwriting' && sr.source_heading && sr.char_offset != null);

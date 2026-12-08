@@ -63,7 +63,7 @@ function buildDb({ cr1 = true, cr2 = true, gate = 'open' } = {}) {
     f(0, 'issue_date', 'disclosed', 'on or about', null, '2026-03-04');
     f(0, 'priced_on', 'not_disclosed', null, null, null);                                   // show where found → left out
     f(0, 'use_of_proceeds', 'disclosed', '["general corporate purposes"]', null, null);    // withheld 'row' → never served
-    f(0, 'proceeds_total', 'disclosed', 'USD', 1.24e9, null);                                // withheld 'row'
+    f(0, 'proceeds_total', 'disclosed', 'USD', 1.24e9, null);                                // released (MA-DEC-BND.BUILD)
     f(0, 'selling_restrictions', 'disclosed', 'EEA, UK', null, null, 'underwriting', 'Selling Restrictions', 'sell1', 'S-23');   // place list withheld
     f(0, 'risk_factors', 'disclosed', null, null, null, 'risk factors', 'RISK FACTORS', 'rf', 'S-3');
     f(0, 'listing', 'disclosed', 'Not listed', null, null, 'description of the notes', null, null, 'S-12');
@@ -131,7 +131,7 @@ async function call(env, p) {
   check('[F2] status fields present (CR1)', d.bond.status_reason === null && d.bond.superseded_by === null && d.bond.status_note === null && Array.isArray(d.bond.missing) && d.bond.missing.length === 0, d.bond);
   const o = d.offering;
   const fields = o.facts.map(f => f.field);
-  check('[F2] offering: withheld "row" fields never served', !fields.includes('use_of_proceeds') && !fields.includes('proceeds_total'), fields);
+  check('[F2] offering: withheld "row" fields never served; proceeds_total (released) is', !fields.includes('use_of_proceeds') && fields.includes('proceeds_total'), fields);
   const sr = o.facts.find(f => f.field === 'selling_restrictions');
   check('[F2] offering: selling_restrictions row kept, place list (value_text) withheld', sr && sr.value_text === null && sr.source.heading === 'Selling Restrictions' && sr.source.page === 'S-23', sr);
   check('[F2] offering.withheld = WITHHELD_FIELDS (one list)', JSON.stringify(o.withheld) === JSON.stringify(WITHHELD_FIELDS), o.withheld);

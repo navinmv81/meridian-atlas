@@ -77,12 +77,12 @@ test('BEFORE_EXPENSES: the three F4 wordings yes; "after deducting … and … e
     'before deducting expenses']) assert.ok(!BEFORE_EXPENSES.test(s), s);
 });
 
-test('version bumped to bonds-offering-1.2.1; proceeds_total still withheld (no row written)', () => {
+test('version bumped to bonds-offering-1.2.1; proceeds_total released (its row is written)', () => {
   assert.equal(OFFERING_VERSION, 'bonds-offering-1.2.1');
-  assert.equal(WITHHELD_FIELDS.proceeds_total, 'row');
+  assert.equal(WITHHELD_FIELDS.proceeds_total, undefined);
   const r = run('ice-424b5-final-2026-08-13');
   assert.ok(total(r), 'the extractor still reads it');
-  assert.equal(applyWithheld(r.facts).filter(f => f.field === 'proceeds_total').length, 0);
+  assert.equal(applyWithheld(r.facts).filter(f => f.field === 'proceeds_total').length, 1);
 });
 
 // ── offer-build.mjs: the withheld guard still keeps proceeds_total out of the apply ──
@@ -93,7 +93,7 @@ const fact = (acc, seq, field, o = {}) => Object.fromEntries(FACT_COLS.map(c => 
   source_page: 'cover', char_offset: 1, parser_version: OFFERING_VERSION, ingested_at: AT, ...o }[c]]));
 const filing = (acc, facts) => ({ accession: acc, cik: '1', issuer: 'X', status: 'debt', rows: [{ tranche_seq: 1 }], facts, parties: [] });
 
-test('offer-build: proceeds_total in the run → no proceeds_total row in the SQL, list recorded in the summary', () => {
+test('offer-build: proceeds_total released → its row is in the SQL; the list in the summary no longer names it', () => {
   const d = tmp();
   const runFile = path.join(d, 'run.json');
   writeFileSync(runFile, JSON.stringify({ offering_version: OFFERING_VERSION, parser_version: 'bonds-1.3.1', ingested_at: AT, filings: [
@@ -101,8 +101,8 @@ test('offer-build: proceeds_total in the run → no proceeds_total row in the SQ
   const r = spawnSync(process.execPath, [path.join(BONDS, 'apply', 'offer-build.mjs'), `--run=${runFile}`, `--out=${d}`, '--generated=2026-12-08T00:00:00Z'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   const sql = readFileSync(path.join(d, 'offer-apply-run1.sql'), 'utf8');
-  assert.ok(sql.includes("'document_date'") && !sql.includes("'proceeds_total'"));
-  assert.equal(JSON.parse(readFileSync(path.join(d, 'offer-summary.json'), 'utf8')).withheld.proceeds_total, 'row');
+  assert.ok(sql.includes("'document_date'") && sql.includes("'proceeds_total'"));
+  assert.equal(JSON.parse(readFileSync(path.join(d, 'offer-summary.json'), 'utf8')).withheld.proceeds_total, undefined);
 });
 
 // ── ptotal-build.mjs on a synthetic corpus, rehearsed on node:sqlite ──
@@ -181,7 +181,7 @@ test('ptotal-build: refuses when the corpus diff changes any other field, or the
 
 // ── the WITHHELD_FIELDS patch is a ready-to-apply one-line change, not applied in source ──
 
-test('ptotal-withheld.patch: in bonds-offering.mjs it removes only the proceeds_total line; the source still withholds it', () => {
+test('ptotal-withheld.patch: in bonds-offering.mjs it removes only the proceeds_total line; applied in source', () => {
   const t = readFileSync(path.join(BONDS, 'apply', 'ptotal-withheld.patch'), 'utf8');
   const sections = t.split(/^(?=diff --git )/m).filter(x => x.startsWith('diff --git'));
   const src = sections.filter(x => /^diff --git a\/App\/Corporate Atlas\/bonds\/bonds-offering\.mjs /.test(x));
@@ -190,5 +190,5 @@ test('ptotal-withheld.patch: in bonds-offering.mjs it removes only the proceeds_
   assert.deepEqual(lines.filter(l => /^-(?!--)/.test(l)), ["-  proceeds_total: 'row',                   // no row written"]);
   assert.deepEqual(lines.filter(l => /^\+(?!\+\+)/.test(l)), []);
   assert.ok(sections.every(x => /^diff --git a\/App\/Corporate Atlas\/(bonds\/bonds-offering\.mjs|bonds\/tests\/|tests\/)/.test(x)), 'source line + test updates only');
-  assert.match(readFileSync(path.join(BONDS, 'bonds-offering.mjs'), 'utf8'), /^  proceeds_total: 'row',/m, 'not applied in source');
+  assert.doesNotMatch(readFileSync(path.join(BONDS, 'bonds-offering.mjs'), 'utf8'), /^  proceeds_total: 'row',/m, 'applied in source');
 });

@@ -170,8 +170,8 @@ const openDir = async c => { c.run('openFixedIncome()'); for (let i = 0; i < 4; 
   const c = makeCtx(viaWorker(workerEnv(buildDb()).env));
   const h = await openDir(c);
   check('[#/fi] old header line kept verbatim', h.includes('3 issuers · 3 bonds · 1 not linked yet'), h.slice(0, 1200));
-  check('[#/fi] header counts: every class, plain labels',
-    h.includes("37 SEC filings: 3 bonds shown · 1 draft replaced · 1 draft open · 1 filing we couldn't read · 31 not covered · 1 reason unknown"), h.slice(0, 1600));
+  check('[#/fi] header counts: every class, plain labels; no colon (BND.SHOW N1)',
+    h.includes("37 SEC filings · 3 bonds shown · 1 draft replaced · 1 draft open · 1 filing we couldn't read · 31 not covered · 1 reason unknown"), h.slice(0, 1600));
   const rows = h.slice(h.indexOf('fi-dir-rows'));
   check('[#/fi] row ISSUER A: its filings and only the classes it has', rows.includes("7 SEC filings · 1 draft replaced · 1 draft open · 1 filing we couldn't read · 1 not covered"), rows.slice(0, 2500));
   check('[#/fi] row PAGER: "30 SEC filings · 30 not covered · 1 reason unknown"', rows.includes('30 SEC filings · 30 not covered · 1 reason unknown'), rows);

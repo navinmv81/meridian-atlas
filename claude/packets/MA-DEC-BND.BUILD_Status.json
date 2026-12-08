@@ -1,0 +1,98 @@
+{
+  "packet": "MA-DEC-BND.BUILD",
+  "title": "BND-02 coverage totals and #/fi counts; proceeds_total basis fix (still withheld) — build only",
+  "state": "CLOSED",
+  "phase": "BUILD",
+  "rev": 7,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-ENG / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Engineering Lead (Entities domain)",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-BND.BUILD_Control_v1.md",
+    "sha256": "69a635cd2d7f8323efc3a11b21c52991106f3c54cdcd8c9964acf06311bb8a6e"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-BND.BUILD_Task_v1.md",
+    "sha256": "945ba372c2d25f08f4bf130350156ebb98a0a29060df499cdacbbbed6cb7c484"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "App/Corporate Atlas/src/entities-api.js",
+      "App/ma-entities.js",
+      "App/Corporate Atlas/bonds/",
+      "App/Corporate Atlas/tests/",
+      "claude/packets/MA-DEC-BND.BUILD_Control_v1.md",
+      "claude/packets/MA-DEC-BND.BUILD_Task_v1.md",
+      "claude/packets/MA-DEC-BND.BUILD_Report.md",
+      "claude/packets/MA-DEC-BND.CHECK_Report.md",
+      "claude/packets/MA-DEC-BND.CHECK_Sheet.md",
+      "claude/December_Decisions_Log.md",
+      "claude/packets/MA-DEC-BND.CHECK_Control_v1.md",
+      "claude/packets/MA-DEC-BND.CHECK_Report.md",
+      "claude/packets/MA-DEC-BND.CHECK_Sheet.md",
+      "claude/packets/MA-DEC-BND.CHECK_Status.json",
+      "claude/packets/MA-DEC-BND.CHECK_Task_v1.md",
+      "claude/packets/MA-DEC-REHEARSAL.ONLINE_Control_v1.md",
+      "claude/packets/MA-DEC-REHEARSAL.ONLINE_Report.md",
+      "claude/packets/MA-DEC-REHEARSAL.ONLINE_Status.json",
+      "claude/packets/MA-DEC-REHEARSAL.ONLINE_Task_v1.md",
+      "claude/packets/MA-DEC-REHEARSAL_Report.md",
+      "claude/packets/MA-DEC-REHEARSAL_Status.json"
+    ],
+    "allow_commits": true,
+    "allow_push": true
+  },
+  "requirements": [
+    "BND-02",
+    "BND-01 proceeds_total fix",
+    "BND-01/04 record"
+  ],
+  "reviewer": "MA-DEC-BND.BUILD.REVIEW",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "heavy",
+  "updated": "2026-12-08T18:02:02Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-08T06:52:00Z",
+    "words": "approve MA-DEC-BND.BUILD",
+    "signoff": "also the per-field sign-off of DML-1207-3: use_of_proceeds and place list stay withheld; proceeds_total fixed and re-checked",
+    "control_sha256": "69a635cd2d7f8323efc3a11b21c52991106f3c54cdcd8c9964acf06311bb8a6e",
+    "task_sha256": "945ba372c2d25f08f4bf130350156ebb98a0a29060df499cdacbbbed6cb7c484",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261208T070409Z-37de",
+    "mode": "interactive",
+    "session_id": "2dea57dd-e160-40f8-9966-f79514662b73",
+    "started": "2026-12-08T07:04:09Z",
+    "ended_by_session": "2dea57dd-e160-40f8-9966-f79514662b73",
+    "ended": "2026-12-08T07:18:10Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-BND.BUILD_Report.md",
+    "report_sha256": "b086e5d4cbc53d0ff43c373c5a05fe5e092b830e071d6146e5afb255300d73f1"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1207-3.",
+  "main_lane_verification": {
+    "at": "2026-12-08T07:30:00Z",
+    "result": "HEAD=origin=6d8cc54 (parent 39b2c73); all changed files in allowed paths (entities-api.js, ma-entities.js, bonds/, tests, records); report b086e5d4…; 1 EXPLAIN 07:14:59Z outside freeze; no writes; nothing deployed"
+  },
+  "review": {
+    "by": "MA-DEC-BND.BUILD.REVIEW",
+    "verdict": "PASS_WITH_NOTES",
+    "report_sha256_prefix": "3e98e3961019",
+    "sheet_sha256_prefix": "1e74f1cf3c0f",
+    "proceeds_total": "SHIP — 18/18 shown rows correct (8 F4 + 10 fresh), 0 blocking; 1 miss (Duke) renders Not read yet; needs UI row (§6), patch, entities-api redeploy, ptotal-apply.sql",
+    "notes": "N1 directory header wording; N2 distinct-count edge; N3 after-expenses window",
+    "copied_by": "Main Lane",
+    "at": "2026-12-08T18:02:02Z"
+  },
+  "closed_at": "2026-12-08T18:02:02Z",
+  "outcome": "6d8cc54 reviewed PASS_WITH_NOTES; proceeds_total passes the gate → MA-DEC-BND.SHOW"
+}

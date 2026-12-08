@@ -49,7 +49,6 @@ export const PROCEEDS_CATEGORIES = Object.freeze(['general corporate purposes', 
 // its row (section link + heading, cut order step 4) without the list of places.
 export const WITHHELD_FIELDS = Object.freeze({
   use_of_proceeds: 'row',                  // no row written
-  proceeds_total: 'row',                   // no row written
   selling_restrictions: 'value_text'       // row kept (link + heading); the place list is not written
 });
 export function applyWithheld(facts) {

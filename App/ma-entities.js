@@ -2400,13 +2400,23 @@ function _fiOfferingHtml(d, issuerName) {
     _fiFactRow(o, 'special_mandatory_redemption', 'Mandatory early repayment if a deal fails', { where: true }),
     _fiFactRow(o, 'survivors_option', "Repayment on the holder's death", { where: true })
   ];
-  const pa = o.F.proceeds_amount;
+  const pa = o.F.proceeds_amount, pt = o.F.proceeds_total;
   const money = [
     _fiFactRow(o, 'use_of_proceeds', 'What the money is for'),
     _fiFactRow(o, 'bank_fee_pct', 'Bank fee'),
     (o.F.proceeds_pct && o.F.proceeds_pct.state === 'disclosed') || !(pa && pa.state === 'disclosed')
       ? _fiFactRow(o, 'proceeds_pct', 'Proceeds to the issuer before expenses')
-      : _fiFactRow(o, 'proceeds_amount', 'Proceeds to the issuer before expenses', { fmt: f => _fiShortMoney(f.value_num, String(f.value_text || '').split(' ')[0] || ccy) })
+      : _fiFactRow(o, 'proceeds_amount', 'Proceeds to the issuer before expenses', { fmt: f => _fiShortMoney(f.value_num, String(f.value_text || '').split(' ')[0] || ccy) }),
+    // MA-DEC-BND.SHOW (BND.BUILD.REVIEW §6): the deal total, labelled by its basis; an unknown basis → "Not read yet", never an unlabelled number.
+    _fiFactRow(o, 'proceeds_total', 'Proceeds, whole deal', { where: true, fmt: f => {
+      const [cur, basis] = String(f.value_text || '').split(' · ');
+      const b = { 'before expenses': 'before expenses',
+                  'approximately, before expenses': 'about; after the bank fee, before other expenses',
+                  'approximately, after expenses': 'about; after the bank fee and expenses',
+                  'approximately': 'about' }[basis];
+      return b ? `${_fiShortMoney(f.value_num, cur || ccy)} (${b})` : null;
+    } }) || (pt && pt.state === 'disclosed' && o.withheld.proceeds_total !== 'row' ? _fiKvHtml('Proceeds, whole deal', _esc(_FI_NOT_READ)) : '')
+    // `where: true` drops a row whose fmt returns null; a disclosed total with an unknown basis shows "Not read yet" instead.
   ];
   const read = [
     _fiSectionRow(o, 'risk_factors', 'Risks'),
@@ -2681,7 +2691,8 @@ async function _navRenderFiDirectory(layer, opts) {
 }
 
 // BND-02 (spec v1 §5): document counts from F3 `documents`, plain labels. The header names every class; a row names its
-// SEC filings and only the classes it has (bonds are already in the row).
+// SEC filings and only the classes it has (bonds are already in the row). MA-DEC-BND.SHOW (review N1): no colon — "bonds shown"
+// counts tranches, not filings, so the header reads "N SEC filings · B bonds shown · <filing classes>", not a breakdown of N.
 function _fiDirDocsText(c, row) {
   const n = k => Number(c[k] || 0);
   const parts = [
@@ -2689,7 +2700,7 @@ function _fiDirDocsText(c, row) {
     [n('could_not_read'), "filing we couldn't read", "filings we couldn't read"], [n('not_covered'), 'not covered', 'not covered'],
     [n('unknown_reason'), 'reason unknown', 'reason unknown']
   ].slice(row ? 1 : 0).filter(([v]) => !row || v > 0).map(([v, one, many]) => _fiPlural(v, one, many));
-  return `${_fiPlural(n('filings'), 'SEC filing', 'SEC filings')}${parts.length ? (row ? ' · ' : ': ') + parts.join(' · ') : ''}`;
+  return `${_fiPlural(n('filings'), 'SEC filing', 'SEC filings')}${parts.length ? ' · ' + parts.join(' · ') : ''}`;
 }
 
 function _fiDirectoryRowsHtml(list) {
