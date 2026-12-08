@@ -1,0 +1,74 @@
+{
+  "packet": "MA-DEC-REHEARSAL.ONLINE",
+  "title": "Read-only rehearsal items R3, R6 + X9, R9, R10 (Mon 7)",
+  "state": "CLOSED",
+  "phase": "REVIEW",
+  "rev": 9,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-ENG / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Engineering Lead (report only)",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-REHEARSAL.ONLINE_Control_v1.md",
+    "sha256": "35ed5f08b7d4dfdff826d999cedd596117bcd8897d7bc3ec43dba9a79569abd3"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-REHEARSAL.ONLINE_Task_v1.md",
+    "sha256": "d9877d48faac5f4134b8e209a7ebdfd49cca6187a41e1433d0fef4a431faff26"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-REHEARSAL.ONLINE_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "requirements": [
+    "Runbook v2 §7 R3, R6, R9, R10; X9"
+  ],
+  "reviewer": "Main Lane verification",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "light",
+  "updated": "2026-12-07T21:50:00Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-06T20:30:00Z",
+    "words": "approve MA-DEC-REHEARSAL.ONLINE",
+    "control_sha256": "35ed5f08b7d4dfdff826d999cedd596117bcd8897d7bc3ec43dba9a79569abd3",
+    "task_sha256": "d9877d48faac5f4134b8e209a7ebdfd49cca6187a41e1433d0fef4a431faff26",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261207T071750Z-7e31",
+    "mode": "interactive",
+    "session_id": "61e3127f-0666-4ed4-bbad-28cb9eaf8e3f",
+    "started": "2026-12-07T07:17:50Z",
+    "ended_by_session": "61e3127f-0666-4ed4-bbad-28cb9eaf8e3f",
+    "ended": "2026-12-07T21:30:59Z",
+    "outcome": "BLOCKED",
+    "blocked_reason": "lease expired before end — Main Lane to confirm",
+    "report_file": "claude/packets/MA-DEC-REHEARSAL.ONLINE_Report.md",
+    "report_sha256": "79c8dd0f67d9a6edd536dbe8273a06acb31e6fcc35e570ec6051f5b563d90086"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1206-11; run Mon 7 07:10–11:40Z or 12:10–17:40Z.",
+  "main_lane_correction": {
+    "at": "2026-12-07T21:50:00Z",
+    "by": "Main Lane",
+    "reason": "Lease expired: the run paused from ≈07:30Z to 21:29Z waiting for E2/E3, which the auto-mode classifier would not pass (tool failure, 8 attempts); the Founder ran them in his own Terminal and pasted the output after the 17:40Z window closed. Lane reads all ran 07:18–07:30Z in window. E2/E3 are EXPLAIN QUERY PLAN only (rows_read 0, rows_written 0), so the window rule's purpose (no D1 load in freeze/Sunday windows) was not affected — Main Lane accepts them as R6. Moved BLOCKED → READY → EXECUTING → REVIEW_NEEDED → APPROVED → CLOSED by hand."
+  },
+  "review": {
+    "by": "Main Lane verification",
+    "verdict": "PASS (R3, R6+X9, R9, R10)",
+    "report_sha256_prefix": "79c8dd0f67d9",
+    "findings": "F1 COST migration offset-key set now 8 not 6 (re-derive on the day; gate S4.2 changes); F2 etf_offset 169; F3 no SCAN, no drift; F4 Founder runs E2/E3 at S0.7 or lane prompts",
+    "at": "2026-12-07T21:50:00Z"
+  },
+  "closed_at": "2026-12-07T21:50:00Z",
+  "outcome": "online checks passed; 248 rows read, 0 written; F1 to the release packet"
+}

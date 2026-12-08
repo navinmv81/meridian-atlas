@@ -1,0 +1,50 @@
+{
+  "generated": "2026-12-08T00:00:00Z",
+  "field": "proceeds_total",
+  "offering_version": "bonds-offering-1.2.1",
+  "applied_version": "bonds-offering-1.2.0",
+  "input": {
+    "run": {
+      "file": "offer-run-1.2.1.json",
+      "sha256": "861a54f7323b00aa9b8854d4ea31761744aa5092d4156225b267b5537550a23f"
+    },
+    "base": {
+      "file": "offer-run-1.2.0.json",
+      "sha256": "c7641efb2a4a6701c0fb51adc245e219bbd1f7ee8ec2aa28e1d08fa14a8789ff"
+    }
+  },
+  "corpus_diff": {
+    "compared": 16063,
+    "changed": 8,
+    "fields": [
+      "proceeds_total"
+    ]
+  },
+  "rows": 171,
+  "by_basis": {
+    "before expenses": 81,
+    "approximately, after expenses": 82,
+    "approximately, before expenses": 8
+  },
+  "statements": 5,
+  "batches": 1,
+  "est_writes": 171,
+  "files": {
+    "apply": {
+      "file": "ptotal-apply.sql",
+      "sha256": "1a33b65f1350f36ba7a1bda1e96b3b4cc1e28bf8c7cac450df3859bd3bfe4618"
+    },
+    "rollback": {
+      "file": "ptotal-rollback.sql",
+      "sha256": "75d9165bb944b698fbb1b36bab42d98c426f291d90f87a2bd4dbeea0aba877e3"
+    },
+    "diff": {
+      "file": "ptotal-diff.tsv",
+      "sha256": "ef408d13808ad67eb2fb7514744d880de40a34244633f031f57a15382a1024b0"
+    },
+    "rows": {
+      "file": "ptotal-rows.tsv",
+      "sha256": "58525df454a9525e98593904522dcf22c005dbd3c43010ca2478613e23981950"
+    }
+  }
+}

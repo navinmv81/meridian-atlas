@@ -1257,21 +1257,26 @@ function fiMissing(r) {
 }
 
 // v1 §5 classes from one GROUP BY (accession, status, reason): rows → filings and served tranches.
+// MA-DEC-BND.BUILD (BND-02): the same rules also fold F3's per-CIK GROUP BY (cik, status, reason), whose rows carry
+// `filings` = COUNT(DISTINCT accession_number) instead of one accession each; a row then counts `filings` documents.
 function fiDocCounts(rows) {
   const c = { filings: 0, shown: 0, drafts_replaced: 0, drafts_open: 0, could_not_read: 0, not_covered: 0, unknown_reason: 0 };
   const acc = new Set();
+  let grouped = 0;
   for (const r of rows) {
-    acc.add(r.accession_number);
+    const n = r.accession_number === undefined ? Number(r.filings || 0) : 1;
+    if (r.accession_number === undefined) grouped += n; else acc.add(r.accession_number);
     const s = r.filing_status;
     if (s === 'final') c.shown += Number(r.served || 0);
-    else if (s === 'preliminary') r.status_reason === 'superseded' ? c.drafts_replaced++ : c.drafts_open++;
-    else if (s === 'parse_failed') c.could_not_read++;
-    else if (String(s).startsWith('skipped_')) c.not_covered++;
-    if (s !== 'final' && !r.status_reason) c.unknown_reason++;
+    else if (s === 'preliminary') { if (r.status_reason === 'superseded') c.drafts_replaced += n; else c.drafts_open += n; }
+    else if (s === 'parse_failed') c.could_not_read += n;
+    else if (String(s).startsWith('skipped_')) c.not_covered += n;
+    if (s !== 'final' && !r.status_reason) c.unknown_reason += n;
   }
-  c.filings = acc.size;
+  c.filings = acc.size + grouped;
   return c;
 }
+const FI_DOC_KEYS = ['filings', 'shown', 'drafts_replaced', 'drafts_open', 'could_not_read', 'not_covered', 'unknown_reason'];
 
 // CR1's columns may be absent (before CR1, or after its rollback: "no reader depends on them"). A query that names
 // them is then retried once with NULLs in their place, so every FI route keeps working on the 008 schema.
@@ -1704,36 +1709,56 @@ async function fiCached(url, gate, ctx, build) {
 
 const fiLinkBand = l => (l.link_method === 'unmatched' || l.entity_id == null ? 'unmatched' : navBand('sec_bond', l.confidence));
 
-// F3 (§5.5). Open gate only; ≈ 2.4k reads uncached.
+// F3 (§5.5). Open gate only. Uncached ≈ 1.5k rows read (BND.CHECK §5, measured 7 Dec: 1 gate + 34 links + 943 classes
+// + 550 multi-CIK keys); an edge-cache hit reads only the gate row. Every term grows linearly with bond_issuance.
+// MA-DEC-BND.BUILD (BND-02, spec v1 §5): statement 2 is one GROUP BY (cik, status, reason) on idx_bi_cik_status. It gives
+// `finals` (= served tranches on 'final', as before) and the document classes per CIK, folded by fiDocCounts. Additive:
+// every existing field is unchanged; issuers[].documents and totals.documents are new. Before CR1 (no status_reason) the
+// statement is retried once with NULL in its place, as every other FI route. Guard (BND.CHECK §5): if bond_issuance passes
+// ≈ 20k rows, move this statement to a precomputed summary.
+const FI_COV_CLASSES = reason => `SELECT cik, filing_status, ${reason} AS status_reason, COUNT(DISTINCT accession_number) AS filings,
+          SUM(CASE WHEN parse_confidence >= ${FI_MIN_CONFIDENCE} THEN 1 ELSE 0 END) AS served,
+          MAX(CASE WHEN filing_status = 'final' AND parse_confidence >= ${FI_MIN_CONFIDENCE} THEN filing_date END) AS latest_filing
+          FROM bond_issuance GROUP BY cik, filing_status${reason === 'status_reason' ? ', status_reason' : ''}`;
 async function handleFiCoverage(env, url, ctx) {
   const gate = await fiGate(env);
   if (!gate.open) return fi_json({ data_type: FI_DATA_TYPE, gate: 'closed', issuers: [], totals: null });
   return fiCached(url, gate, ctx, async () => {
-    let res;
-    try {
-      res = await env.DB.batch([
-        env.DB.prepare(`SELECT cik, issuer_name, entity_id, link_method, confidence, last_polled_at FROM bond_issuer_link`),
-        env.DB.prepare(`SELECT cik, COUNT(*) AS finals, MAX(filing_date) AS latest_filing
-          FROM bond_issuance WHERE filing_status = 'final' AND parse_confidence >= ${FI_MIN_CONFIDENCE} GROUP BY cik`),
-        env.DB.prepare(`SELECT COUNT(*) AS n FROM (SELECT instrument_key FROM bond_issuance
+    const batch = reason => env.DB.batch([
+      env.DB.prepare(`SELECT cik, issuer_name, entity_id, link_method, confidence, last_polled_at FROM bond_issuer_link`),
+      env.DB.prepare(FI_COV_CLASSES(reason)),
+      env.DB.prepare(`SELECT COUNT(*) AS n FROM (SELECT instrument_key FROM bond_issuance
           WHERE filing_status = 'final' AND parse_confidence >= ${FI_MIN_CONFIDENCE} AND instrument_key IS NOT NULL
           GROUP BY instrument_key HAVING COUNT(DISTINCT cik) > 1)`),
-      ]);
+    ]);
+    let res;
+    try {
+      try { res = await batch('status_reason'); } catch (e) {
+        if (!fiNoColumn(e)) throw e;
+        res = await batch('NULL');
+      }
     } catch (e) {
       if (!navIsMissingTable(e)) throw e;
       return { body: { data_type: FI_DATA_TYPE, gate: 'open', issuers: [], totals: null, coverage: { available: false } }, cacheable: false };
     }
     const links = res[0].results ?? [];
-    const counts = new Map((res[1].results ?? []).map(c => [c.cik, c]));
-    const issuers = links.map(l => ({
-      cik: l.cik, issuer_name: l.issuer_name, entity_id: l.entity_id ?? null, link_method: l.link_method, band: fiLinkBand(l),
-      finals: Number(counts.get(l.cik)?.finals ?? 0), latest_filing: counts.get(l.cik)?.latest_filing ?? null, last_polled_at: l.last_polled_at ?? null,
-    })).sort((a, b) => String(a.issuer_name).localeCompare(String(b.issuer_name)) || a.cik.localeCompare(b.cik));
+    const byCik = new Map();
+    for (const r of res[1].results ?? []) { if (!byCik.has(r.cik)) byCik.set(r.cik, []); byCik.get(r.cik).push(r); }
+    const issuers = links.map(l => {
+      const rows = byCik.get(l.cik) ?? [];
+      const documents = fiDocCounts(rows);
+      const latest = rows.reduce((m, r) => (r.latest_filing != null && (m == null || r.latest_filing > m) ? r.latest_filing : m), null);
+      return {
+        cik: l.cik, issuer_name: l.issuer_name, entity_id: l.entity_id ?? null, link_method: l.link_method, band: fiLinkBand(l),
+        finals: documents.shown, latest_filing: latest, last_polled_at: l.last_polled_at ?? null, documents,
+      };
+    }).sort((a, b) => String(a.issuer_name).localeCompare(String(b.issuer_name)) || a.cik.localeCompare(b.cik));
     const linked = issuers.filter(i => i.entity_id != null).length;
+    const documents = Object.fromEntries(FI_DOC_KEYS.map(k => [k, issuers.reduce((s, i) => s + i.documents[k], 0)]));
     return {
       body: {
         data_type: FI_DATA_TYPE, gate: 'open', issuers,
-        totals: { issuers: issuers.length, linked, unmatched: issuers.length - linked, finals: issuers.reduce((s, i) => s + i.finals, 0) },
+        totals: { issuers: issuers.length, linked, unmatched: issuers.length - linked, finals: issuers.reduce((s, i) => s + i.finals, 0), documents },
         multi_cik_keys: Number(res[2].results?.[0]?.n ?? 0),
         as_of: fiMaxPolled(links),
       },

@@ -1,0 +1,112 @@
+MA-DEC-BND.BUILD — release proceeds_total from WITHHELD_FIELDS. NOT APPLIED. Apply only after MA-DEC-BND.BUILD.REVIEW passes the re-check,
+in the release that also runs ptotal-apply.sql. Source: one line in bonds-offering.mjs. The test hunks flip the assertions that check the
+withholding, so the suites stay green. Apply from the repo root:  git apply "App/Corporate Atlas/bonds/apply/ptotal-withheld.patch"
+Rollback: git apply -R the same file (then ptotal-rollback.sql if the rows were applied). Showing the total on screen needs a UI row
+(ma-entities.js has none for proceeds_total today); that is not in this patch.
+
+diff --git a/App/Corporate Atlas/bonds/bonds-offering.mjs b/App/Corporate Atlas/bonds/bonds-offering.mjs
+--- a/App/Corporate Atlas/bonds/bonds-offering.mjs	
++++ b/App/Corporate Atlas/bonds/bonds-offering.mjs	
+@@ -49,7 +49,6 @@ export const PROCEEDS_CATEGORIES = Object.freeze(['general corporate purposes',
+ // its row (section link + heading, cut order step 4) without the list of places.
+ export const WITHHELD_FIELDS = Object.freeze({
+   use_of_proceeds: 'row',                  // no row written
+-  proceeds_total: 'row',                   // no row written
+   selling_restrictions: 'value_text'       // row kept (link + heading); the place list is not written
+ });
+ export function applyWithheld(facts) {
+diff --git a/App/Corporate Atlas/bonds/tests/bonds-fix3.test.mjs b/App/Corporate Atlas/bonds/tests/bonds-fix3.test.mjs
+--- a/App/Corporate Atlas/bonds/tests/bonds-fix3.test.mjs	
++++ b/App/Corporate Atlas/bonds/tests/bonds-fix3.test.mjs	
+@@ -157,12 +157,12 @@ test('F9 Oracle 25-217490: "PNC Capital Markets LLC", not the decode artifact "P
+ 
+ // ── Withheld fields (spec v2 §6.3 gate) ──
+ 
+-test('withheld: use_of_proceeds and proceeds_total are not written; selling_restrictions keeps link + heading without places', () => {
+-  assert.deepEqual(Object.keys(WITHHELD_FIELDS).sort(), ['proceeds_total', 'selling_restrictions', 'use_of_proceeds']);
++test('withheld: use_of_proceeds is not written (proceeds_total released, MA-DEC-BND.BUILD); selling_restrictions keeps link + heading without places', () => {
++  assert.deepEqual(Object.keys(WITHHELD_FIELDS).sort(), ['selling_restrictions', 'use_of_proceeds']);
+   const r = run('abbvie-424b5-tranche-banks-2026-02-26');
+   assert.ok(fact(r, 'use_of_proceeds') && fact(r, 'selling_restrictions').value_text, 'the extractor still reads them');
+   const w = applyWithheld(r.facts);
+-  assert.equal(w.filter(f => f.field === 'use_of_proceeds' || f.field === 'proceeds_total').length, 0);
++  assert.equal(w.filter(f => f.field === 'use_of_proceeds').length, 0);
+   const sr = w.find(f => f.field === 'selling_restrictions');
+   assert.equal(sr.value_text, null);
+   assert.ok(sr.source_url && sr.source_part === 'underwriting' && sr.source_heading && sr.char_offset != null);
+diff --git a/App/Corporate Atlas/bonds/tests/bonds-bnd.test.mjs b/App/Corporate Atlas/bonds/tests/bonds-bnd.test.mjs
+--- a/App/Corporate Atlas/bonds/tests/bonds-bnd.test.mjs	
++++ b/App/Corporate Atlas/bonds/tests/bonds-bnd.test.mjs	
+@@ -77,12 +77,12 @@ test('BEFORE_EXPENSES: the three F4 wordings yes; "after deducting … and … e
+     'before deducting expenses']) assert.ok(!BEFORE_EXPENSES.test(s), s);
+ });
+ 
+-test('version bumped to bonds-offering-1.2.1; proceeds_total still withheld (no row written)', () => {
++test('version bumped to bonds-offering-1.2.1; proceeds_total released (its row is written)', () => {
+   assert.equal(OFFERING_VERSION, 'bonds-offering-1.2.1');
+-  assert.equal(WITHHELD_FIELDS.proceeds_total, 'row');
++  assert.equal(WITHHELD_FIELDS.proceeds_total, undefined);
+   const r = run('ice-424b5-final-2026-08-13');
+   assert.ok(total(r), 'the extractor still reads it');
+-  assert.equal(applyWithheld(r.facts).filter(f => f.field === 'proceeds_total').length, 0);
++  assert.equal(applyWithheld(r.facts).filter(f => f.field === 'proceeds_total').length, 1);
+ });
+ 
+ // ── offer-build.mjs: the withheld guard still keeps proceeds_total out of the apply ──
+@@ -93,7 +93,7 @@ const fact = (acc, seq, field, o = {}) => Object.fromEntries(FACT_COLS.map(c =>
+   source_page: 'cover', char_offset: 1, parser_version: OFFERING_VERSION, ingested_at: AT, ...o }[c]]));
+ const filing = (acc, facts) => ({ accession: acc, cik: '1', issuer: 'X', status: 'debt', rows: [{ tranche_seq: 1 }], facts, parties: [] });
+ 
+-test('offer-build: proceeds_total in the run → no proceeds_total row in the SQL, list recorded in the summary', () => {
++test('offer-build: proceeds_total released → its row is in the SQL; the list in the summary no longer names it', () => {
+   const d = tmp();
+   const runFile = path.join(d, 'run.json');
+   writeFileSync(runFile, JSON.stringify({ offering_version: OFFERING_VERSION, parser_version: 'bonds-1.3.1', ingested_at: AT, filings: [
+@@ -101,8 +101,8 @@ test('offer-build: proceeds_total in the run → no proceeds_total row in the SQ
+   const r = spawnSync(process.execPath, [path.join(BONDS, 'apply', 'offer-build.mjs'), `--run=${runFile}`, `--out=${d}`, '--generated=2026-12-08T00:00:00Z'], { encoding: 'utf8' });
+   assert.equal(r.status, 0, r.stderr);
+   const sql = readFileSync(path.join(d, 'offer-apply-run1.sql'), 'utf8');
+-  assert.ok(sql.includes("'document_date'") && !sql.includes("'proceeds_total'"));
+-  assert.equal(JSON.parse(readFileSync(path.join(d, 'offer-summary.json'), 'utf8')).withheld.proceeds_total, 'row');
++  assert.ok(sql.includes("'document_date'") && sql.includes("'proceeds_total'"));
++  assert.equal(JSON.parse(readFileSync(path.join(d, 'offer-summary.json'), 'utf8')).withheld.proceeds_total, undefined);
+ });
+ 
+ // ── ptotal-build.mjs on a synthetic corpus, rehearsed on node:sqlite ──
+@@ -181,7 +181,7 @@ test('ptotal-build: refuses when the corpus diff changes any other field, or the
+ 
+ // ── the WITHHELD_FIELDS patch is a ready-to-apply one-line change, not applied in source ──
+ 
+-test('ptotal-withheld.patch: in bonds-offering.mjs it removes only the proceeds_total line; the source still withholds it', () => {
++test('ptotal-withheld.patch: in bonds-offering.mjs it removes only the proceeds_total line; applied in source', () => {
+   const t = readFileSync(path.join(BONDS, 'apply', 'ptotal-withheld.patch'), 'utf8');
+   const sections = t.split(/^(?=diff --git )/m).filter(x => x.startsWith('diff --git'));
+   const src = sections.filter(x => /^diff --git a\/App\/Corporate Atlas\/bonds\/bonds-offering\.mjs /.test(x));
+@@ -190,5 +190,5 @@ test('ptotal-withheld.patch: in bonds-offering.mjs it removes only the proceeds_
+   assert.deepEqual(lines.filter(l => /^-(?!--)/.test(l)), ["-  proceeds_total: 'row',                   // no row written"]);
+   assert.deepEqual(lines.filter(l => /^\+(?!\+\+)/.test(l)), []);
+   assert.ok(sections.every(x => /^diff --git a\/App\/Corporate Atlas\/(bonds\/bonds-offering\.mjs|bonds\/tests\/|tests\/)/.test(x)), 'source line + test updates only');
+-  assert.match(readFileSync(path.join(BONDS, 'bonds-offering.mjs'), 'utf8'), /^  proceeds_total: 'row',/m, 'not applied in source');
++  assert.doesNotMatch(readFileSync(path.join(BONDS, 'bonds-offering.mjs'), 'utf8'), /^  proceeds_total: 'row',/m, 'applied in source');
+ });
+diff --git a/App/Corporate Atlas/tests/bond-ui.test.mjs b/App/Corporate Atlas/tests/bond-ui.test.mjs
+--- a/App/Corporate Atlas/tests/bond-ui.test.mjs	
++++ b/App/Corporate Atlas/tests/bond-ui.test.mjs	
+@@ -63,7 +63,7 @@ function buildDb({ cr1 = true, cr2 = true, gate = 'open' } = {}) {
+     f(0, 'issue_date', 'disclosed', 'on or about', null, '2026-03-04');
+     f(0, 'priced_on', 'not_disclosed', null, null, null);                                   // show where found → left out
+     f(0, 'use_of_proceeds', 'disclosed', '["general corporate purposes"]', null, null);    // withheld 'row' → never served
+-    f(0, 'proceeds_total', 'disclosed', 'USD', 1.24e9, null);                                // withheld 'row'
++    f(0, 'proceeds_total', 'disclosed', 'USD', 1.24e9, null);                                // released (MA-DEC-BND.BUILD)
+     f(0, 'selling_restrictions', 'disclosed', 'EEA, UK', null, null, 'underwriting', 'Selling Restrictions', 'sell1', 'S-23');   // place list withheld
+     f(0, 'risk_factors', 'disclosed', null, null, null, 'risk factors', 'RISK FACTORS', 'rf', 'S-3');
+     f(0, 'listing', 'disclosed', 'Not listed', null, null, 'description of the notes', null, null, 'S-12');
+@@ -131,7 +131,7 @@ async function call(env, p) {
+   check('[F2] status fields present (CR1)', d.bond.status_reason === null && d.bond.superseded_by === null && d.bond.status_note === null && Array.isArray(d.bond.missing) && d.bond.missing.length === 0, d.bond);
+   const o = d.offering;
+   const fields = o.facts.map(f => f.field);
+-  check('[F2] offering: withheld "row" fields never served', !fields.includes('use_of_proceeds') && !fields.includes('proceeds_total'), fields);
++  check('[F2] offering: withheld "row" fields never served; proceeds_total (released) is', !fields.includes('use_of_proceeds') && fields.includes('proceeds_total'), fields);
+   const sr = o.facts.find(f => f.field === 'selling_restrictions');
+   check('[F2] offering: selling_restrictions row kept, place list (value_text) withheld', sr && sr.value_text === null && sr.source.heading === 'Selling Restrictions' && sr.source.page === 'S-23', sr);
+   check('[F2] offering.withheld = WITHHELD_FIELDS (one list)', JSON.stringify(o.withheld) === JSON.stringify(WITHHELD_FIELDS), o.withheld);

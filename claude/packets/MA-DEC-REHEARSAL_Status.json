@@ -1,0 +1,85 @@
+{
+  "packet": "MA-DEC-REHEARSAL",
+  "title": "Pre-rehearsal fixes (C1, C2, N-a–N-e) and the offline rehearsal (R1, R2, R4, R5, R7, R11–R13)",
+  "state": "CLOSED",
+  "phase": "BUILD",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-ENG / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Engineering Lead",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-REHEARSAL_Control_v1.md",
+    "sha256": "fa0d8438e53c4b158fb2df4a1124fbb8ad309ae6a3cf05cb80e2b43757b13170"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-REHEARSAL_Task_v1.md",
+    "sha256": "b4017ab0d42554249751e81dfc0b874e3bb8572749c20e42bd94fd3a35dd7ee2"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "App/Corporate Atlas/tests/firds-ops-seed.test.mjs",
+      "App/Ops/tests/registry-days-f2.test.mjs",
+      "claude/packets/MA-DEC-GOLIVE_Runbook.md",
+      "claude/packets/MA-DEC-REHEARSAL_Control_v1.md",
+      "claude/packets/MA-DEC-REHEARSAL_Task_v1.md",
+      "claude/packets/MA-DEC-REHEARSAL_Report.md",
+      "claude/December_Decisions_Log.md",
+      "claude/packets/MA-DEC-GOLIVE.PREP.REVIEW_Control_v1.md",
+      "claude/packets/MA-DEC-GOLIVE.PREP.REVIEW_Report.md",
+      "claude/packets/MA-DEC-GOLIVE.PREP.REVIEW_Status.json",
+      "claude/packets/MA-DEC-GOLIVE.PREP.REVIEW_Task_v1.md",
+      "claude/packets/MA-DEC-GOLIVE.PREP_Report.md",
+      "claude/packets/MA-DEC-GOLIVE.PREP_Status.json"
+    ],
+    "allow_commits": true,
+    "allow_push": true
+  },
+  "requirements": [
+    "PREP.REVIEW C1, C2, N-a–N-e",
+    "runbook v2 §7"
+  ],
+  "reviewer": "Main Lane verification",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "heavy",
+  "updated": "2026-12-06T20:11:18Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-06T19:46:00Z",
+    "words": "approve MA-DEC-REHEARSAL",
+    "control_sha256": "fa0d8438e53c4b158fb2df4a1124fbb8ad309ae6a3cf05cb80e2b43757b13170",
+    "task_sha256": "b4017ab0d42554249751e81dfc0b874e3bb8572749c20e42bd94fd3a35dd7ee2",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261206T194655Z-59f0",
+    "mode": "interactive",
+    "session_id": "31c935e3-2dce-45f5-a77a-25016fdb3332",
+    "started": "2026-12-06T19:46:55Z",
+    "ended_by_session": "31c935e3-2dce-45f5-a77a-25016fdb3332",
+    "ended": "2026-12-06T19:55:47Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-REHEARSAL_Report.md",
+    "report_sha256": "de36b34459502ff5723557b20ff02229068e2b94baec9d2e2a8b35d5e7f78434"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1206-10.",
+  "review": {
+    "by": "Main Lane verification",
+    "verdict": "PASS (offline part)",
+    "report_sha256_prefix": "de36b3445950",
+    "notes": "X1–X11 text corrections for the release packet; R3/R6/R9/R10 online and R8 Founder walk-through remain",
+    "at": "2026-12-06T20:11:18Z"
+  },
+  "main_lane_verification": {
+    "at": "2026-12-06T20:11:18Z",
+    "result": "HEAD=origin=39b2c73 (parent 8c363cd); Step A changed 2 test files + runbook + records, all in scope; Step B report only; no locks"
+  },
+  "closed_at": "2026-12-06T20:11:18Z",
+  "outcome": "offline rehearsal PASSED on 39b2c73; X1–X11 to the release packet"
+}

@@ -884,6 +884,32 @@
       "html_sha256": "b7f91c008e7ae5373886982d903f9d8d4e35d30a77f3b73d2eda364cdf7a1250",
       "expect": "FIX3 (F9): EUR fixed-to-floating; ACTUAL/ACTUAL (ICMA) during the fixed rate period only → day count not read",
       "fetched": "cache (state/cache, MA-NOV-BOND.FIX3, 23 Nov; 0 SEC requests)"
+    },
+    {
+      "name": "realty-424b5-proceeds-before-expenses-2024-01-09",
+      "file": "realty-424b5-proceeds-before-expenses-2024-01-09.htm.gz",
+      "cik": "0000726728",
+      "accession": "0001104659-24-002638",
+      "form": "424B5",
+      "filing_date": "2024-01-09",
+      "file_number": "333-257510",
+      "url": "https://www.sec.gov/Archives/edgar/data/726728/000110465924002638/tm242248-4_424b5.htm",
+      "html_sha256": "a3f4ba1f5c24f2f3a089df5cce4587f997eef1ffb96553cd3364a5f118c3ded2",
+      "expect": "BND.BUILD (F4): \"after deducting the underwriting discounts but before deducting estimated expenses payable by us, will be approximately $1,229.7 million\" → approximately, before expenses",
+      "fetched": "cache (state/cache, MA-DEC-BND.BUILD, 8 Dec; 0 SEC requests)"
+    },
+    {
+      "name": "nextera-424b2-junior-sub-proceeds-2026-06-17",
+      "file": "nextera-424b2-junior-sub-proceeds-2026-06-17.htm.gz",
+      "cik": "0000794447",
+      "accession": "0001193125-26-273933",
+      "form": "424B2",
+      "filing_date": "2026-06-17",
+      "file_number": "333-278184",
+      "url": "https://www.sec.gov/Archives/edgar/data/753308/000119312526273933/d138800d424b2.htm",
+      "html_sha256": "c8aa4be52faf50f7513faa90267376256f6921c38eee818f6831f8a7e9bbc7b9",
+      "expect": "BND.BUILD (BND-01 NextEra): \"expected to be approximately $3.712 billion (after deducting underwriting discounts and other estimated offering expenses)\" → approximately, after expenses",
+      "fetched": "cache (state/cache, MA-DEC-BND.BUILD, 8 Dec; 0 SEC requests)"
     }
   ]
 }

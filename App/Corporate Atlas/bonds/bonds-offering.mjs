@@ -25,7 +25,7 @@
 
 import { htmlToText, toIsoDate, findIdentifiers, cusipValid, isinValid, couponRe } from './bonds-parse.mjs';
 
-export const OFFERING_VERSION = 'bonds-offering-1.2.0';   // 1.2.0: FIX3 tranche scoping, party qualifiers, withheld fields · 1.1.0: OFFER2 fields 14–28 · 1.0.0: OFFER1 fields 1–13 + parties
+export const OFFERING_VERSION = 'bonds-offering-1.2.1';   // 1.2.1: BND.BUILD proceeds_total basis ("but before … expenses") · 1.2.0: FIX3 tranche scoping, party qualifiers, withheld fields · 1.1.0: OFFER2 fields 14–28 · 1.0.0: OFFER1 fields 1–13 + parties
 
 export const FACT_COLS = ['accession_number', 'tranche_seq', 'field', 'state', 'value_text', 'value_num', 'value_date', 'source_doc',
   'source_url', 'source_part', 'source_heading', 'source_anchor', 'source_page', 'char_offset', 'parser_version', 'ingested_at'];
@@ -760,6 +760,8 @@ const FEE_HDR = /Underwriting\s+Discounts?(?:\s+and\s+Commissions)?|Underwriters
 const PROC_HDR = /Proceeds,?\s*(?:before\s+expenses,?\s*)?to\s+(?:us|the\s+Company|the\s+Issuer|[A-Z][\w&.’'-]*(?:\s+[A-Z][\w&.’'-]*){0,3})(?:\s*\(?before\s+expenses\)?)?|Proceeds\s+to\s+Issuer|Net\s+Proceeds/i;
 const PCT = /(?<![\d.])(\d{1,3}(?:\.\d{1,6})?)\s?%/g;
 const CUR = { '$': 'USD', 'US$': 'USD', 'C$': 'CAD', '€': 'EUR', '£': 'GBP' };
+// MA-DEC-BND.BUILD (F4): net of the underwriting discount, before the other offering expenses.
+export const BEFORE_EXPENSES = /after\s+deducting\s+(?:the\s+)?underwriting\s+(?:discounts?|commissions?)[^.;()]{0,40}?\bbefore\b[^.;()]{0,60}?\bexpenses\b/i;
 const FEE_LABEL = "(?:Agent(?:s|['’]s|s['’])?\\s+(?:Discount or Commission|Discounts? and Commissions?|Commission|Discount)|Dealer(?:s|['’]s|s['’])?\\s+(?:Commission|Discount)|Underwriting (?:Discount|Commission)|Selling Concession)";
 const PROC_LABEL = '(?:Net Proceeds to (?:the )?(?:Issuer|Company)|Proceeds to (?:the )?(?:Issuer|Company)|All-in-price|All-in Price)';
 const PRICE_LABEL = '(?:Issue Price|Price to Public(?:\\s*\\(Issue Price\\))?|Initial (?:Public )?Offering Price|Public Offering Price|Offering Price|Price to Investors)';
@@ -1459,7 +1461,14 @@ function part2({ text, family, tr, single, rows, coverEnd, supEnd, anchors, docD
     if (m) {
       const n = Number(m[2].replace(/,/g, '')) * (m[3] === 'billion' ? 1e9 : m[3] === 'million' ? 1e6 : 1);
       const sent = upSect.text.slice(m.index, m.index + m[0].length + 200);
-      basis = /after deducting|net of/i.test(sent) ? 'approximately, after expenses' : 'approximately';
+      // MA-DEC-BND.BUILD (November F4): "after deducting the underwriting discounts but before [deducting] [estimated|offering]
+      // expenses" is net of the bank fee only — its own basis, never "after expenses". Read in this sentence only (it ends at the
+      // first ". " after the amount), so the next sentence's "after deducting … offering expenses" cannot override it.
+      const tail = upSect.text.slice(m.index + m[0].length, m.index + m[0].length + 200);
+      const end = tail.search(/\.(?:\s|$)/);
+      const own = m[0] + (end < 0 ? tail : tail.slice(0, end));
+      basis = BEFORE_EXPENSES.test(own) ? 'approximately, before expenses'
+        : /after deducting|net of/i.test(sent) ? 'approximately, after expenses' : 'approximately';
       tot = { v: n, at: upSect.at + upSect.heading.length + m.index + m[0].indexOf(m[2]), cur: CUR[m[1]] || null, heading: 'Use of Proceeds', part: 'use of proceeds' };
     }
   }

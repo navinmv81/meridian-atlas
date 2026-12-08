@@ -2672,11 +2672,24 @@ async function _navRenderFiDirectory(layer, opts) {
   const depth = _navStack.indexOf(layer) + 1;
   el.innerHTML = _navShell(layer, `${head}
     <div style="font-size:11px;color:var(--text2)">${Number(t.issuers || 0)} issuers · ${Number(t.finals || 0).toLocaleString()} bonds · ${Number(t.unmatched || 0)} not linked yet</div>
+    ${t.documents ? `<div class="fi-dir-docs" style="font-size:11px;color:var(--text2)">${_esc(_fiDirDocsText(t.documents))}</div>` : ''}
     <div style="font-size:10px;color:var(--muted)" title="Updated within the last hour">Last checked with SEC ${_esc(_navFmtDate(d.as_of) || '—')}</div>
     ${_fiDisclosureHtml()}
     <input class="fi-filter" type="search" aria-label="Filter issuers" placeholder="Filter by name or CIK…" oninput="_fiFilterDirectory(${depth}, this.value)"
       style="width:100%;max-width:420px;box-sizing:border-box;margin:8px 0;padding:7px 10px;background:var(--bg3);border:1px solid var(--border);border-radius:var(--r);color:var(--text);font-size:12px">
     <div class="fi-dir-rows">${_fiDirectoryRowsHtml(layer._fiIssuers)}</div>`);
+}
+
+// BND-02 (spec v1 §5): document counts from F3 `documents`, plain labels. The header names every class; a row names its
+// SEC filings and only the classes it has (bonds are already in the row).
+function _fiDirDocsText(c, row) {
+  const n = k => Number(c[k] || 0);
+  const parts = [
+    [n('shown'), 'bond shown', 'bonds shown'], [n('drafts_replaced'), 'draft replaced', 'drafts replaced'], [n('drafts_open'), 'draft open', 'drafts open'],
+    [n('could_not_read'), "filing we couldn't read", "filings we couldn't read"], [n('not_covered'), 'not covered', 'not covered'],
+    [n('unknown_reason'), 'reason unknown', 'reason unknown']
+  ].slice(row ? 1 : 0).filter(([v]) => !row || v > 0).map(([v, one, many]) => _fiPlural(v, one, many));
+  return `${_fiPlural(n('filings'), 'SEC filing', 'SEC filings')}${parts.length ? (row ? ' · ' : ': ') + parts.join(' · ') : ''}`;
 }
 
 function _fiDirectoryRowsHtml(list) {
@@ -2691,6 +2704,7 @@ function _fiDirectoryRowsHtml(list) {
       <div style="flex:1 1 220px;min-width:0"><strong style="color:var(--text)">${_esc(i.issuer_name)}</strong> <span style="font-family:var(--mono);font-size:9px;color:var(--muted)">CIK ${_esc(i.cik)}</span></div>
       ${chip}
       <div style="flex:0 0 auto">${Number(i.finals)} bonds</div>
+      ${i.documents ? `<div class="fi-dir-docs" style="flex:0 0 auto;color:var(--dim)">${_esc(_fiDirDocsText(i.documents, true))}</div>` : ''}
       <div style="flex:0 0 auto;color:var(--dim)">latest filing ${_esc(_navFmtDate(i.latest_filing) || '—')}</div>
       <div style="flex:0 0 auto;color:var(--dim)">checked ${_esc(_navFmtDate(i.last_polled_at) || '—')}</div>
     </div>`;
