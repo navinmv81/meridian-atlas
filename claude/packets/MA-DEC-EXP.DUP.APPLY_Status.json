@@ -1,0 +1,99 @@
+{
+  "packet": "MA-DEC-EXP.DUP.APPLY",
+  "title": "Apply the signed first duplicate set (106 merges) to production D1",
+  "state": "CLOSED",
+  "phase": "BUILD",
+  "rev": 10,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-ENG / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Engineering Lead (Entities / Data-Identity) — production D1 writes",
+  "control": {
+    "version": "v2",
+    "file": "MA-DEC-EXP.DUP.APPLY_Control_v2.md",
+    "sha256": "eb3d205c762b277a33593ac1cf5726468dddf33fad98642c033adf65c600d21b"
+  },
+  "task": {
+    "version": "v2",
+    "file": "MA-DEC-EXP.DUP.APPLY_Task_v2.md",
+    "sha256": "d33848581a0822ae5f63043c41c5fd42d0f9aeaac3bb9f490d9310044a22cdf8"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "App/Corporate Atlas/migrations/",
+      "App/Corporate Atlas/tests/",
+      "claude/packets/MA-DEC-EXP.DUP.APPLY_Control_v1.md",
+      "claude/packets/MA-DEC-EXP.DUP.APPLY_Task_v1.md",
+      "claude/packets/MA-DEC-EXP.DUP.APPLY_Report.md",
+      "claude/packets/MA-DEC-EXP.DUP_Report.md",
+      "claude/packets/MA-DEC-EXP.DUP.REVIEW_Report.md",
+      "claude/packets/MA-DEC-EXP.DUP_Signoff.md",
+      "claude/December_Decisions_Log.md",
+      "claude/packets/MA-DEC-EXP.DUP.REVIEW_Control_v1.md",
+      "claude/packets/MA-DEC-EXP.DUP.REVIEW_Report.md",
+      "claude/packets/MA-DEC-EXP.DUP.REVIEW_Status.json",
+      "claude/packets/MA-DEC-EXP.DUP.REVIEW_Task_v1.md",
+      "claude/packets/MA-DEC-EXP.DUP_Report.md",
+      "claude/packets/MA-DEC-EXP.DUP_Signoff.md",
+      "claude/packets/MA-DEC-EXP.DUP_Status.json",
+      "claude/packets/MA-DEC-EXP.DUP.APPLY_Control_v2.md",
+      "claude/packets/MA-DEC-EXP.DUP.APPLY_Task_v2.md",
+      "claude/packets/MA-DEC-EXP.DUP.APPLY_Report_v1.md"
+    ],
+    "allow_commits": true,
+    "allow_push": true
+  },
+  "requirements": [
+    "EXP-D5 apply",
+    "EXP-D6"
+  ],
+  "reviewer": "Main Lane verification",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-09T20:08:14Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-09T19:32:00Z",
+    "words": "approve MA-DEC-EXP.DUP.APPLY v2",
+    "cosignature": "same 106-merge set and seed option (a) with S-1..S-4 (DML-1209-1, DML-1209-2)",
+    "control_sha256": "eb3d205c762b277a33593ac1cf5726468dddf33fad98642c033adf65c600d21b",
+    "task_sha256": "d33848581a0822ae5f63043c41c5fd42d0f9aeaac3bb9f490d9310044a22cdf8",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261209T193315Z-6e82",
+    "mode": "interactive",
+    "session_id": "dd9db5fb-7233-45a9-8b16-5ac9abd0f6b4",
+    "started": "2026-12-09T19:33:15Z",
+    "ended_by_session": "dd9db5fb-7233-45a9-8b16-5ac9abd0f6b4",
+    "ended": "2026-12-09T19:41:56Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-EXP.DUP.APPLY_Report.md",
+    "report_sha256": "7f07174a7b1d3cb009e499e75a0a87b7bb9aacbc5ff26f9c1803bf71e9a4330f"
+  },
+  "heartbeat": null,
+  "note": "v2 under DML-1209-2 after v1 stopped at the pre-check (0 writes).",
+  "previous_start_approval": {
+    "by": "Founder",
+    "at": "2026-12-09T06:49:00Z",
+    "words": "approve MA-DEC-EXP.DUP.APPLY",
+    "cosignature": "106-merge set (A3 B1 C97 D5; Charter Hall held) and seed option (a) with S-1..S-4 (DML-1209-1)",
+    "control_sha256": "aed66ca30a9bacdf83679374e38413e19fba7c38d95417a1ac56c4ec53831a8f",
+    "task_sha256": "864e2371c7cde5f478fcad012e7152b8ffa528f1ef03f025890f7fe8405f9817",
+    "recorded_by": "Main Lane"
+  },
+  "main_lane_verification": {
+    "at": "2026-12-09T20:08:14Z",
+    "result": "HEAD=origin=db868c7; report 7f07174a…; 407/407 vectors matched; Q1 106/106, Q2 56/56, 24/24 weights; search → #413; Ledger row 4"
+  },
+  "review": {
+    "by": "Main Lane verification",
+    "verdict": "APPLIED — post-checks pass",
+    "at": "2026-12-09T20:08:14Z"
+  },
+  "closed_at": "2026-12-09T20:08:14Z",
+  "outcome": "106 merges live in D1 (db868c7); S-2 watch Mon 14"
+}

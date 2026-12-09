@@ -179,7 +179,8 @@ check('exp_viewState(null) → empty', exp_viewState(null) === 'empty');
   check('row: computed shows month', rs(E('EEM'), ok(EEM)).text === 'holdings available (Feb 2026)');
   check('row: 404 no_holdings', rs(E('SPY'), er(404, { error: 'no_holdings' })).text === 'not supported: no stored holdings');
   check('row: 404 etf_not_found', rs(E('ZZZ'), er(404, { error: 'etf_not_found' })).text === 'not supported: unknown ETF symbol');
-  check('row: 422 too_large', rs(E('VXUS'), er(422, { error: 'too_large', limit: 'rows' })).text === 'not supported: too large to look through here'
+  // MA-DEC-EXP.CAP: a row-cap body without numbers gets the no-numbers sentence (exp-cap.test.mjs covers the rest).
+  check('row: 422 too_large', rs(E('VXUS'), er(422, { error: 'too_large', limit: 'rows' })).text === "VXUS's holdings list is too large to look through live, so this fund is not included here yet."
     && rs(E('VXUS'), er(422, { error: 'too_large', limit: 'rows' })).reason === 'too_large');
   check("row: 503 → couldn't load with retry", rs(E('EEM'), er(503, null)).text === "couldn't load – try again" && rs(E('EEM'), er(503, null)).retry === true);
   check('row: network → not loaded with retry', rs(E('EEM'), { ok: false, status: 0, data: null }).retry === true);
@@ -364,7 +365,7 @@ check('exp_viewState(null) → empty', exp_viewState(null) === 'empty');
     'SEC-registered offerings parsed for 30 configured issuers since 2024-01-01; final records only',
     'Not mapped to a company', '>Holdings ${', ', filed ${',
     'Computed in your browser on ', ' from stored holdings; not live positions.', 'Compare with previous stored month', 'no earlier stored month',
-    'by company', 'Hide low-confidence', 'Low-confidence (hidden)', 'not supported: too large to look through here',
+    'by company', 'Hide low-confidence', 'Low-confidence (hidden)', 'Live look-through covers funds of up to ', 'holdings list is too large to look through live, so this fund is not included here yet.',
     'What your portfolio is made of', 'Companies we could identify', "Holdings we couldn't match to a company", 'Not linked to a company in our data',
     "No identifier in the fund's filing", "Linked to a merged record we couldn't resolve", 'Fund cash, derivatives and other items', 'Not allocated']) {
     check(`label present: ${l}`, UI.includes(l) || SRC.includes(l));
@@ -405,13 +406,14 @@ check('exp_viewState(null) → empty', exp_viewState(null) === 'empty');
   check('W3R3 details open: three part lines with values', h1o.includes('Not linked to a company in our data 2.00%') && h1o.includes("No identifier in the fund's filing 1.00%") && h1o.includes("Linked to a merged record we couldn't resolve 0.50%"), h1o);
   check('W3R3 residual line with tooltip', t1.includes('Fund cash, derivatives and other items') && h1.includes(`title="${'What the funds report outside their listed holdings, such as cash, derivatives and borrowings. It can be slightly negative.'}"`), h1);
   // per-input "Not analysed" lines with the right sentence
-  check('W3R3 422 rows → too large sentence', t1.includes('Not analysed: VXUS (20.00%) This fund is too large to look through here.'), t1);
+  // MA-DEC-EXP.CAP: VX has holdings_count but no max_holdings → the sentence without numbers.
+  check('W3R3 422 rows → too large sentence', t1.includes("Not analysed: VXUS (20.00%) VXUS's holdings list is too large to look through live, so this fund is not included here yet."), t1);
   check('W3R3 404 no_holdings (no_series_id) → not-a-1940-Act sentence (PATCH.REL)', t1.includes("Not analysed: SPY (10.00%) This fund doesn't file a holdings report we can read (it isn't a 1940-Act fund — for example a commodity or crypto trust), so its holdings can't be shown."), t1);
   check('PATCH.REL no_holdings without a reason / other reason → generic sentence',
     ctx.exp_unsupportedSentence(plain(exp_compute([E('A')], M({ A: er(404, { error: 'no_holdings' }) }))).gaps.unsupported[0]) === "We don't have this fund's holdings."
     && ctx.exp_unsupportedSentence(plain(exp_compute([E('A')], M({ A: er(404, { error: 'no_holdings', reason: 'no_nport' }) }))).gaps.unsupported[0]) === "We don't have this fund's holdings.");
   check('W3R3 404 unknown symbol → don\'t recognise', t1.includes("Not analysed: ZZZ (5.00%) We don't recognise this fund."), t1);
-  check('W3R3 422 size / month not stored / invalid sentences', ctx.exp_unsupportedSentence(plain(exp_compute([E('A')], M({ A: SZ }))).gaps.unsupported[0]) === 'This fund is too large to look through here.'
+  check('W3R3 422 size / month not stored / invalid sentences', ctx.exp_unsupportedSentence(plain(exp_compute([E('A')], M({ A: SZ }))).gaps.unsupported[0]) === "A's holdings list is too large to look through live, so this fund is not included here yet."
     && ctx.exp_unsupportedSentence(plain(exp_compute([E('A')], M({ A: MN }))).gaps.unsupported[0]) === "We don't recognise this fund."
     && ctx.exp_unsupportedSentence(plain(exp_compute([E('A')], M({ A: BQ }))).gaps.unsupported[0]) === "We don't recognise this fund.");
   check('W3R3 couldn\'t-load line with Retry', t1.includes("Couldn't load: IYLD (5.00%) Retry") && h1.includes('data-exp-act="retry" data-sym="IYLD"'), t1);
@@ -460,7 +462,7 @@ check('exp_viewState(null) → empty', exp_viewState(null) === 'empty');
     "The largest holdings we couldn't match to a company, by their share of your portfolio (up to 25 per fund).",
     '<th>Share of fund</th><th>Share of your portfolio</th>', '<th class="exp-opt-col">Identifier</th>', 'Not mapped to a company',
     '<strong>Not analysed</strong> (shown as "Not analysed" in What your portfolio is made of)',
-    'This fund is too large to look through here (8,512 holdings).', "We don't have this fund's holdings.",
+    "VXUS's holdings list is too large to look through live, so this fund is not included here yet.", "We don't have this fund's holdings.",
     "<strong>Couldn't load</strong> (shown as \"Couldn't load\" in What your portfolio is made of)",
     '— the request failed. <button class="exp-btn" data-exp-act="retry" data-sym="IYLD">Try again</button>'])
     check(`POLISH gaps panel has: ${s}`, g.includes(s), g);
@@ -471,7 +473,7 @@ check('exp_viewState(null) → empty', exp_viewState(null) === 'empty');
   // Chips, badges, total failure, overlap note (§3.3).
   const hh = ctx._expHeaderHtml(res).replace(/&#39;|&#x27;|&apos;/g, "'");
   check('POLISH partial chip', hh.includes("Partial result: IYLD couldn't load — see What we couldn't analyse"), hh);
-  check('POLISH header chip: 422 in plain words', hh.includes('VXUS · not supported: too large to look through here'), hh);
+  check('POLISH header chip: 422 in plain words', hh.includes("VXUS · VXUS's holdings list is too large to look through live, so this fund is not included here yet."), hh);
   check("POLISH header chip: 503 couldn't load", hh.includes("IYLD · couldn't load – try again"), hh);
   check('POLISH _expMsgUI keeps other messages', ctx._expMsgUI({ status: 'unsupported', reason: 'no_holdings', message: 'not supported: no stored holdings' }) === 'not supported: no stored holdings');
   for (const s of ["Corporate Atlas could not be reached, or no fund's holdings could be loaded. No numbers are shown.",
