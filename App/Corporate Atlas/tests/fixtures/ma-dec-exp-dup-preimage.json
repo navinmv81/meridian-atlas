@@ -1,5 +1,5 @@
 {
-"_about": "MA-DEC-EXP.DUP live pre-image (read-only D1, Tue 2026-12-08). entity_master rows: v1 run Q02 (20:33Z). Other tables: v2 run Q05-Q10 (20:4xZ). DDL: live sqlite_master (v1 Q01). Used by ma-dec-exp-dup-plan.mjs (SQL renderer) and ma-dec-exp-dup.test.mjs (rehearsal). Not a D1 input.",
+"_about": "MA-DEC-EXP.DUP live pre-image (read-only D1, Tue 2026-12-08). entity_master rows: v1 run Q02 (20:33Z). Other tables: v2 run Q05-Q10 (20:4xZ). DDL: live sqlite_master (v1 Q01). Used by ma-dec-exp-dup-plan.mjs (SQL renderer) and ma-dec-exp-dup.test.mjs (rehearsal). Not a D1 input. Fresh pre-image (MA-DEC-EXP.DUP.APPLY v2, Wed 2026-12-09 19:35Z, after that day's 06:00 back-fill): entity_master, iem, queue and redirect re-read and identical; entity_exposure_monthly re-read (duplicate rows, survivor collision rows, #92126): +5 rows, all 2026-08 (g3v2s-20261209-01).",
 "ddl": [
 "CREATE TABLE entity_master (\n  entity_id        INTEGER PRIMARY KEY AUTOINCREMENT,\n  name             TEXT NOT NULL,\n  normalized_name  TEXT NOT NULL,\n  type             TEXT NOT NULL CHECK(type IN ('operating','holding','fund','manager','government','spv')),\n  lei              TEXT NULL,\n  lei_status       TEXT NULL,\n  country          TEXT NULL,\n  created_at       DATETIME DEFAULT CURRENT_TIMESTAMP,\n  updated_at       DATETIME DEFAULT CURRENT_TIMESTAMP, legal_name TEXT, other_names TEXT, entity_category TEXT, entity_status TEXT, expiration_date TEXT, expiration_reason TEXT, legal_address_line1 TEXT, legal_address_city TEXT, legal_address_region TEXT, legal_address_country TEXT, legal_address_postcode TEXT, hq_city TEXT, hq_country TEXT, legal_jurisdiction TEXT, legal_form_code TEXT, legal_form_text TEXT, business_register_id TEXT, registration_authority TEXT, lei_registration_status TEXT, lei_initial_registration TEXT, lei_last_updated TEXT, lei_next_renewal TEXT, lei_validation_source TEXT, bic_codes TEXT, primary_ticker TEXT, direct_parent_lei TEXT, direct_parent_name TEXT, direct_parent_relationship_status TEXT, direct_parent_period_start TEXT, direct_parent_exception TEXT, ultimate_parent_lei TEXT, ultimate_parent_name TEXT, ultimate_parent_relationship_status TEXT, ultimate_parent_exception TEXT, has_etf_holdings INTEGER DEFAULT 0, etf_holding_count INTEGER DEFAULT 0, has_13f_filings INTEGER DEFAULT 0, has_market_data INTEGER DEFAULT 0, gleif_last_updated TEXT, gleif_enrichment_version INTEGER DEFAULT 1, isin_match_count INTEGER DEFAULT 0, match_source TEXT, cik TEXT,\n  UNIQUE(normalized_name, type)\n)",
 "CREATE TABLE entity_relationships (\n  parent_entity_id  INTEGER NOT NULL,\n  child_entity_id   INTEGER NOT NULL,\n  relationship_type TEXT NOT NULL CHECK(relationship_type IN ('legal_parent','fund_manager','umbrella_fund','peer')),\n  source            TEXT NOT NULL CHECK(source IN ('gleif','etf_universe','manual')),\n  created_at        DATETIME DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (parent_entity_id, child_entity_id, relationship_type)\n)",
@@ -11447,6 +11447,46 @@
 "weight_sum": 0.100551578448,
 "aum_weighted": null,
 "computed_at": "g3v2s-20261205-01"
+},
+{
+"report_month": "2026-08",
+"entity_id": 2019,
+"holder_entity_id": 95,
+"weight_sum": 0.224883771836,
+"aum_weighted": null,
+"computed_at": "g3v2s-20261209-01"
+},
+{
+"report_month": "2026-08",
+"entity_id": 2019,
+"holder_entity_id": 167,
+"weight_sum": 0.302406189245,
+"aum_weighted": null,
+"computed_at": "g3v2s-20261209-01"
+},
+{
+"report_month": "2026-08",
+"entity_id": 2191,
+"holder_entity_id": 95,
+"weight_sum": 13.17125569806,
+"aum_weighted": null,
+"computed_at": "g3v2s-20261209-01"
+},
+{
+"report_month": "2026-08",
+"entity_id": 2191,
+"holder_entity_id": 167,
+"weight_sum": 16.98240536471,
+"aum_weighted": null,
+"computed_at": "g3v2s-20261209-01"
+},
+{
+"report_month": "2026-08",
+"entity_id": 92126,
+"holder_entity_id": 95,
+"weight_sum": 0.004554201886,
+"aum_weighted": null,
+"computed_at": "g3v2s-20261209-01"
 }
 ],
 "entity_merge_redirect": [

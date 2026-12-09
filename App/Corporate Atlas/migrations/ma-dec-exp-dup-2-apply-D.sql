@@ -1,11 +1,11 @@
--- MA-DEC-EXP.DUP — apply, set D: S1: 6 I-1 pairs (Data-Identity signature required)
+-- MA-DEC-EXP.DUP — apply, set D: S1: 5 I-1 pairs (Data-Identity signed; Charter Hall held)
 -- Rendered by App/Corporate Atlas/tests/ma-dec-exp-dup-plan.mjs from tests/fixtures/ma-dec-exp-dup-preimage.json
--- (live read-only pre-image, Tue 2026-12-08). NOT RUN. Running it needs a Founder-approved apply packet (not Sunday).
--- 6 merges, 23 statements, estimated 93 D1 row writes (006 basis). Every statement is self-guarded:
+-- (live read-only pre-image, Tue 2026-12-08; refreshed Wed 2026-12-09 19:35Z after the 06:00 back-fill). NOT RUN. Running it needs a Founder-approved apply packet (not Sunday).
+-- 5 merges, 19 statements, estimated 77 D1 row writes (006 basis). Every statement is self-guarded:
 -- step 1 inserts the redirect row only if the whole pre-image still holds; every later write needs that row (T) plus its own
 -- pre-image CAS, so a raced merge changes nothing, and a partial execution leaves only whole merges. Re-run: the redirect
 -- INSERT on an already-merged id matches nothing (its NOT EXISTS redirect guard), so every statement changes 0.
--- Expected changes vector (in order): [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+-- Expected changes vector (in order): [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
 
 -- ── case: survivor #26150 REZOLVE AI LIMITED ← #230822 · re-key → 'REZOLVE AI'
 -- [M1 redirect 230822→26150] expect changes = 1
@@ -129,47 +129,6 @@ DELETE FROM entity_master WHERE entity_id = 227046 AND lei IS NULL AND normalize
 UPDATE entity_master SET normalized_name = 'FERROVIAL' WHERE entity_id = 27067 AND normalized_name = 'FERROVIAL NV' AND type = 'operating'
   AND EXISTS (SELECT 1 FROM entity_merge_redirect WHERE duplicate_id = 227046 AND survivor_id = 27067 AND packet = 'MA-DEC-EXP.DUP')
   AND NOT EXISTS (SELECT 1 FROM entity_master WHERE normalized_name = 'FERROVIAL' AND type = 'operating');
-
--- ── case: survivor #27580 CHARTER HALL LIMITED ← #223774 · re-key → 'CHARTER HALL'
--- [M1 redirect 223774→27580] expect changes = 1
-INSERT INTO entity_merge_redirect (duplicate_id, survivor_id, merged_at, packet)
-SELECT 223774, 27580, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'MA-DEC-EXP.DUP'
-WHERE EXISTS (SELECT 1 FROM entity_master WHERE entity_id = 223774 AND lei IS NULL AND type = 'operating' AND name = 'Charter Hall Group'
-                AND normalized_name = 'CHARTER HALL' AND cik IS NULL AND updated_at = '2026-09-06 04:01:57')
-  AND EXISTS (SELECT 1 FROM entity_master WHERE entity_id = 27580 AND type = 'operating' AND normalized_name = 'CHARTER HALL LIMITED'
-                AND lei = '254900PJ75X7THUAD153' AND cik IS NULL AND updated_at = '2026-06-24 07:50:37')
-  AND (SELECT COUNT(*) FROM instrument_entity_map WHERE entity_id = 223774) = 0
-  AND EXISTS (SELECT 1 FROM entity_enrichment_queue WHERE entity_id = 223774 AND status = 'pending')
-  AND (SELECT COUNT(*) FROM entity_exposure_monthly WHERE entity_id = 223774) = 0
-  AND NOT EXISTS (SELECT 1 FROM entity_relationships WHERE child_entity_id = 223774)
-  AND NOT EXISTS (SELECT 1 FROM entity_relationships WHERE parent_entity_id = 223774)
-  AND NOT EXISTS (SELECT 1 FROM entity_isin_map WHERE entity_id = 223774)
-  AND NOT EXISTS (SELECT 1 FROM entity_exposure_monthly WHERE holder_entity_id = 223774)
-  AND NOT EXISTS (SELECT 1 FROM bond_issuer_link WHERE entity_id = 223774)
-  AND NOT EXISTS (SELECT 1 FROM managerissuerpositionquarterly WHERE entity_id = 223774)
-  AND NOT EXISTS (SELECT 1 FROM issuereventstream WHERE entity_id = 223774)
-  AND NOT EXISTS (SELECT 1 FROM issuerperiodsummary WHERE entity_id = 223774)
-  AND NOT EXISTS (SELECT 1 FROM entity_merge_redirect WHERE duplicate_id IN (223774, 27580))
-  AND NOT EXISTS (SELECT 1 FROM entity_master WHERE normalized_name = 'CHARTER HALL' AND type = 'operating' AND entity_id <> 223774);
--- [M4 queue 223774] expect changes = 1
-DELETE FROM entity_enrichment_queue WHERE entity_id = 223774 AND status = 'pending' AND EXISTS (SELECT 1 FROM entity_merge_redirect WHERE duplicate_id = 223774 AND survivor_id = 27580 AND packet = 'MA-DEC-EXP.DUP');
--- [M5 delete 223774] expect changes = 1
-DELETE FROM entity_master WHERE entity_id = 223774 AND lei IS NULL AND normalized_name = 'CHARTER HALL' AND updated_at = '2026-09-06 04:01:57' AND EXISTS (SELECT 1 FROM entity_merge_redirect WHERE duplicate_id = 223774 AND survivor_id = 27580 AND packet = 'MA-DEC-EXP.DUP')
-  AND NOT EXISTS (SELECT 1 FROM instrument_entity_map WHERE entity_id = 223774)
-  AND NOT EXISTS (SELECT 1 FROM entity_enrichment_queue WHERE entity_id = 223774)
-  AND NOT EXISTS (SELECT 1 FROM entity_exposure_monthly WHERE entity_id = 223774)
-  AND NOT EXISTS (SELECT 1 FROM entity_relationships WHERE child_entity_id = 223774)
-  AND NOT EXISTS (SELECT 1 FROM entity_relationships WHERE parent_entity_id = 223774)
-  AND NOT EXISTS (SELECT 1 FROM entity_isin_map WHERE entity_id = 223774)
-  AND NOT EXISTS (SELECT 1 FROM entity_exposure_monthly WHERE holder_entity_id = 223774)
-  AND NOT EXISTS (SELECT 1 FROM bond_issuer_link WHERE entity_id = 223774)
-  AND NOT EXISTS (SELECT 1 FROM managerissuerpositionquarterly WHERE entity_id = 223774)
-  AND NOT EXISTS (SELECT 1 FROM issuereventstream WHERE entity_id = 223774)
-  AND NOT EXISTS (SELECT 1 FROM issuerperiodsummary WHERE entity_id = 223774);
--- [M6 re-key 27580] expect changes = 1
-UPDATE entity_master SET normalized_name = 'CHARTER HALL' WHERE entity_id = 27580 AND normalized_name = 'CHARTER HALL LIMITED' AND type = 'operating'
-  AND EXISTS (SELECT 1 FROM entity_merge_redirect WHERE duplicate_id = 223774 AND survivor_id = 27580 AND packet = 'MA-DEC-EXP.DUP')
-  AND NOT EXISTS (SELECT 1 FROM entity_master WHERE normalized_name = 'CHARTER HALL' AND type = 'operating');
 
 -- ── case: survivor #29350 AXIA ENERGIA S.A. ← #229248 · re-key → 'AXIA ENERGIA'
 -- [M1 redirect 229248→29350] expect changes = 1

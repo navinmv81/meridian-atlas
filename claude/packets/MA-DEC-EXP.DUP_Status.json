@@ -1,0 +1,102 @@
+{
+  "packet": "MA-DEC-EXP.DUP",
+  "title": "Near-duplicate entities first set: live probes, merge SQL + rollback, rehearsal (no production writes)",
+  "state": "CLOSED",
+  "phase": "BUILD",
+  "rev": 12,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-ENG / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Engineering Lead (Entities / Data-Identity)",
+  "control": {
+    "version": "v2",
+    "file": "MA-DEC-EXP.DUP_Control_v2.md",
+    "sha256": "b625386b8f6929786c798518e9652d7105be8c20581a56589c09e0140e5b7a20"
+  },
+  "task": {
+    "version": "v2",
+    "file": "MA-DEC-EXP.DUP_Task_v2.md",
+    "sha256": "8bcce0f19d1490fd4202d4d37331d732d470d7e604b3b4725df040019f439ab7"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "App/Corporate Atlas/migrations/",
+      "App/Corporate Atlas/tests/",
+      "claude/packets/MA-DEC-EXP.DUP_Signoff.md",
+      "claude/packets/MA-DEC-EXP.DUP_Control_v1.md",
+      "claude/packets/MA-DEC-EXP.DUP_Task_v1.md",
+      "claude/packets/MA-DEC-EXP.DUP_Report.md",
+      "claude/December_Decisions_Log.md",
+      "claude/packets/MA-DEC-BND.SHOW.REVIEW_Control_v1.md",
+      "claude/packets/MA-DEC-BND.SHOW.REVIEW_Report.md",
+      "claude/packets/MA-DEC-BND.SHOW.REVIEW_Status.json",
+      "claude/packets/MA-DEC-BND.SHOW.REVIEW_Task_v1.md",
+      "claude/packets/MA-DEC-BND.SHOW_Report.md",
+      "claude/packets/MA-DEC-BND.SHOW_Status.json",
+      "claude/packets/MA-DEC-EXP.DUP_Control_v2.md",
+      "claude/packets/MA-DEC-EXP.DUP_Task_v2.md",
+      "claude/packets/MA-DEC-EXP.DUP_Report_v1.md"
+    ],
+    "allow_commits": true,
+    "allow_push": true
+  },
+  "requirements": [
+    "EXP-D5",
+    "EXP-D6"
+  ],
+  "reviewer": "MA-DEC-EXP.DUP.REVIEW",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "heavy",
+  "updated": "2026-12-09T06:46:09Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-08T20:39:00Z",
+    "words": "approve MA-DEC-EXP.DUP v2",
+    "decision": "TSMC: LEI holder #413 survives; #97144, #259478 → #413; #2191 → #413 only if no Filings/13F-owned links (DML-1208-5)",
+    "control_sha256": "b625386b8f6929786c798518e9652d7105be8c20581a56589c09e0140e5b7a20",
+    "task_sha256": "8bcce0f19d1490fd4202d4d37331d732d470d7e604b3b4725df040019f439ab7",
+    "recorded_by": "Main Lane",
+    "main_lane_note": "File-name-only edit after approval: the dispatcher refused to start while the v1 report occupied MA-DEC-EXP.DUP_Report.md; Main Lane renamed it to _Report_v1.md and changed only that reference in Control/Task v2 (old shas dc6659bfd2cf/bb575fecca39). Founder told."
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261208T203948Z-b9da",
+    "mode": "interactive",
+    "session_id": "014dc227-7941-4208-9447-1dee19872c6e",
+    "started": "2026-12-08T20:39:48Z",
+    "ended_by_session": "014dc227-7941-4208-9447-1dee19872c6e",
+    "ended": "2026-12-08T20:54:17Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-EXP.DUP_Report.md",
+    "report_sha256": "473c595b282daf266c998df2acaee82658829d83cc7dca59e6ffc48aa562a107"
+  },
+  "heartbeat": null,
+  "note": "v2 under DML-1208-5 after v1 BLOCKED (read stop rule).",
+  "previous_start_approval": {
+    "by": "Founder",
+    "at": "2026-12-08T20:30:00Z",
+    "words": "approve MA-DEC-EXP.DUP",
+    "control_sha256": "423e6eb2705a5a90a717af714d402e2dd1d23d6da6987d0e2ca39feeb6a17a0f",
+    "task_sha256": "47d165648f894f794b3632b006d21341344409b344d3cc465a09e16592efee3a",
+    "recorded_by": "Main Lane"
+  },
+  "main_lane_verification": {
+    "at": "2026-12-08T21:35:00Z",
+    "result": "HEAD=origin=100b6ea (parent b21aaa0); migrations + tests + fixture + records, all in scope; report 473c595b…, sign-off sheet e8169e49…; 15,898 rows read (v1 included), 0 written; reads 20:33–20:44Z in window"
+  },
+  "review": {
+    "by": "MA-DEC-EXP.DUP.REVIEW (Data-Identity)",
+    "verdict": "PASS_WITH_NOTES",
+    "report_sha256_prefix": "704606adb6e6",
+    "signoff_sha256_prefix": "8859469f3fbe",
+    "apply_set": "106 merges (A3 B1 C97 D5); HOLD D105 Charter Hall",
+    "seed": "option (a) accept + ticket with S-1..S-4",
+    "notes": "N1 CIK uniqueness from fresh read mandatory; N2 per-statement execution; N3 rollback after Mon seed needs pre-step",
+    "copied_by": "Main Lane",
+    "at": "2026-12-09T06:46:09Z"
+  },
+  "closed_at": "2026-12-09T06:46:09Z",
+  "outcome": "100b6ea signed by Data-Identity: 106 merges, Charter Hall held; apply in MA-DEC-EXP.DUP.APPLY"
+}

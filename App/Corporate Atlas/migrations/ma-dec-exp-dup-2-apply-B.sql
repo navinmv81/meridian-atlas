@@ -1,6 +1,6 @@
 -- MA-DEC-EXP.DUP — apply, set B: Taiwan Semiconductor Co (a different company): #95111 → #114511
 -- Rendered by App/Corporate Atlas/tests/ma-dec-exp-dup-plan.mjs from tests/fixtures/ma-dec-exp-dup-preimage.json
--- (live read-only pre-image, Tue 2026-12-08). NOT RUN. Running it needs a Founder-approved apply packet (not Sunday).
+-- (live read-only pre-image, Tue 2026-12-08; refreshed Wed 2026-12-09 19:35Z after the 06:00 back-fill). NOT RUN. Running it needs a Founder-approved apply packet (not Sunday).
 -- 1 merges, 8 statements, estimated 27 D1 row writes (006 basis). Every statement is self-guarded:
 -- step 1 inserts the redirect row only if the whole pre-image still holds; every later write needs that row (T) plus its own
 -- pre-image CAS, so a raced merge changes nothing, and a partial execution leaves only whole merges. Re-run: the redirect

@@ -1,6 +1,6 @@
 -- MA-DEC-EXP.DUP — rollback, set B: Taiwan Semiconductor Co (a different company): #95111 → #114511
 -- Rendered by App/Corporate Atlas/tests/ma-dec-exp-dup-plan.mjs from tests/fixtures/ma-dec-exp-dup-preimage.json
--- (live read-only pre-image, Tue 2026-12-08). NOT RUN. Running it needs a Founder-approved apply packet (not Sunday).
+-- (live read-only pre-image, Tue 2026-12-08; refreshed Wed 2026-12-09 19:35Z after the 06:00 back-fill). NOT RUN. Running it needs a Founder-approved apply packet (not Sunday).
 -- Reverse of ma-dec-exp-dup-2-apply-B.sql, cases in reverse order. 8 statements, estimated 27 D1 row writes.
 -- Order across sets: D, C, B, A. Every duplicate is re-inserted with its explicit entity_id and every pre-image column; the
 -- redirect row is deleted last, and only once the duplicate is back. CAS misses (a row the seed/enrich/exposure compute

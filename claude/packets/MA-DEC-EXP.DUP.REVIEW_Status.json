@@ -1,0 +1,67 @@
+{
+  "packet": "MA-DEC-EXP.DUP.REVIEW",
+  "title": "Data-Identity review and sign-off of the first duplicate set (100b6ea)",
+  "state": "CLOSED",
+  "phase": "REVIEW",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-REV / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Reviewer (report + sheet reviewer columns)",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-EXP.DUP.REVIEW_Control_v1.md",
+    "sha256": "8046d9808de9ad4f985fac0417b6421db539b45e1899e709b9d8d9a1b0d5c812"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-EXP.DUP.REVIEW_Task_v1.md",
+    "sha256": "013891276fb660d783b062eb29af57c71847e2617fe36880226123697790e12c"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-EXP.DUP.REVIEW_Report.md",
+      "claude/packets/MA-DEC-EXP.DUP_Signoff.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "requirements": [
+    "EXP-D5 sign-off",
+    "EXP-D6"
+  ],
+  "reviewer": "Main Lane verification; Founder co-signs the apply set",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-09T06:46:09Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-08T21:31:00Z",
+    "words": "approve MA-DEC-EXP.DUP.REVIEW",
+    "control_sha256": "8046d9808de9ad4f985fac0417b6421db539b45e1899e709b9d8d9a1b0d5c812",
+    "task_sha256": "013891276fb660d783b062eb29af57c71847e2617fe36880226123697790e12c",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261208T213141Z-5a9c",
+    "mode": "interactive",
+    "session_id": "3ddd1b40-1ec4-4602-8cf6-ea6764c60460",
+    "started": "2026-12-08T21:31:41Z",
+    "ended_by_session": "3ddd1b40-1ec4-4602-8cf6-ea6764c60460",
+    "ended": "2026-12-08T21:39:11Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-EXP.DUP.REVIEW_Report.md",
+    "report_sha256": "704606adb6e641c9c11a5e5a9c842dfb891ccb96a62f31a3bafcc36970ca6146"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1208-6.",
+  "main_lane_verification": {
+    "at": "2026-12-09T06:46:09Z",
+    "result": "report + sign-off reviewer column only; HEAD unchanged 100b6ea; 71 rows read, 0 written, 21:31–21:45Z"
+  },
+  "closed_at": "2026-12-09T06:46:09Z",
+  "outcome": "PASS_WITH_NOTES; 106 to apply; seed option (a)"
+}

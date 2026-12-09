@@ -1,11 +1,11 @@
 -- MA-DEC-EXP.DUP — apply, set C: S2: 48 three-way cases (96 twins) + OTP, LEI holder survives
 -- Rendered by App/Corporate Atlas/tests/ma-dec-exp-dup-plan.mjs from tests/fixtures/ma-dec-exp-dup-preimage.json
--- (live read-only pre-image, Tue 2026-12-08). NOT RUN. Running it needs a Founder-approved apply packet (not Sunday).
--- 97 merges, 356 statements, estimated 1440 D1 row writes (006 basis). Every statement is self-guarded:
+-- (live read-only pre-image, Tue 2026-12-08; refreshed Wed 2026-12-09 19:35Z after the 06:00 back-fill). NOT RUN. Running it needs a Founder-approved apply packet (not Sunday).
+-- 97 merges, 358 statements, estimated 1446 D1 row writes (006 basis). Every statement is self-guarded:
 -- step 1 inserts the redirect row only if the whole pre-image still holds; every later write needs that row (T) plus its own
 -- pre-image CAS, so a raced merge changes nothing, and a partial execution leaves only whole merges. Re-run: the redirect
 -- INSERT on an already-merged id matches nothing (its NOT EXISTS redirect guard), so every statement changes 0.
--- Expected changes vector (in order): [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+-- Expected changes vector (in order): [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
 
 -- ── case: survivor #25431 いすゞ自動車株式会社 ← #2791, #253109 · re-key → 'ISUZU MOTORS'
 -- [M1 redirect 2791→25431] expect changes = 1
@@ -3686,7 +3686,7 @@ WHERE EXISTS (SELECT 1 FROM entity_master WHERE entity_id = 2019 AND lei IS NULL
                 AND lei = '529900W3MOO00A18X956' AND cik IS NULL AND updated_at = '2026-10-06 10:55:28')
   AND (SELECT COUNT(*) FROM instrument_entity_map WHERE entity_id = 2019) = 1
   AND EXISTS (SELECT 1 FROM entity_enrichment_queue WHERE entity_id = 2019 AND status = 'failed')
-  AND (SELECT COUNT(*) FROM entity_exposure_monthly WHERE entity_id = 2019) = 7
+  AND (SELECT COUNT(*) FROM entity_exposure_monthly WHERE entity_id = 2019) = 9
   AND EXISTS (SELECT 1 FROM entity_exposure_monthly WHERE report_month = '2026-04' AND entity_id = 2019 AND holder_entity_id = 1 AND weight_sum = 0.033982610572)
   AND NOT EXISTS (SELECT 1 FROM entity_exposure_monthly WHERE report_month = '2026-04' AND entity_id = 467290 AND holder_entity_id = 1)
   AND EXISTS (SELECT 1 FROM entity_exposure_monthly WHERE report_month = '2026-04' AND entity_id = 2019 AND holder_entity_id = 33 AND weight_sum = 0.161660630653)
@@ -3701,6 +3701,10 @@ WHERE EXISTS (SELECT 1 FROM entity_master WHERE entity_id = 2019 AND lei IS NULL
   AND NOT EXISTS (SELECT 1 FROM entity_exposure_monthly WHERE report_month = '2026-05' AND entity_id = 467290 AND holder_entity_id = 95)
   AND EXISTS (SELECT 1 FROM entity_exposure_monthly WHERE report_month = '2026-05' AND entity_id = 2019 AND holder_entity_id = 167 AND weight_sum = 0.294992648408)
   AND NOT EXISTS (SELECT 1 FROM entity_exposure_monthly WHERE report_month = '2026-05' AND entity_id = 467290 AND holder_entity_id = 167)
+  AND EXISTS (SELECT 1 FROM entity_exposure_monthly WHERE report_month = '2026-08' AND entity_id = 2019 AND holder_entity_id = 95 AND weight_sum = 0.224883771836)
+  AND NOT EXISTS (SELECT 1 FROM entity_exposure_monthly WHERE report_month = '2026-08' AND entity_id = 467290 AND holder_entity_id = 95)
+  AND EXISTS (SELECT 1 FROM entity_exposure_monthly WHERE report_month = '2026-08' AND entity_id = 2019 AND holder_entity_id = 167 AND weight_sum = 0.302406189245)
+  AND NOT EXISTS (SELECT 1 FROM entity_exposure_monthly WHERE report_month = '2026-08' AND entity_id = 467290 AND holder_entity_id = 167)
   AND NOT EXISTS (SELECT 1 FROM entity_relationships WHERE child_entity_id = 2019)
   AND NOT EXISTS (SELECT 1 FROM entity_relationships WHERE parent_entity_id = 2019)
   AND NOT EXISTS (SELECT 1 FROM entity_isin_map WHERE entity_id = 2019)
@@ -3734,6 +3738,12 @@ UPDATE entity_exposure_monthly SET entity_id = 467290 WHERE report_month = '2026
 -- [M3 exposure move 2026-05/167] expect changes = 1
 UPDATE entity_exposure_monthly SET entity_id = 467290 WHERE report_month = '2026-05' AND entity_id = 2019 AND holder_entity_id = 167 AND weight_sum = 0.294992648408 AND EXISTS (SELECT 1 FROM entity_merge_redirect WHERE duplicate_id = 2019 AND survivor_id = 467290 AND packet = 'MA-DEC-EXP.DUP')
   AND NOT EXISTS (SELECT 1 FROM entity_exposure_monthly WHERE report_month = '2026-05' AND entity_id = 467290 AND holder_entity_id = 167);
+-- [M3 exposure move 2026-08/95] expect changes = 1
+UPDATE entity_exposure_monthly SET entity_id = 467290 WHERE report_month = '2026-08' AND entity_id = 2019 AND holder_entity_id = 95 AND weight_sum = 0.224883771836 AND EXISTS (SELECT 1 FROM entity_merge_redirect WHERE duplicate_id = 2019 AND survivor_id = 467290 AND packet = 'MA-DEC-EXP.DUP')
+  AND NOT EXISTS (SELECT 1 FROM entity_exposure_monthly WHERE report_month = '2026-08' AND entity_id = 467290 AND holder_entity_id = 95);
+-- [M3 exposure move 2026-08/167] expect changes = 1
+UPDATE entity_exposure_monthly SET entity_id = 467290 WHERE report_month = '2026-08' AND entity_id = 2019 AND holder_entity_id = 167 AND weight_sum = 0.302406189245 AND EXISTS (SELECT 1 FROM entity_merge_redirect WHERE duplicate_id = 2019 AND survivor_id = 467290 AND packet = 'MA-DEC-EXP.DUP')
+  AND NOT EXISTS (SELECT 1 FROM entity_exposure_monthly WHERE report_month = '2026-08' AND entity_id = 467290 AND holder_entity_id = 167);
 -- [M4 queue 2019] expect changes = 1
 DELETE FROM entity_enrichment_queue WHERE entity_id = 2019 AND status = 'failed' AND EXISTS (SELECT 1 FROM entity_merge_redirect WHERE duplicate_id = 2019 AND survivor_id = 467290 AND packet = 'MA-DEC-EXP.DUP');
 -- [M5 delete 2019] expect changes = 1

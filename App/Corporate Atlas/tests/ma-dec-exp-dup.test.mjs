@@ -77,7 +77,7 @@ const expo = db => db.prepare(`SELECT entity_id, COUNT(*) n, ROUND(SUM(weight_su
 const db = mkDb();
 const before = dump(db);
 const pre = readOnly(db, 'ma-dec-exp-dup-1-precheck.sql')[0];
-check('[R-1] pre-check: every merge ok = 1', pre.length === 107 && pre.every(r => r.ok === 1), pre.filter(r => r.ok !== 1));
+check('[R-1] pre-check: every merge ok = 1 (106 rows)', pre.length === 106 && pre.every(r => r.ok === 1), pre.filter(r => r.ok !== 1));
 const sBefore = Object.fromEntries(Object.entries(QUERIES).map(([k, qs]) => [k, qs.map(q => search(db, q))]));
 const eBefore = expo(db);
 for (const k of SETS) {
@@ -85,8 +85,8 @@ for (const k of SETS) {
   check(`[R-1] apply ${k}: ${r.length} statements, changes vector as expected`, r.every(x => x.got === x.expect), r.filter(x => x.got !== x.expect));
 }
 const [q1, q2] = readOnly(db, 'ma-dec-exp-dup-3-postcheck.sql');
-check('[R-1] post-check Q1: 107 merges, all merged = 1', q1.length === 107 && q1.every(r => r.merged === 1), q1.filter(r => r.merged !== 1));
-check('[R-1] post-check Q2: 57 survivors, key + CIK as planned', q2.length === 57 && q2.every(r => r.ok === 1), q2.filter(r => r.ok !== 1));
+check('[R-1] post-check Q1: 106 merges, all merged = 1', q1.length === 106 && q1.every(r => r.merged === 1), q1.filter(r => r.merged !== 1));
+check('[R-1] post-check Q2: 56 survivors, key + CIK as planned', q2.length === 56 && q2.every(r => r.ok === 1), q2.filter(r => r.ok !== 1));
 const tsmc = db.prepare('SELECT entity_id, normalized_name, cik, lei FROM entity_master WHERE entity_id = 413').get();
 check('[R-1] TSMC #413: LEI kept, CIK 0001046179 filled, key = …MANUFACTURING COMPANY', tsmc.lei === '549300KB6NK5SBD14S87' && tsmc.cik === '0001046179' && tsmc.normalized_name === 'TAIWAN SEMICONDUCTOR MANUFACTURING COMPANY', tsmc);
 check('[R-1] R-EXP1/UAT id #2191 resolves to #413 through the redirect (single hop)', db.prepare('SELECT survivor_id FROM entity_merge_redirect WHERE duplicate_id = 2191').get()?.survivor_id === 413
@@ -105,6 +105,14 @@ const decoyOk = db.prepare(`SELECT COUNT(*) n FROM entity_exposure_monthly WHERE
   && db.prepare(`SELECT entity_id FROM instrument_entity_map WHERE instrument_key = 'DECOY0000001'`).get().entity_id === 5
   && db.prepare('SELECT COUNT(*) n FROM entity_master WHERE entity_id IN (5, 6)').get().n === 2;
 check('[R-1] decoys untouched', decoyOk);
+{
+  const ch = fx.entity_master.find(r => r.entity_id === 223774); const cs = fx.entity_master.find(r => r.entity_id === 27580);
+  const nowCh = db.prepare('SELECT normalized_name, updated_at FROM entity_master WHERE entity_id = 223774').get();
+  const nowCs = db.prepare('SELECT normalized_name, updated_at FROM entity_master WHERE entity_id = 27580').get();
+  check('[R-1] HOLD: Charter Hall #223774 and #27580 untouched, no redirect row (D105 held)', !!nowCh && nowCh.normalized_name === ch.normalized_name && nowCh.updated_at === ch.updated_at
+    && nowCs.normalized_name === cs.normalized_name && nowCs.updated_at === cs.updated_at
+    && !db.prepare('SELECT 1 FROM entity_merge_redirect WHERE duplicate_id IN (223774, 27580)').get(), { nowCh, nowCs });
+}
 const sAfter = Object.fromEntries(Object.entries(QUERIES).map(([k, qs]) => [k, qs.map(q => search(db, q))]));
 check('[A search] "Taiwan Semiconductor Manufacturing" → only #413 (+ the decoy holding row), was the 3 duplicates', JSON.stringify(sAfter.A[0]) === JSON.stringify([6, 413]) && JSON.stringify(sBefore.A[0]) === JSON.stringify([6, 2191, 97144, 259478]), { before: sBefore.A[0], after: sAfter.A[0] });
 check('[A search] "TSMC" still finds #413 (by name)', sAfter.A[1].includes(413), sAfter.A[1]);
@@ -162,7 +170,7 @@ check('[R-4] repeat rollback: 0 changes', rb2.every(x => x.got === 0) && dump(db
   const merged = d2.prepare(`SELECT duplicate_id FROM entity_merge_redirect WHERE packet = 'MA-DEC-EXP.DUP' ORDER BY 1`).all().map(x => x.duplicate_id);
   check('[R-5] raced #97144 and referenced #2191: only #259478 merges; #413 not re-keyed, no CIK fill', JSON.stringify(merged) === '[259478]'
     && d2.prepare('SELECT normalized_name k, cik FROM entity_master WHERE entity_id = 413').get().k === 'TSMC' && d2.prepare('SELECT cik FROM entity_master WHERE entity_id = 413').get().cik === null
-    && d2.prepare('SELECT COUNT(*) n FROM entity_exposure_monthly WHERE entity_id = 2191').get().n === 8, { merged, r: r.map(x => x.got) });
+    && d2.prepare('SELECT COUNT(*) n FROM entity_exposure_monthly WHERE entity_id = 2191').get().n === fx.entity_exposure_monthly.filter(x => x.entity_id === 2191).length, { merged, r: r.map(x => x.got) });
   const rb = run(d2, 'ma-dec-exp-dup-rollback-A.sql');
   check('[R-5] rollback A restores the partial apply byte-identically', dump(d2) === b2, rb.map(x => x.got));
   const d3 = mkDb();
@@ -175,6 +183,64 @@ check('[R-4] repeat rollback: 0 changes', rb2.every(x => x.got === 0) && dump(db
     && d3.prepare('SELECT normalized_name k FROM entity_master WHERE entity_id = 25556').get().k !== 'ORIX' && d3.prepare('SELECT cik FROM entity_master WHERE entity_id = 25556').get().cik === null, orix3);
   const breach = d3.prepare(`SELECT COUNT(*) n FROM entity_merge_redirect r WHERE packet = 'MA-DEC-EXP.DUP' AND EXISTS (SELECT 1 FROM entity_master WHERE entity_id = r.duplicate_id)`).get().n;
   check('[R-5] no breach class: no redirect row with a live duplicate', breach === 0, breach);
+}
+
+// ═══ R-6: S-4 rollback pre-step — rollback AFTER the Monday seed (MA-DEC-EXP.DUP.REVIEW N3) ═══
+{
+  const prestep = () => readFileSync(path.join(MIG, 'ma-dec-exp-dup-rollback-0-seed-prestep.sql'), 'utf8')
+    .split(/^-- \[(S4[ab][^\]]*)\] expect changes = .*\n/m).slice(1).reduce((a, x, i, arr) => (i % 2 ? a : a.concat({ tag: x, sql: arr[i + 1].trim() })), []);
+  const runPre = d => prestep().map(s => Number(d.prepare(s.sql).run().changes));
+  const names = fx.holdings_name_present.filter(r => r.inh).map(r => r.nm);
+  const em0 = new Map(fx.entity_master.map(r => [r.name.trim().toUpperCase(), r]));
+  // the live seed: Step 3 upsert (src/entities-seed.js, verbatim) then Step 4 queue populate (verbatim)
+  const seed = d => {
+    for (const nm of names) {
+      const r = em0.get(nm); if (!r || r.type === 'holding') continue;
+      d.prepare(`INSERT INTO entity_master (name, normalized_name, type, country) VALUES (?, ?, ?, ?) ON CONFLICT(normalized_name, type) DO UPDATE SET updated_at = CURRENT_TIMESTAMP WHERE name IS NOT excluded.name OR country IS NOT excluded.country`).run(r.name, P.seedKey(r.name), 'operating', r.country);
+    }
+    d.exec(`INSERT INTO entity_enrichment_queue (entity_id, name, type_hint, lookup_method, isin_hint)
+      SELECT em.entity_id, em.name, em.type, CASE WHEN em.type = 'fund' THEN NULL ELSE 'name_search' END, NULL
+      FROM entity_master em WHERE em.lei IS NULL AND em.type != 'fund' AND NOT EXISTS (SELECT 1 FROM entity_enrichment_queue eq WHERE eq.entity_id = em.entity_id)`);
+  };
+  // compare without the seed's harmless churn (N4: updated_at on re-keyed survivors; sqlite_sequence advances)
+  const emNoUpd = d => d.prepare(`SELECT * FROM entity_master ORDER BY entity_id`).all().map(r => { const { updated_at, ...o } = r; return JSON.stringify(o); }).join('\n');
+  const otherTables = d => ['instrument_entity_map', 'entity_enrichment_queue', 'entity_exposure_monthly', 'entity_merge_redirect']
+    .map(t => d.prepare(`SELECT * FROM ${t}`).all().map(r => JSON.stringify(r)).sort().join('\n')).join('\n##\n');
+
+  const d6 = mkDb(); const em6 = emNoUpd(d6); const ot6 = otherTables(d6);
+  for (const k of SETS) run(d6, `ma-dec-exp-dup-2-apply-${k}.sql`);
+  check('[R-6] pre-step before any seed: 0 / 0 changes', JSON.stringify(runPre(d6)) === '[0,0]');
+  seed(d6);
+  const created = d6.prepare(`SELECT entity_id, normalized_name FROM entity_master WHERE entity_id > ${P.PRE_IMAGE_SEQ} ORDER BY normalized_name`).all();
+  check('[R-6] seed re-creates the 6 keys, each queued pending with isin_hint NULL', created.length === 6
+    && created.every(r => d6.prepare(`SELECT 1 FROM entity_enrichment_queue WHERE entity_id = ? AND status = 'pending' AND isin_hint IS NULL`).get(r.entity_id)), created);
+  const noPre = mkDb(); for (const k of SETS) run(noPre, `ma-dec-exp-dup-2-apply-${k}.sql`); seed(noPre);
+  const missNoPre = [...SETS].reverse().flatMap(k => run(noPre, `ma-dec-exp-dup-rollback-${k}.sql`)).filter(x => x.got !== x.expect).length;
+  check('[R-6] without the pre-step the rollback misses (N3 reproduced: 17 statements)', missNoPre === 17, missNoPre);
+  check('[R-6] pre-step after the seed: 6 queue rows, then 6 empty rows deleted', JSON.stringify(runPre(d6)) === '[6,6]');
+  const rb6 = [...SETS].reverse().map(k => ({ k, r: run(d6, `ma-dec-exp-dup-rollback-${k}.sql`) }));
+  check('[R-6] rollback D→A after pre-step: every changes vector as expected', rb6.every(x => x.r.every(y => y.got === y.expect)), rb6.map(x => [x.k, x.r.filter(y => y.got !== y.expect)]));
+  // the replica's decoy #5 (lei NULL, never queued) is queued by the simulated Step 4; it is not live data, and the pre-step must keep it
+  const decoyQ = !!d6.prepare(`SELECT 1 FROM entity_enrichment_queue WHERE entity_id = 5 AND status = 'pending'`).get();
+  d6.exec('SAVEPOINT cmp'); d6.exec('DELETE FROM entity_enrichment_queue WHERE entity_id = 5');
+  const em6b = emNoUpd(d6), ot6b = otherTables(d6); d6.exec('ROLLBACK TO cmp'); d6.exec('RELEASE cmp');
+  check('[R-6] restored: entity_master identical except seed updated_at churn (N4); iem/queue/exposure/redirect identical (decoy #5 queue row kept, outside the pre-step)',
+    decoyQ && em6b === em6 && ot6b === ot6, (() => { const a = (em6 + '\n#\n' + ot6).split('\n'), z = (em6b + '\n#\n' + ot6b).split('\n');
+      return { gone: a.filter(x => !z.includes(x)).slice(0, 5), extra: z.filter(x => !a.includes(x)).slice(0, 5) }; })());
+  const q1r = readOnly(d6, 'ma-dec-exp-dup-3-postcheck.sql')[0];
+  check('[R-6] post-rollback: Q1 all merged = 0; pre-check all ok = 1', q1r.every(r => r.merged === 0) && readOnly(d6, 'ma-dec-exp-dup-1-precheck.sql')[0].every(r => r.ok === 1));
+  // guard: a re-created row that gained anything is kept, with its queue row
+  const g = mkDb(); for (const k of SETS) run(g, `ma-dec-exp-dup-2-apply-${k}.sql`); seed(g);
+  const tsmcNew = g.prepare(`SELECT entity_id FROM entity_master WHERE normalized_name = 'TSMC' AND entity_id > ${P.PRE_IMAGE_SEQ}`).get().entity_id;
+  const otpNew = g.prepare(`SELECT entity_id FROM entity_master WHERE normalized_name = 'OTP BANK NYRT' AND entity_id > ${P.PRE_IMAGE_SEQ}`).get().entity_id;
+  g.prepare(`INSERT INTO instrument_entity_map (instrument_key, entity_id, source, confidence, created_at) VALUES ('US8740391003X', ?, 'heuristic', 75, '2026-12-14')`).run(tsmcNew);
+  g.prepare(`UPDATE entity_enrichment_queue SET isin_hint = 'HU0000061726' WHERE entity_id = ?`).run(otpNew);
+  const gr = runPre(g);
+  const kept = [tsmcNew, otpNew].every(id => g.prepare('SELECT 1 FROM entity_master WHERE entity_id = ?').get(id) && g.prepare('SELECT 1 FROM entity_enrichment_queue WHERE entity_id = ?').get(id));
+  check('[R-6] guard: a re-created row with an instrument link, or with an isin_hint, is kept with its queue row (4 / 4 deleted)', JSON.stringify(gr) === '[4,4]' && kept, { gr, kept });
+  const pre6 = readFileSync(path.join(MIG, 'ma-dec-exp-dup-rollback-0-seed-prestep.sql'), 'utf8');
+  check('[R-6] pre-step SQL touches only entity_enrichment_queue and entity_master, ids > pre-image seq', !/\b(UPDATE|INSERT)\b/.test(pre6.replace(/^--.*$/gm, ''))
+    && (pre6.match(/DELETE FROM (\w+)/g) || []).join() === 'DELETE FROM entity_enrichment_queue,DELETE FROM entity_master' && pre6.includes(`entity_id > ${P.PRE_IMAGE_SEQ}`));
 }
 
 console.log(`\nMA-DEC-EXP.DUP rehearsal: ${pass} passed, ${fail} failed · before ${sha(before).slice(0, 16)} · after rollback ${sha(after).slice(0, 16)}`);

@@ -38,14 +38,17 @@ const S2 = [ // MA-OCT-013 three-way list (core.json c7ff6ac2…), minus TSMC (s
   [27438, 111358, 242201], [28864, 112749, 243292], [29285, 113907, 244254],
   [467290, 2019], // OTP (004 ticket DQ-000033, fix_pending)
 ];
-const S1 = [ // the 6 I-1 sign-eligible pairs (013 §5.2). Taiwan Speciality Chemicals reversed: see SURVIVOR_NOTES.
-  [26150, 230822], [27008, 226582], [27067, 227046], [27580, 223774], [29350, 229248], [92126, 107305],
+const S1 = [ // the 6 I-1 sign-eligible pairs (013 §5.2), minus the HOLD below. Taiwan Speciality Chemicals reversed: see SURVIVOR_NOTES.
+  [26150, 230822], [27008, 226582], [27067, 227046], [29350, 229248], [92126, 107305],
 ];
+// HOLD (MA-DEC-EXP.DUP.REVIEW §3, DML-1209-1; re-rendered by MA-DEC-EXP.DUP.APPLY): D105 Charter Hall Group #223774 → #27580.
+// The stapled security is not one legal entity. Not in the signed 106-merge apply set.
+export const HELD = [[27580, 223774]];
 export const SETS = {
   A: { title: 'TSMC (DML-1208-5): LEI holder #413 survives; #97144, #259478, #2191 → #413', cases: [[413, 97144, 259478, 2191]] },
   B: { title: 'Taiwan Semiconductor Co (a different company): #95111 → #114511', cases: [[114511, 95111]] },
   C: { title: 'S2: 48 three-way cases (96 twins) + OTP, LEI holder survives', cases: S2 },
-  D: { title: 'S1: 6 I-1 pairs (Data-Identity signature required)', cases: S1 },
+  D: { title: 'S1: 5 I-1 pairs (Data-Identity signed; Charter Hall held)', cases: S1 },
 };
 export const SURVIVOR_NOTES = {
   114511: 'Taiwan Semiconductor Co: #114511 survives because it is already the survivor of #244792 (MA-OCT-013, 6 Nov); #95111 → #114511 keeps every redirect single-hop (013 M-6). Costs 1 iem + 4 exposure repoints.',
@@ -118,6 +121,7 @@ export function buildPlan(fx = loadFixture()) {
   // disjointness (013 M-6) and the TSMC / Taiwan Semiconductor Co boundary (Control v2: never merge across it)
   const survs = new Set(Object.values(sets).flatMap(x => x.cases.map(c => c.s)));
   for (const d of seen) if (survs.has(d)) throw new Error(`id ${d} is both survivor and duplicate`);
+  for (const [hs, hd] of HELD) if (seen.has(hd) || survs.has(hd)) throw new Error(`held pair ${hd}→${hs} is in the apply set`);
   const TSMC = new Set([413, 2191, 97144, 259478]), TSC = new Set([95111, 114511, 244792]);
   for (const x of Object.values(sets)) for (const c of x.cases) {
     const ids = [c.s, ...c.merges.map(m => m.d)];
@@ -280,10 +284,36 @@ FROM s;`,
   ];
 }
 
+// S-4 (MA-DEC-EXP.DUP.REVIEW §4/N3): the rollback pre-step. The first Monday seed after the apply re-creates the duplicates'
+// seed keys as empty `operating` rows (plus a pending, isin_hint-NULL queue row each), which block R5/R6. This deletes such a
+// row and its queue row ONLY while both still have the empty shape; anything else stays, and the rollback for that case then
+// misses (stop and raise, never force). entity_id > PRE_IMAGE_SEQ: only rows created after the pre-image can match.
+export const PRE_IMAGE_SEQ = 711387;
+export function prestepSQL(plan) {
+  const keys = [...new Set(Object.values(plan.sets).flatMap(x => x.cases.flatMap(c => c.recreated)))].sort();
+  const empty = `em.type = 'operating' AND em.entity_id > ${PRE_IMAGE_SEQ} AND em.normalized_name IN (${keys.map(lit).join(', ')})
+    AND em.lei IS NULL AND em.lei_status IS NULL AND em.cik IS NULL AND em.legal_name IS NULL AND em.isin_match_count = 0
+    AND NOT EXISTS (SELECT 1 FROM instrument_entity_map WHERE entity_id = em.entity_id)
+    AND NOT EXISTS (SELECT 1 FROM entity_exposure_monthly WHERE entity_id = em.entity_id)
+    AND NOT EXISTS (SELECT 1 FROM entity_merge_redirect WHERE duplicate_id = em.entity_id OR survivor_id = em.entity_id)
+    AND NOT EXISTS (SELECT 1 FROM fund_entity_link WHERE entity_id = em.entity_id)
+    AND ${NOREF('em.entity_id').join('\n    AND ')}`;
+  const applied = `EXISTS (SELECT 1 FROM entity_merge_redirect WHERE packet = '${PACKET}')`;
+  return { keys, statements: [
+    { tag: 'S4a queue rows of re-created empty rows', w: W.queue, sql: `DELETE FROM entity_enrichment_queue
+WHERE status = 'pending' AND isin_hint IS NULL AND ${applied}
+  AND entity_id IN (SELECT em.entity_id FROM entity_master em WHERE ${empty});` },
+    { tag: 'S4b re-created empty rows', w: W.dupDel, sql: `DELETE FROM entity_master
+WHERE ${applied}
+  AND entity_id IN (SELECT em.entity_id FROM entity_master em WHERE ${empty}
+    AND NOT EXISTS (SELECT 1 FROM entity_enrichment_queue WHERE entity_id = em.entity_id));` },
+  ] };
+}
+
 function header(title, extra) {
   return `-- MA-DEC-EXP.DUP — ${title}
 -- Rendered by App/Corporate Atlas/tests/ma-dec-exp-dup-plan.mjs from tests/fixtures/ma-dec-exp-dup-preimage.json
--- (live read-only pre-image, Tue 2026-12-08). NOT RUN. Running it needs a Founder-approved apply packet (not Sunday).
+-- (live read-only pre-image, Tue 2026-12-08; refreshed Wed 2026-12-09 19:35Z after the 06:00 back-fill). NOT RUN. Running it needs a Founder-approved apply packet (not Sunday).
 ${extra}`;
 }
 
@@ -329,6 +359,20 @@ export function render(plan, fx) {
   files['ma-dec-exp-dup-3-postcheck.sql'] = header('post-check (read only; one statement per --command)', `-- After each set's apply: Q1 and Q2 must be all 1 for the sets applied so far (filter the VALUES list to those sets).
 -- After a rollback: Q1 must be all 0 and the pre-check must again be all 1.
 `) + postcheckSQL(plan).join('\n\n') + '\n';
+  const ps = prestepSQL(plan);
+  files['ma-dec-exp-dup-rollback-0-seed-prestep.sql'] = `-- MA-DEC-EXP.DUP — rollback pre-step S-4 (MA-DEC-EXP.DUP.REVIEW §4 S-4 / N3), rendered by MA-DEC-EXP.DUP.APPLY
+-- Rendered by App/Corporate Atlas/tests/ma-dec-exp-dup-plan.mjs. Run ONLY as part of a Founder-approved rollback, BEFORE
+-- ma-dec-exp-dup-rollback-D.sql, one statement per --command, S4a then S4b.
+-- Why: from the first Monday seed after the apply (Mon 14 Dec 04:00Z) the seed re-creates these ${ps.keys.length} keys as empty
+-- 'operating' rows and queues them; they hold the keys that R5/R6 need, so without this pre-step 17 rollback statements miss.
+--   keys: ${ps.keys.join(' | ')}
+-- Guard: a row (and its queue row) is deleted only while it still has the empty shape: id > ${PRE_IMAGE_SEQ} (created after the
+-- pre-image), no LEI / lei_status / CIK / legal_name, isin_match_count 0, no instrument link, no exposure (as entity or holder),
+-- no redirect, no fund link, no relationship / isin_map / bond / 13F / filings reference; queue row 'pending' with isin_hint NULL.
+-- A row that gained anything is kept: its case's rollback then misses -> stop and raise to the Main Lane; never force.
+-- Before the first Monday seed both statements change 0. After it: ≤ ${ps.keys.length} each; est. ≤ ${ps.keys.length * (W.queue + W.dupDel)} D1 row writes.
+-- Expected changes: 0 / 0 before the seed; n / n after it, where n = rows re-created (${ps.keys.length} expected, read first with the S-2 watch).
+` + ps.statements.map(s => `\n-- [${s.tag}] expect changes = n (≤ ${ps.keys.length})\n${s.sql}`).join('\n') + '\n';
   return { files, summary };
 }
 
