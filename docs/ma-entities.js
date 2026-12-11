@@ -2400,13 +2400,23 @@ function _fiOfferingHtml(d, issuerName) {
     _fiFactRow(o, 'special_mandatory_redemption', 'Mandatory early repayment if a deal fails', { where: true }),
     _fiFactRow(o, 'survivors_option', "Repayment on the holder's death", { where: true })
   ];
-  const pa = o.F.proceeds_amount;
+  const pa = o.F.proceeds_amount, pt = o.F.proceeds_total;
   const money = [
     _fiFactRow(o, 'use_of_proceeds', 'What the money is for'),
     _fiFactRow(o, 'bank_fee_pct', 'Bank fee'),
     (o.F.proceeds_pct && o.F.proceeds_pct.state === 'disclosed') || !(pa && pa.state === 'disclosed')
       ? _fiFactRow(o, 'proceeds_pct', 'Proceeds to the issuer before expenses')
-      : _fiFactRow(o, 'proceeds_amount', 'Proceeds to the issuer before expenses', { fmt: f => _fiShortMoney(f.value_num, String(f.value_text || '').split(' ')[0] || ccy) })
+      : _fiFactRow(o, 'proceeds_amount', 'Proceeds to the issuer before expenses', { fmt: f => _fiShortMoney(f.value_num, String(f.value_text || '').split(' ')[0] || ccy) }),
+    // MA-DEC-BND.SHOW (BND.BUILD.REVIEW §6): the deal total, labelled by its basis; an unknown basis → "Not read yet", never an unlabelled number.
+    _fiFactRow(o, 'proceeds_total', 'Proceeds, whole deal', { where: true, fmt: f => {
+      const [cur, basis] = String(f.value_text || '').split(' · ');
+      const b = { 'before expenses': 'before expenses',
+                  'approximately, before expenses': 'about; after the bank fee, before other expenses',
+                  'approximately, after expenses': 'about; after the bank fee and expenses',
+                  'approximately': 'about' }[basis];
+      return b ? `${_fiShortMoney(f.value_num, cur || ccy)} (${b})` : null;
+    } }) || (pt && pt.state === 'disclosed' && o.withheld.proceeds_total !== 'row' ? _fiKvHtml('Proceeds, whole deal', _esc(_FI_NOT_READ)) : '')
+    // `where: true` drops a row whose fmt returns null; a disclosed total with an unknown basis shows "Not read yet" instead.
   ];
   const read = [
     _fiSectionRow(o, 'risk_factors', 'Risks'),
@@ -2672,11 +2682,25 @@ async function _navRenderFiDirectory(layer, opts) {
   const depth = _navStack.indexOf(layer) + 1;
   el.innerHTML = _navShell(layer, `${head}
     <div style="font-size:11px;color:var(--text2)">${Number(t.issuers || 0)} issuers · ${Number(t.finals || 0).toLocaleString()} bonds · ${Number(t.unmatched || 0)} not linked yet</div>
+    ${t.documents ? `<div class="fi-dir-docs" style="font-size:11px;color:var(--text2)">${_esc(_fiDirDocsText(t.documents))}</div>` : ''}
     <div style="font-size:10px;color:var(--muted)" title="Updated within the last hour">Last checked with SEC ${_esc(_navFmtDate(d.as_of) || '—')}</div>
     ${_fiDisclosureHtml()}
     <input class="fi-filter" type="search" aria-label="Filter issuers" placeholder="Filter by name or CIK…" oninput="_fiFilterDirectory(${depth}, this.value)"
       style="width:100%;max-width:420px;box-sizing:border-box;margin:8px 0;padding:7px 10px;background:var(--bg3);border:1px solid var(--border);border-radius:var(--r);color:var(--text);font-size:12px">
     <div class="fi-dir-rows">${_fiDirectoryRowsHtml(layer._fiIssuers)}</div>`);
+}
+
+// BND-02 (spec v1 §5): document counts from F3 `documents`, plain labels. The header names every class; a row names its
+// SEC filings and only the classes it has (bonds are already in the row). MA-DEC-BND.SHOW (review N1): no colon — "bonds shown"
+// counts tranches, not filings, so the header reads "N SEC filings · B bonds shown · <filing classes>", not a breakdown of N.
+function _fiDirDocsText(c, row) {
+  const n = k => Number(c[k] || 0);
+  const parts = [
+    [n('shown'), 'bond shown', 'bonds shown'], [n('drafts_replaced'), 'draft replaced', 'drafts replaced'], [n('drafts_open'), 'draft open', 'drafts open'],
+    [n('could_not_read'), "filing we couldn't read", "filings we couldn't read"], [n('not_covered'), 'not covered', 'not covered'],
+    [n('unknown_reason'), 'reason unknown', 'reason unknown']
+  ].slice(row ? 1 : 0).filter(([v]) => !row || v > 0).map(([v, one, many]) => _fiPlural(v, one, many));
+  return `${_fiPlural(n('filings'), 'SEC filing', 'SEC filings')}${parts.length ? ' · ' + parts.join(' · ') : ''}`;
 }
 
 function _fiDirectoryRowsHtml(list) {
@@ -2691,6 +2715,7 @@ function _fiDirectoryRowsHtml(list) {
       <div style="flex:1 1 220px;min-width:0"><strong style="color:var(--text)">${_esc(i.issuer_name)}</strong> <span style="font-family:var(--mono);font-size:9px;color:var(--muted)">CIK ${_esc(i.cik)}</span></div>
       ${chip}
       <div style="flex:0 0 auto">${Number(i.finals)} bonds</div>
+      ${i.documents ? `<div class="fi-dir-docs" style="flex:0 0 auto;color:var(--dim)">${_esc(_fiDirDocsText(i.documents, true))}</div>` : ''}
       <div style="flex:0 0 auto;color:var(--dim)">latest filing ${_esc(_navFmtDate(i.latest_filing) || '—')}</div>
       <div style="flex:0 0 auto;color:var(--dim)">checked ${_esc(_navFmtDate(i.last_polled_at) || '—')}</div>
     </div>`;
@@ -3117,7 +3142,12 @@ function _expDelta(funds, previous) {
     const base = { symbol: f.symbol, input: f.index, current: cur, previous: prevMonth };
     if (!prevMonth) { etfs.push({ ...base, status: 'no_previous', message: 'no earlier stored month' }); continue; }
     const oc = _expOutcome(_expGet(previous, f.symbol));
-    if (oc.status !== 'computed') { etfs.push({ ...base, status: oc.status, reason: oc.reason || null, message: oc.message }); continue; }
+    if (oc.status !== 'computed') {
+      const e = { ...base, status: oc.status, reason: oc.reason || null, message: oc.message };
+      // MA-DEC-EXP.CAP: the compare line words a too-large previous month from the fund's own numbers (exp_tooLargeSentence).
+      if (oc.reason === 'too_large') Object.assign(e, { limit: oc.limit, holdings_count: oc.holdings_count, max_holdings: oc.max_holdings });
+      etfs.push(e); continue;
+    }
     const pm = oc.body.report_month ?? prevMonth;
     etfs.push({ ...base, previous: pm, status: 'compared', label: `${exp_monthLabel(cur)} vs ${exp_monthLabel(pm)}` });
     const pf = _expFund(oc.body).f;
@@ -3208,10 +3238,23 @@ function exp_viewState(res) {
 }
 // UI.POLISH §3.3: plain wording for a failed or too-large look-through wherever the screen shows it (row badge,
 // header chip, compare line). _expOutcome's messages are data-layer values tested by exp-compute and stay as they are.
-function _expMsgUI(o) {
+function _expMsgUI(o, ticker) {
   if (o && o.status === 'not_loaded') return "couldn't load – try again";
-  if (o && o.reason === 'too_large') return 'not supported: too large to look through here';
+  if (o && o.reason === 'too_large') return exp_tooLargeSentence(o, ticker != null ? ticker : (o.symbol || o.label));
   return o ? o.message : '';
+}
+// MA-DEC-EXP.CAP (EXP-D2): the ONE sentence for a 422 too_large outcome, from the fund's own numbers. Used by the row
+// badge, the header chip, "What your portfolio is made of", "What we couldn't analyse" and the compare line.
+// Row cap (limit "rows", holdings_count and max_holdings both known) names both numbers; size cap, or any number
+// missing, gives the sentence without numbers. Plain text: every caller passes it through _esc. No date promised.
+function exp_tooLargeSentence(o, ticker) {
+  const t = ticker == null ? '' : String(ticker).trim();
+  const n = o && o.holdings_count != null ? Number(o.holdings_count) : NaN;
+  const lim = o && o.max_holdings != null ? Number(o.max_holdings) : NaN;
+  const fmt = v => Math.round(v).toLocaleString('en-US');
+  if (o && o.limit === 'rows' && Number.isFinite(n) && n > 0 && Number.isFinite(lim) && lim > 0)
+    return `${t || 'This fund'} holds ${fmt(n)} securities. Live look-through covers funds of up to ${fmt(lim)} holdings, so this fund is not included here yet.`;
+  return `${t ? `${t}'s` : "This fund's"} holdings list is too large to look through live, so this fund is not included here yet.`;
 }
 // Row badge for one input, from its look-through response alone (works while the list is still invalid).
 function exp_rowStatus(inp, res) {
@@ -3220,7 +3263,7 @@ function exp_rowStatus(inp, res) {
   if (oc.status === 'pending') return { status: 'pending', cls: 'wait', text: 'loading stored holdings…' };
   if (oc.status === 'computed') return { status: 'computed', cls: 'ok', text: `holdings available (${exp_monthLabel(oc.body.report_month)})` };
   if (oc.status === 'not_loaded') return { status: 'not_loaded', cls: 'err', text: _expMsgUI(oc), retry: true };
-  return { status: oc.status, cls: 'warn', text: _expMsgUI(oc), reason: oc.reason || null };
+  return { status: oc.status, cls: 'warn', text: _expMsgUI(oc, _expSymbol(inp)), reason: oc.reason || null };
 }
 // Chips/warnings shown above the numbers (§2 Screen B §1 and the state table).
 function exp_viewFlags(res) {
@@ -3468,12 +3511,10 @@ function _expRenderRows(layer) {
     const s = exp_rowStatus(inp, _expLT.get(_expSymbol(inp)) || (_expLTFlight.has(_expSymbol(inp)) ? undefined : _expLTFail.get(_expSymbol(inp))));
     const errs = (v.rows[i] || { errors: [] }).errors.filter(e => e.code !== 'duplicate').map(e => e.message);
     const merged = t === 'eq' && inp.resolved_id ? ` <span class="exp-badge warn">merged record → #${_esc(inp.resolved_id)}</span>` : '';
-    const lr = s.reason === 'too_large' ? _expOutcome(_expLT.get(_expSymbol(inp))) : null;
-    const reason = lr && lr.holdings_count != null ? ` (${Number(lr.holdings_count).toLocaleString('en-US')} holdings)` : '';
     return `<div class="exp-row" role="listitem" aria-label="${_esc(label)}">
       <span class="exp-row-type">${t === 'etf' ? 'ETF' : 'Company'}</span>
       <span class="exp-row-label"><strong>${_esc(label)}</strong> <span class="exp-dim">${_esc(name)}</span>${merged}</span>
-      <span class="exp-row-status"><span class="exp-badge ${s.cls}">${s.status === 'pending' ? '<span class="exp-spin" aria-hidden="true"></span>' : ''}${_esc(s.text)}${_esc(reason)}</span>${s.retry ? ` <button class="exp-btn" data-exp-act="retry" data-sym="${_esc(_expSymbol(inp))}">Retry</button>` : ''}</span>
+      <span class="exp-row-status"><span class="exp-badge ${s.cls}">${s.status === 'pending' ? '<span class="exp-spin" aria-hidden="true"></span>' : ''}${_esc(s.text)}</span>${s.retry ? ` <button class="exp-btn" data-exp-act="retry" data-sym="${_esc(_expSymbol(inp))}">Retry</button>` : ''}</span>
       <label class="exp-alloc"><input data-exp-alloc="${i}" data-exp-focus="alloc-${i}" inputmode="decimal" value="${_esc(inp.allocation == null ? '' : String(inp.allocation))}"
         aria-label="Edit allocation % for ${_esc(label)}" aria-invalid="${errs.length ? 'true' : 'false'}" aria-describedby="exp-err-${d}-${i}">%</label>
       <button class="exp-btn" data-exp-act="remove" data-i="${i}" data-exp-focus="rm-${i}" aria-label="Remove ${_esc(label)}">Remove</button>
@@ -3693,7 +3734,7 @@ function _expHeaderHtml(res) {
   const ins = res.inputs.map(r => `<span class="exp-chip">${_esc(r.label)} ${_expF(r.allocation)}%${r.type === 'eq' ? ' · direct' : ''}</span>`).join('');
   const dates = res.inputs.map(r => {
     if (r.type === 'eq') return `<span class="exp-chip">${_esc(r.label)} · your stated allocation</span>`;
-    if (r.status !== 'computed') return `<span class="exp-chip warn">${_esc(r.label)} · ${_esc(_expMsgUI(r))}</span>`;
+    if (r.status !== 'computed') return `<span class="exp-chip warn">${_esc(r.label)} · ${_esc(_expMsgUI(r, r.symbol || r.label))}</span>`;
     const stale = f.stale.includes(r.symbol);
     return `<span class="exp-chip${stale ? ' warn' : ''}">${_esc(r.symbol)} · ${_esc(exp_monthLabel(r.report_month))} · filed ${_esc(_navFmtDate(r.filing_date) || '—')} · from SEC N-PORT${stale ? ' · older data' : ''}</span>`;
   }).join('');
@@ -3736,7 +3777,7 @@ const _EXP_RESIDUAL_TIP = 'What the funds report outside their listed holdings, 
 const _EXP_RECON_NOTE = "We don't guess. Anything we can't match to a company is shown separately, never spread across other companies.";
 // One plain sentence per unsupported input, by route outcome (422 too large / 404 no holdings / unknown, month, invalid).
 function exp_unsupportedSentence(r) {
-  if (r && r.reason === 'too_large') return 'This fund is too large to look through here.';
+  if (r && r.reason === 'too_large') return exp_tooLargeSentence(r, r.symbol || r.label);
   if (r && r.reason === 'no_holdings' && r.detail === 'no_series_id') return "This fund doesn't file a holdings report we can read (it isn't a 1940-Act fund — for example a commodity or crypto trust), so its holdings can't be shown.";
   if (r && r.reason === 'no_holdings') return "We don't have this fund's holdings.";
   return "We don't recognise this fund.";
@@ -3876,11 +3917,8 @@ function _expGapsHtml(layer, res) {
   const top = g.unmapped_top.slice(0, 25).map(u => `<tr><td>${_esc(u.name || '—')}</td><td>${_esc(u.symbol)}</td>
     <td class="exp-opt-col" style="font-family:var(--mono)">${_esc(u.key || 'no identifier')}</td><td class="n">${_expPct(u.fund_weight)}</td><td class="n">${_expPct(u.contribution)}</td>
     <td>${u.key ? `<a class="exp-link" href="${_esc(_navHash('instrument', u.key, `exposure:${layer.id || ''}`))}" data-exp-act="instrument" data-key="${_esc(u.key)}">Not mapped to a company</a>` : '<span class="exp-dim">Not mapped to a company</span>'}</td></tr>`).join('');
-  // UI.POLISH §3.1: one plain sentence per input (exp_unsupportedSentence); too large also names the holdings count.
-  const why = r => r.reason === 'too_large' && r.holdings_count != null
-    ? exp_unsupportedSentence(r).replace(/\.$/, ` (${Number(r.holdings_count).toLocaleString('en-US')} holdings).`)
-    : exp_unsupportedSentence(r);
-  const uns = g.unsupported.map(r => `<li><strong>${_esc(r.label)}</strong> ${_expPct(r.allocation)} — ${_esc(why(r))}</li>`).join('');
+  // UI.POLISH §3.1: one plain sentence per input (exp_unsupportedSentence); too large carries the fund's own numbers (MA-DEC-EXP.CAP).
+  const uns = g.unsupported.map(r => `<li><strong>${_esc(r.label)}</strong> ${_expPct(r.allocation)} — ${_esc(exp_unsupportedSentence(r))}</li>`).join('');
   const nl = g.not_loaded.map(r => `<li><strong>${_esc(r.label)}</strong> ${_expPct(r.allocation)} — the request failed. <button class="exp-btn" data-exp-act="retry" data-sym="${_esc(r.symbol)}">Try again</button></li>`).join('');
   return `<div class="exp-card"><h3 style="margin-top:0">What we couldn't analyse</h3>
     ${top ? `<div class="exp-note">The largest holdings we couldn't match to a company, by their share of your portfolio (up to 25 per fund).</div>
@@ -3900,7 +3938,7 @@ function _expCompareHtml(layer, res) {
       if (e.status === 'compared') return `<li><strong>${_esc(e.symbol)}</strong>: ${_esc(e.label)}</li>`;
       if (e.status === 'no_previous') return `<li><strong>${_esc(e.symbol)}</strong>: ${_esc(exp_monthLabel(e.current))} — no earlier stored month</li>`;
       if (e.status === 'pending') return `<li><strong>${_esc(e.symbol)}</strong>: <span class="exp-spin" aria-hidden="true"></span>loading ${_esc(exp_monthLabel(e.previous))}…</li>`;
-      return `<li><strong>${_esc(e.symbol)}</strong>: ${_esc(exp_monthLabel(e.previous))} ${_esc(_expMsgUI(e))} ${e.status === 'not_loaded' ? `<button class="exp-btn" data-exp-act="retry-prev" data-key="${_esc(`${e.symbol}|${e.previous}`)}">Retry</button>` : ''}</li>`;
+      return `<li><strong>${_esc(e.symbol)}</strong>: ${_esc(exp_monthLabel(e.previous))} ${_esc(_expMsgUI(e, e.symbol))} ${e.status === 'not_loaded' ? `<button class="exp-btn" data-exp-act="retry-prev" data-key="${_esc(`${e.symbol}|${e.previous}`)}">Retry</button>` : ''}</li>`;
     }).join('');
     const rows = res.delta.companies.slice(0, 25).map(c => `<tr><td><a class="exp-link" href="${_esc(_expEntityHash(layer, c.entity_id))}" data-exp-act="entity" data-id="${c.entity_id}" data-name="${_esc(c.name)}">${_esc(c.name)}</a>${c.status !== 'changed' ? ` <span class="exp-badge warn">${c.status}</span>` : ''}</td>
       <td class="n exp-opt-col">${_expF(c.previous)}</td><td class="n exp-opt-col">${_expF(c.current)}</td><td class="n"><strong>${c.delta > 0 ? '+' : ''}${_expF(c.delta)}</strong></td></tr>`).join('');

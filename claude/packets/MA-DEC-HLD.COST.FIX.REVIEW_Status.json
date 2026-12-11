@@ -1,0 +1,65 @@
+{
+  "packet": "MA-DEC-HLD.COST.FIX.REVIEW",
+  "title": "Independent review of af9b951 (COST migration count N) with one live read-only check",
+  "state": "CLOSED",
+  "phase": "REVIEW",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-REV / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Reviewer (report only)",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-HLD.COST.FIX.REVIEW_Control_v1.md",
+    "sha256": "bf695b2e7eefbdc0a69a1e623dfa3439e82d96e275285bf3fcd0fc5059b572be"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-HLD.COST.FIX.REVIEW_Task_v1.md",
+    "sha256": "2be7be4e2b9c057a9dfab1f50646c032c952943378beb9f46bfc529fb9b6a15d"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-HLD.COST.FIX.REVIEW_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "requirements": [
+    "Review of MA-DEC-HLD.COST.FIX"
+  ],
+  "reviewer": "Main Lane verification",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-11T08:14:20Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-11T07:50:00Z",
+    "words": "approve MA-DEC-HLD.COST.FIX.REVIEW",
+    "control_sha256": "bf695b2e7eefbdc0a69a1e623dfa3439e82d96e275285bf3fcd0fc5059b572be",
+    "task_sha256": "2be7be4e2b9c057a9dfab1f50646c032c952943378beb9f46bfc529fb9b6a15d",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261211T075047Z-24be",
+    "mode": "interactive",
+    "session_id": "9bd48969-11a6-4490-bce1-72389bbba0d2",
+    "started": "2026-12-11T07:50:47Z",
+    "ended_by_session": "9bd48969-11a6-4490-bce1-72389bbba0d2",
+    "ended": "2026-12-11T07:55:23Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-HLD.COST.FIX.REVIEW_Report.md",
+    "report_sha256": "b6a20cf3153aa5859a518375eb34e7551d946186e6e0ed77fd00ef2a9fcfaa8d"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1211-2.",
+  "main_lane_verification": {
+    "at": "2026-12-11T08:14:20Z",
+    "result": "report only; HEAD unchanged af9b951; 1,550 rows read 07:52Z, 0 written"
+  },
+  "closed_at": "2026-12-11T08:14:20Z",
+  "outcome": "PASS_WITH_NOTES; N = 8 today"
+}

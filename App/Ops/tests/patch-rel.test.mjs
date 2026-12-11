@@ -31,7 +31,7 @@ if (dir && dir.startsWith(tmpdir())) rmSync(dir, { recursive: true, force: true 
 // 4. Stamps.
 const html = readFileSync(new URL('App/index.html', ROOT), 'utf8');
 const stamps = [...html.matchAll(/<script src="(?!https?:)[^"]+\?v=([^"]+)"/g)].map(x => x[1]);
-check('all 9 local script tags carry ?v=rel-20261210', stamps.length === 9 && stamps.every(s => s === 'rel-20261210'), stamps);
+check('all 9 local script tags carry ?v=rel-20261217', stamps.length === 9 && stamps.every(s => s === 'rel-20261217'), stamps);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

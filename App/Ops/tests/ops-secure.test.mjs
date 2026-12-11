@@ -210,8 +210,8 @@ const shell = await cp.renderConsoleShell().text();
 const srcs = [...shell.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]);
 check('[S] shell loads ma-data.js then ma-ops.js, both with ?v=<release stamp>', JSON.stringify(srcs) === JSON.stringify([
   `${cp.CONSOLE_ASSET_BASE}ma-data.js?v=${cp.CONSOLE_RELEASE_STAMP}`, `${cp.CONSOLE_ASSET_BASE}ma-ops.js?v=${cp.CONSOLE_RELEASE_STAMP}`]), srcs);
-const bumped = await cp.renderConsoleShell(cp.CONSOLE_ASSET_BASE, 'rel-20261217').text();
-check('[S] a bumped stamp reaches both tags (the release sets it in one place)', (bumped.match(/\?v=rel-20261217"/g) || []).length === 2, null);
+const bumped = await cp.renderConsoleShell(cp.CONSOLE_ASSET_BASE, 'rel-20991231').text();
+check('[S] a bumped stamp reaches both tags (the release sets it in one place)', (bumped.match(/\?v=rel-20991231"/g) || []).length === 2, null);
 const csp = cp.consoleCsp('n0nce');
 check('[S] CSP connect-src = self + meridian-control only (meridian-proxy removed)', /connect-src 'self' https:\/\/meridian-control\.navinmv1981\.workers\.dev;/.test(csp) && !/meridian-proxy/.test(csp), csp);
 check('[S] CSP script-src unchanged: the Pages path + nonce (a ?v= query does not affect path matching)', csp.includes(`script-src ${cp.CONSOLE_ASSET_BASE} 'nonce-n0nce'`), csp);
