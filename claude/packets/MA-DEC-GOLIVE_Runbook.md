@@ -1,15 +1,21 @@
-# MA-DEC-GOLIVE — Runbook v3: the single December go-live, Thu 17 Dec 2026
+# MA-DEC-GOLIVE — Runbook v4: the single December go-live, Sat 12 Dec 2026
 
 ```text
-VERSION:     v3 — MA-DEC-GOLIVE.PREP2 v2 (Engineering Lead), run r-20261211T082216Z-cec0, Fri 11 Dec 2026, on af9b951.
+VERSION:     v4 — Saturday 12 Dec, one sitting (DML-1211-6/-7). MA-DEC-REHEARSAL2 (Engineering Lead), run r-20261211T182130Z-ff84,
+             Fri 11 Dec 2026, on 397ff07 (v3). Text only: applies MA-DEC-GOLIVE.PREP2.REVIEW (c3d95491…) MF-1 (bond decision at S6c,
+             never entities-api alone after S10), MF-2 (its §4.5 Sat 12 date lines) and MF-3 (single sitting, laid on the Founder's
+             DML-1211-8 schedule: Block 1 ≈ 08:45–09:40 = S0 only; Block 2 from ≈ 11:00; 11:40–12:10 and 17:40–18:10 as pauses), S14
+             kept on Saturday (gated, after S15-lite), S12 moved to Mon 14 after the Sun 13 case read; re-adds the two lost citations
+             ([EXP3.R] N9, [SECURE.R] C5 on P4; [JOBS.R] Q1 on S8.1). No other edits. v3 is at 397ff07; the v3 notes below are kept.
+             v3 — MA-DEC-GOLIVE.PREP2 v2 (Engineering Lead), run r-20261211T082216Z-cec0, Fri 11 Dec 2026, on af9b951.
              Folds in: the v2 FALLBACK list (every Thu 10 line back to Thu 17, DML-1206-12); REHEARSAL X1–X11; REHEARSAL.ONLINE
              F1 (eight markers) and F4 (Founder-run EXPLAINs); DML-1210-7 (1)–(6), with (3) as corrected by DML-1211-1/-3
              (COST migration on the reworked files at af9b951: pre-check 1d, `{N}` delete, 3b/R3 for the day's set; COST.FIX.REVIEW
              N1–N4); the bond release steps (BND.BUILD §4, BND.SHOW §5, BND.SHOW.REVIEW N-2/N-4); EXP.DUP.APPLY S-3.
              Change list: §8. v2 (MA-DEC-GOLIVE.PREP, Thu 10 plan) is at commit 39b2c73; v1 at bc4ab7b.
              Documents only. Nothing here has been run, deployed, migrated or changed in any dashboard.
-FOR:         the go-live release packet (MA-DEC-GOLIVE, to be issued Wed 16 Dec with its /change-request, DML-1210-6) and the
-             final rehearsal before it (MA-DEC-REHEARSAL2, Sat 12 Dec, §7). This runbook is not permission for anything. Every
+FOR:         the go-live release packet (MA-DEC-GOLIVE, issued Fri 11 Dec (evening, before the 21:00Z go/no-go) with its
+             /change-request) and the final rehearsal before it (MA-DEC-REHEARSAL2, Fri 11 Dec after 12:10Z, §7). This runbook is not permission for anything. Every
              step runs only under that packet's Founder-approved Control and its /change-request (CLAUDE.md: Pages source,
              migrations, secret, LaunchAgents, Access).
 BASE:        branch December-2026. Release-prep commits: MA-DEC-GOLIVE.PREP (8c363cd, rel-20261210, P5–P7) and
@@ -19,7 +25,10 @@ DECISION:    DML-1204-5 — every December production change ships in ONE go-liv
              inside it. DML-1206-12 — go-live **Thu 17 Dec** (supersedes DML-1206-6's Thu 10), single release, **bonds are a
              release prerequisite**. DML-1210-6 — plan Fri 11 – Thu 17 (Sat 12 walk-through + REHEARSAL2; Sun 13 no work;
              Wed 16 release packet + /change-request); **freeze from Fri 18 Dec** (DML-1128-2), watch Fri 18 04:00 and Sun 20.
-             DML-1210-7 — the six decisions carried here (§8.1).
+             DML-1210-7 — the six decisions carried here (§8.1). **DML-1211-5/-6 (supersede the Thu 17 date):** go-live
+             **Sat 12 Dec**, single sitting; go/no-go ≈ 21:00Z Fri 11, NO-GO → Sat 19; **freeze from Mon 14 after the Monday
+             check**; watch Sun 13 04:00 (80k) and 11:00 (FIRDS), Mon 14, Wed 16 04:00 (55k). **DML-1211-7:** S14 kept on Saturday,
+             S12 → Mon 14. **DML-1211-8:** the Saturday schedule (§0; clock times indicative, order and hard limits fixed).
 SUPERSEDES:  for the go-live day, the step orders of MA-DEC-HLD.COST_Runbook.md §3, MA-DEC-OPS.JOBS_Runbook.md §1–§7 and
              MA-DEC-OPS.SECURE_Runbook.md §2. Their checks, files and rollback commands are used as written and cited per
              step as [COST §n], [JOBS §n], [SECURE §n]. Review sources: [CURSOR.R], [FROZEN.R], [CR.R], [COST.R], [COSTFIX.R],
@@ -82,22 +91,29 @@ and the go-live's hand-run SQL totals ≈ 20k rows read (stop at 80 % of any per
 through go-live and the freeze (DML-1210-7 (6)): **no manual `gate2-refresh`, `gate2-instrument-entity-map` or
 `entities-figi /run`** until KI-DEC-DUP-SEED is fixed, unless the re-created ids are excluded. No step in this runbook runs one.
 
-**Order used here** (Thu 17 Dec; the Founder block first, ≈ 3 h from 07:10Z — DML-1210-6).
-Step numbers keep their v1 meaning; S6b and S6c are the bond steps. None of S8, S9, S11, S13 depends on the COST chain.
+**Order used here** (Sat 12 Dec, one sitting with the Founder present throughout — DML-1211-6/-7; schedule DML-1211-8; review
+MF-3). **The order and the hard limits are fixed; clock times are indicative.** Step numbers keep their v1 meaning; S6b and S6c
+are the bond steps. None of S8, S9, S11, S13 depends on the COST chain, so the Founder runs **S11 and S13 in their own
+Terminal/dashboard while the lane runs S4–S5**.
 
-- **Founder block, ≈ 07:15–10:35Z (Founder at the keyboard):** S0 preconditions → S1 Pages → S2 meridian-ops →
-  S3 `OPS_INGEST_KEYS` → S8 registry (JOBS #1–#5, #7 and DAYS F2) → S9 entities-enrich → S11 FIRDS + boost agent switch →
-  S13 Access paths. The #7 list is confirmed in the release packet (Wed 16), so S8.2 is a nod on the day.
-- **Lane block, ≈ 10:40–13:45Z (Founder reachable for a rollback decision, not at the keyboard):** S4 COST migration
-  (holdings held from here) → S5 meridian-proxy (checks that would run into 11:40 pause for the freeze 11:40–12:10 and resume
-  at 12:10) → S6 meridian-entities-api (bonds BND-02 + `proceeds_total`) → **S6b `ptotal-apply.sql`** → **S6c bond visual
-  check** → S7 UIT link migration → S10 meridian-holdings (hold ends) → S15-lite.
-- **Founder back at the keyboard, ≈ 13:45–15:00Z:** S14 manual `/run` (gated, §4.2; the first new-code run) → S15 tail read →
-  S12 case clean-up (Founder confirms counts) → S17 end-of-day decision → S18 records (**working target: done before
-  18:00 London**, DML-1206-11; mind the 17:40–18:10Z window).
-- **If the Founder cannot come back:** S14 is not run (the **Fri 18 04:00Z cron is then the first new-code run**, with
-  heartbeats, M2) and S12 waits until after the freeze (bookkeeping only) — record which. **S16 (manual FIRDS) is skipped**
-  (DML-1210-7 (2), §4.4).
+- **Block 1, ≈ 08:45–09:40Z — S0 only** [L], Founder present: all read-only gates, EXPLAINs (E1–E5), versions (S0.4) and the
+  Founder's sign-in checks. **No production change before the break**, so the site is never left half-released over it.
+- **Break ≈ 09:40–11:00Z.**
+- **Block 2, from ≈ 11:00Z:** 5-minute **S0 refresh** (S0.1 HEAD, S0.4 deployments, S0.6 `W0`/`R0`; the S4 pre-check re-reads
+  the COST set) → **S1 Pages** (the switch by ≈ 11:20 so the build and checks end before 11:40; otherwise wait until 12:10) →
+  **11:40–12:10 freeze = break** (no D1, no deploy) → S2 meridian-ops → S3 `OPS_INGEST_KEYS` → S8 registry (JOBS #1–#5, #7 and
+  DAYS F2; the #7 list is confirmed in the release packet, so S8.2 is a nod) → S9 entities-enrich → **S4 COST (hold starts)**
+  ‖ Founder: S11 FIRDS + boost agent switch, then S13 Access paths → S5 meridian-proxy (then the S13 anonymous curls) →
+  S6 meridian-entities-api (BND-02 + `proceeds_total`) → **S6b `ptotal-apply.sql`** → **S6c bond visual check + the bond
+  decision (MF-1)** → S7 UIT link migration → **S10 meridian-holdings (hold ends)** → S15-lite → **S14 manual `/run`** (gated,
+  §4.2) → S15 tail read and S17 end-of-day decision → **17:40–18:10 freeze = second pause** → S18 records. Estimated finish
+  ≈ 18:30–19:00Z.
+- **Hard limits:** no D1 or deploy inside 11:40–12:10, 17:40–18:10, or after 23:50Z; **any step that would straddle 17:40 waits
+  until 18:10**; the COST hold (S4 → S10) closes the same day, before Sun 13 04:00Z; if S10 cannot happen on Saturday, roll
+  DAYS F2 back the same day (S8).
+- **If S14 is gated out:** it is not run; the **Sun 13 04:00Z cron (80k)** is then the first new-code run (with heartbeats, M2)
+  — record which. **S12 (case clean-up) is not a Saturday step:** it runs **Mon 14** after the Main Lane's read of Sun 13's cases
+  (or after the freeze). **S16 (manual FIRDS) is skipped** (DML-1210-7 (2), §4.4).
 
 Pairwise order (review §2) still holds for every pair: Pages → Ops (S1 → S2); Ops → proxy (S2 → S5); Ops → holdings (S2 → S10);
 key → registry → switches → cases (S3 → S8 → S11 → S12); registry F2 → enrich → holdings (S8 → S9 → S10); enrich binding and
@@ -112,24 +128,24 @@ check (S6 → S6b → S6c).
 | O2 | [SECURE §2] wants meridian-proxy (C) **after** meridian-ops (B), so the anonymous `/api/ops-health` closes only once the console has its new source. [COST §3] wants the readers (proxy) right after the migration, before the writer. | Satisfied by O1: S2 (ops) precedes S5 (proxy), and S5 still precedes S10 (writer). No source is overridden. |
 | O3 | [COST §3] runs migration → proxy → entities-api → writer in one block; [UIT.R] G1 puts the link migration between the readers and the writer; [DAYS.R] §4 / [PF.R] put Ops → registry → enrich → holdings. | Merged as S4 → S5 → S6 → S7 → S8 → S9 → S10. Every pairwise order in every source holds. Holdings stays held from S4 to S10 ([COST.R] N5; [COSTFIX.R] N1). |
 | O4 | [JOBS §2] records the meridian-ops version **before** the secret put as the put's rollback target, and [FROZEN.R] N7 / [SECURE.R] C4 say a secret change re-bases the code rollback target. With S2 before S3 the code deploy comes first. | S2 records `d9c3c386…` (expected) as the **code** rollback target; S3 records the S2 version as the **secret** rollback target. Rolling back to `d9c3c386…` undoes both. Each target is re-read immediately before its own change ([SECURE.R] C4). |
-| O5 | [COST §5] / [CURSOR.R] §7 schedule the first-run checks for the first Sunday after the deploy, and [JOBS §0, §9] date the first new FIRDS run on a Sunday. Under DML-1204-5 the new code first runs on go-live day. | Thu 17 shows the deployed code and schedule (S10), the state (S15-lite) and, if gated in, the **first new-code run as the S14 manual `/run`** (tail evidence, M2). The **Fri 18 04:00Z cron** is the first scheduled new-code run (heartbeat checks, the S15 full table); then **Sun 20 04:00Z** (80k). New FIRDS code first runs **Sun 20 Dec 11:00Z**, inside the freeze: a scheduled run is not a change, so the freeze does not stop it, and it is observed (DML-1210-7 (2)). [COST §5]'s "after" becomes **S15, Fri 18, Mon 21**. |
-| O6 | [DAYS.R] §4 says to start "after 06:00 enrich has finished unless expbf is paused"; [SECURE §1.5] / [PF.R] C2 forbid the enrich deploy 05:50–07:10Z; [COST §3] avoids 06:00Z. | The session starts at **07:15Z**, after both enrich firings and outside every window. No expbf pause is needed: R2 caps a Thursday `/run` at 15k (DML-1206-1). On Thu 17 the old enrich (skip set `[0,1]`) still fires at 06:00 and 06:50; the back-fill finished Wed 9 Dec, so expbf only computes holder-months that landed since (Sun 13's run). |
+| O5 | [COST §5] / [CURSOR.R] §7 schedule the first-run checks for the first Sunday after the deploy, and [JOBS §0, §9] date the first new FIRDS run on a Sunday. Under DML-1204-5 the new code first runs on go-live day. | Sat 12 shows the deployed code and schedule (S10), the state (S15-lite) and, if gated in, the **first new-code run as the S14 manual `/run`** (tail evidence, M2). The **Sun 13 04:00Z cron (80k)** is the first scheduled new-code run (heartbeat checks, the S15 full table, read Mon 14); then **Wed 16 04:00Z** (55k). New FIRDS code first runs **Sun 13 Dec 11:00Z**, before the freeze, and it is observed (DML-1210-7 (2)). [COST §5]'s "after" becomes **S15, Mon 14 (reads of Sun 13), Wed 16**. |
+| O6 | [DAYS.R] §4 says to start "after 06:00 enrich has finished unless expbf is paused"; [SECURE §1.5] / [PF.R] C2 forbid the enrich deploy 05:50–07:10Z; [COST §3] avoids 06:00Z. | The session starts at **≈ 08:45Z** (DML-1211-8; S0 only until the break, first production change ≈ 11:05Z), after both enrich firings and outside every window. No expbf pause is needed: R2 caps a Saturday `/run` at 15k (DML-1206-1). On Sat 12 the old enrich (skip set `[0,1]`) still fires at 06:00 and 06:50; the back-fill finished Wed 9 Dec, so expbf only computes holder-months that landed since (since Sun 6's run). |
 | O7 | The Control's step list does not name the DAYS F2 registry write's file; none exists in 9006cbe. | The release-prep commit (§1.3 P7, 8c363cd) adds `App/Ops/migrations/registry-2026-12-holdings-days-{apply,postcheck,rollback}.sql` with the test `App/Ops/tests/registry-days-f2.test.mjs`; applied in S8 with the JOBS registry files. |
 | O8 | [BND.S] §5 lets `ptotal-apply.sql` run before or after the entities-api deploy (inert while withheld); DML-1210-7 (5) lists deploy → apply → visual check. | **S6 → S6b → S6c.** The apply after the deploy lets S6c see the rows at once; the deploy alone is safe (the field is served only where a 1.2.1 row exists — none before S6b — and the row hides itself when absent). |
-| O9 | v2 deferred S12/S14 to a pre-freeze weekday after a Thu 10 go-live; with Thu 17 there is none (freeze from Fri 18). | **S14 and S12 run on Thu 17 after S15-lite**, gated (§4.2), with the Founder at the keyboard; else S14 is skipped (Fri 18 cron first) and S12 waits until after the freeze. The back-fill has finished, so `W0` is small and S14 is likely gated in (§4.2). |
+| O9 | v2 deferred S12/S14 to a pre-freeze weekday after a Thu 10 go-live; v3 put both on Thu 17. | **S14 runs on Sat 12 after S15-lite**, gated (§4.2), with the Founder present; else S14 is skipped (Sun 13 04:00Z cron first). **S12 runs Mon 14** after the Main Lane's read of Sun 13's cases, or after the freeze (review §4.3, DML-1211-7). The back-fill has finished, so `W0` is small and S14 is likely gated in (§4.2). |
 
-None of these needs a Founder decision. §6.4 (readers without the writer) stays a Founder call on the day; the S6c fail path is a Founder call at S17.
+None of these needs a Founder decision. §6.4 (readers without the writer) stays a Founder call on the day; the S6c fail path is a Founder call **at S6c**, before S7/S10 (MF-1).
 
 ---
 
 ## 1. Preconditions
 
-### 1.1 Rehearsal complete (Mon 7 – Sat 12 Dec; no D1 on Sunday, DML-1206-5; Sun 13 no work, DML-1210-6)
+### 1.1 Rehearsal complete (Mon 7 – Fri 11 Dec; no D1 on Sunday, DML-1206-5)
 §7 done and recorded: the offline rehearsal (MA-DEC-REHEARSAL, `39b2c73`), the read-only online part (MA-DEC-REHEARSAL.ONLINE),
-and **MA-DEC-REHEARSAL2 (Sat 12) on the release commit**; every `--dry-run` matches §7; the Founder has walked §2 once in the
-§0 Thu 17 order (R8, Sat 12 — this walk-through decides whether 17 Dec holds, DML-1210-6).
+and **MA-DEC-REHEARSAL2 (Fri 11) on the release commit**; every `--dry-run` matches §7; the DML-1211-6 go/no-go ≈ 21:00Z Fri 11
+passes (a)–(c) (R8's timed walk-through is folded into the sitting).
 
-### 1.2 The day before (Wed 16 Dec)
+### 1.2 The day before (Fri 11 Dec, by the 21:00Z go/no-go)
 | # | Check | Pass |
 |---|---|---|
 | D-1 | MA-DEC-GOLIVE release packet issued with its Control, Task, Start Approval (= release approval) and a `/change-request` covering: Pages source switch, COST migration (N headers) + UIT migration, **bond `ptotal-apply.sql` (171 rows)**, registry + case writes, `OPS_INGEST_KEYS` put, two LaunchAgent reinstalls, holdings cron change, Access paths, **entities-api deploy with BND-02 and `proceeds_total` served** | Founder-approved |
@@ -137,12 +153,12 @@ and **MA-DEC-REHEARSAL2 (Sat 12) on the release commit**; every `--dry-run` matc
 | D-3 | `git diff af9b951 HEAD --stat -- App/ docs/` lists only the PREP2 stamp files and `docs/` (§1.3 P1–P4, P8) — or the release packet names any later `App/` change and re-bumps the stamp | nothing else under `App/` or `docs/` |
 | D-4 | Suites (§1.4) green on HEAD | all pass |
 | D-5 | Cron three-point check for the holdings expression change is on record (count stays 4 of 5; budget proof [DAYS] §3; trigger-first rollback §6.2) — CLAUDE.md non-negotiable | present |
-| D-6 | Comparison facts captured: the **Sun 13 Dec** holdings end event (old code; read Mon 14, DML-1210-6) and the **Tue 15 / Wed 16** expbf write figures. The back-fill finished Wed 9 (`remaining_holder_months 0`); expect small expbf figures | recorded |
-| D-7 | Founder usage: Thu 17 runs on the weekly usage reset (**Wed 16 08:00**); **no credit deadline** (DML-1206-11, X10). **Working target: S18 records done before 18:00 London on go-live day** (DML-1206-11). Safe pause points: before S4, and after S10 (§6.3) | Founder confirms |
+| D-6 | Comparison facts captured: the **Sun 6 Dec** holdings end event (old code) and the **Thu 10 / Fri 11** expbf write figures (`empty_input` on 10 Dec). The back-fill finished Wed 9 (`remaining_holder_months 0`); expect small expbf figures | recorded |
+| D-7 | Founder usage: no weekly usage reset before Saturday; the Founder confirms usage room for the heaviest session of the month (DML-1211-6 (c)); **no credit deadline** (DML-1206-11, X10). **Working target: S18 records done before 18:00 London on go-live day** (DML-1206-11; on the DML-1211-8 schedule S18 runs after the 17:40–18:10 pause, finish ≈ 18:30–19:00Z). Safe pause points: before S4, and after S10 (§6.3) | Founder confirms |
 | D-8 | Founder can sign in to: GitHub (Settings → Pages), Cloudflare dashboard, Zero Trust (the existing meridian-ops Access app), the Ops console; `$W whoami` shows `workers_scripts` and `d1` | confirmed |
-| D-9 | No exposure searches on the ETF tab until S5 on **Thu 17** (live proxy `9253b611` ≈ 1.9–4M rows per uncached search; DML-1204-4, [EXP.R] N7) | Founder aware |
-| D-10 | **DML-1210-6 gate:** the Founder's Sat 12 timed walk-through (R8) confirmed Thu 17 and ≈ 3 h from 07:10Z; REHEARSAL2 passed; the S8 #7 list is confirmed in the release packet | all true, else the Main Lane re-plans |
-| D-11 | **COST pre-read for the record (optional, read-only, not on Sunday):** pre-check 1d once on Mon 14 – Wed 16 (≈ 0.8k reads) shows whether Sun 13 changed N; the binding read is S0.8 on the day | recorded |
+| D-9 | No exposure searches on the ETF tab until S5 on **Sat 12** (live proxy `9253b611` ≈ 1.9–4M rows per uncached search; DML-1204-4, [EXP.R] N7) | Founder aware |
+| D-10 | **DML-1211-6 gate:** (a) PREP2.REVIEW and REHEARSAL2 pass with nothing needing code; (b) the Founder's sign-in check passes; (c) Claude usage has room; the S8 #7 list is confirmed in the release packet | all true, else NO-GO → Sat 19 |
+| D-11 | **COST pre-read for the record:** done Fri 11 07:52Z by COST.FIX.REVIEW (N = 8, `ok` = 1); S0.8 is the binding read on the day | recorded |
 
 ### 1.3 Release-prep commits (not part of the go-live packet)
 MA-DEC-GOLIVE.PREP (`8c363cd`, built Sun 6, review MA-DEC-GOLIVE.PREP.REVIEW) and MA-DEC-GOLIVE.PREP2 (the commit carrying this v3,
@@ -152,7 +168,7 @@ on `af9b951`, review MA-DEC-GOLIVE.PREP2.REVIEW).
 | P1 | `App/index.html`: the 9 local `<script src>` stamps → `?v=rel-20261217` (PREP set `rel-20261210`; PREP2 moved it, since `App/` changed after 10 Dec: bonds, duplicate wording, the over-cap reason — DML-1210-7 (1)) | CLAUDE.md release path |
 | P2 | `App/Ops/src/console-page.js`: `CONSOLE_RELEASE_STAMP = 'rel-20261217'` (same value; `ops-secure.test.mjs` [S] fails if they differ) | [SECURE §1.1], [SECURE.R] C2 |
 | P3 | `App/Ops/tests/patch-rel.test.mjs`: the pinned stamp → `rel-20261217` | [SECURE §1.1] |
-| P4 | `node generate-docs.mjs`; commit `docs/` (11 files); `docs/.nojekyll` stays | release path; clears `ops-a` M-2 |
+| P4 | `node generate-docs.mjs`; commit `docs/` (11 files); `docs/.nojekyll` stays | release path; clears `ops-a` M-2 ([EXP3.R] N9, [SECURE.R] C5) |
 | P5 | `App/ETF Refresh/wrangler-holdings.toml`: `[observability]` `enabled = true` (PREP) | [CURSOR.R] Q7(d), DML-1203-3 |
 | P6 | `App/Corporate Atlas/tests/firds-ops-seed.test.mjs`: `[installer path]` — prints which path the installed plist runs (PREP; C1 same-second wait added at `39b2c73`) | [JOBS.R] F2, G4; [REH] C1 |
 | P7 | DAYS F2 registry write as files `App/Ops/migrations/registry-2026-12-holdings-days-{apply,postcheck,rollback}.sql` + `App/Ops/tests/registry-days-f2.test.mjs` (PREP; N-e cases at `39b2c73`). The post-check is **one statement for D1R/D1Q** | [DAYS.R] F2 |
@@ -174,17 +190,17 @@ Expected: all green. `ops-a` 41/41 (after P4), `ops-secure`, `patch-rel` (9 × `
 `BOOST_RUNNER` (X6). `ingest-contract.mjs` is skipped (live endpoint). `firds-ops-seed` prints
 `installed FIRDS agent runs: … (old path)` at S0.3 and `(new path)` after S11 (X7).
 
-### 1.5 Step 0 on the day — S0 (07:15Z, 30–40 min) [L], Founder present
+### 1.5 Step 0 on the day — S0 (Block 1, ≈ 08:45–09:40Z; 5-minute refresh at ≈ 11:00Z) [L], Founder present
 | # | Action | Expected / pass | Stop rule |
 |---|---|---|---|
 | S0.1 | `ls .git/*.lock`; `git branch --show-current`; `git fetch`; HEAD = `ls-remote origin refs/heads/December-2026` = the release HEAD (D-2) | no lock; `December-2026`; equal | any difference → STOP |
-| S0.2 | Day and time: **Thu 17 Dec**; not Sun/Wed/Fri; now ≥ 07:10Z; the plan avoids 11:40–12:10, 17:40–18:10, 23:50–00:10Z and 04:00–05:00Z | true | otherwise STOP |
+| S0.2 | Day and time: **Sat 12 Dec**; not Sun/Wed/Fri; now ≥ 07:10Z; the plan avoids 11:40–12:10, 17:40–18:10, 23:50–00:10Z and 04:00–05:00Z | true | otherwise STOP |
 | S0.3 | Suites §1.4 | green; `firds-ops-seed` `(old path)` | any red → STOP |
 | S0.4 | **Rollback targets, re-read now** ([COST §2], [COST.R] §10.2, [SECURE §1.4], [FROZEN.R] note 1, [FIX0.R] §6). For each: `"$W" deployments list -c <toml> --json` (works, [ONLINE] F3) and record the latest **full** version UUID in `$GL/targets.txt`. Re-read again right before each deploy step. | meridian-holdings **`b12dc029-1da4-44be-925d-e459b8fc049b`** · meridian-proxy `9253b611-341b-4c70-8e24-d2b3bc642553` · meridian-entities-api `e35d7c55-013f-4bf5-8bb2-a7d75fe60eca` · meridian-ops `d9c3c386-e6e1-45bd-afd9-26cc3a06d409` (the 5 Nov Secret Change version; no secret change since) · meridian-entities-enrich: record as read · meridian-control `0b832475…` (not touched; recorded only) | meridian-holdings ≠ `b12dc029…` → **STOP** (cursor fix and COST would not ship together, [COST §2]). Any other differs → record the new id as its target and continue |
-| S0.5 | Hold method for S4–S10 ([COST §3], [COST.R] N5, [COSTFIX.R] N1): record **"no `/run` caller active"**: holdings cron is Sunday-only until S10; nobody calls `/run`; `"App/Corporate Atlas/scripts/entities-enrich-boost-status.sh"` shows **Paused: YES** and the `ops_job_pause` row (pause_id 4, to 15 Jan) is open; `"App/Corporate Atlas/scripts/firds-seed-status.sh"` shows no run in progress; **S-3: no manual mapper run planned** (§0) | recorded in `$GL/hold.txt` | boost not paused → STOP. If the session must stop between S4 and S10 and cannot resume before **Sun 20 04:00Z**, set the switch (§6.3) |
-| S0.6 | **D1 budget so far today.** Take it **after 07:10Z**, so the 06:50 enrich has reported (analytics lag a few minutes). `curl -s https://meridian-ops.navinmv1981.workers.dev/api/ops/cf/d1-today` (anonymous until S13; account-wide `rowsWritten`, `rowsRead`; 0 D1 reads). **Expected `W0` on Thu 17: small** — the back-fill finished Wed 9 (`remaining_holder_months 0`), so the 06:00 expbf only computes holder-months landed since (≈ 1.6k writes each; most of Sun 13's are done by Tue 15; 10 Dec found `empty_input`): **≈ 1–20k**. **Do not open the console's Drift & Budget tab before S2**: on the old meridian-ops each load recounts `openfigi-status` (≈ 171k rows read, [SECURE §4]). | `W0` = rowsWritten, `R0` = rowsRead recorded | **Go/no-go §4.2** |
+| S0.5 | Hold method for S4–S10 ([COST §3], [COST.R] N5, [COSTFIX.R] N1): record **"no `/run` caller active"**: holdings cron is Sunday-only until S10; nobody calls `/run`; `"App/Corporate Atlas/scripts/entities-enrich-boost-status.sh"` shows **Paused: YES** and the `ops_job_pause` row (pause_id 4, to 15 Jan) is open; `"App/Corporate Atlas/scripts/firds-seed-status.sh"` shows no run in progress; **S-3: no manual mapper run planned** (§0) | recorded in `$GL/hold.txt` | boost not paused → STOP. If the session must stop between S4 and S10 and cannot resume before **Sun 13 04:00Z**, set the switch (§6.3) — the same day |
+| S0.6 | **D1 budget so far today.** Take it **after 07:10Z**, so the 06:50 enrich has reported (analytics lag a few minutes). `curl -s https://meridian-ops.navinmv1981.workers.dev/api/ops/cf/d1-today` (anonymous until S13; account-wide `rowsWritten`, `rowsRead`; 0 D1 reads). **Expected `W0` on Sat 12: small** — the back-fill finished Wed 9 (`remaining_holder_months 0`), so the 06:00 expbf only computes holder-months landed since (≈ 1.6k writes each; Sun 6's holder-months were done by Thu 10; 10 Dec found `empty_input`): **≈ 1–20k**. **Do not open the console's Drift & Budget tab before S2**: on the old meridian-ops each load recounts `openfigi-status` (≈ 171k rows read, [SECURE §4]). | `W0` = rowsWritten, `R0` = rowsRead recorded | **Go/no-go §4.2** |
 | S0.7 | **EXPLAINs required by the reviews** (0 rows read each; [PF.R] C1, [PF2.R] §3, [COST §3a].1). Run each as `D1R "EXPLAIN QUERY PLAN <statement>"` with literals `'S000000000'` / `'2026-09'`: **E1** `SELECT COUNT(*) AS n FROM fund_holdings_monthly WHERE series_id = ? AND report_month = ?` · **E2** `DELETE FROM fund_holdings_monthly WHERE rowid IN (SELECT rowid FROM fund_holdings_monthly WHERE series_id = ? AND report_month = ? LIMIT 1000)` · **E3** the R0b statement from `ma-dec-hld-cost-rollback.sql` (the `WITH x AS MATERIALIZED …` block, verbatim). **E4/E5 after S0.8** (they need N and the 1a pairs). **F4 fallback (DML-1210-7 (4)):** if the lane's auto-mode classifier gives no verdict, the **Founder runs the same command in their own Terminal** and pastes the JSON back — **read-only statements only** (`EXPLAIN …`, `SELECT …`); never an apply | E1: `SEARCH fund_holdings_monthly USING COVERING INDEX idx_holdings_series_month (series_id=? AND report_month=?)` · E2: the subquery on `idx_holdings_series_month` (covering) + a rowid/`INTEGER PRIMARY KEY` lookup on the outer DELETE · E3: `SCAN e` (etf_master) + `SEARCH f USING COVERING INDEX idx_holdings_status_series_month (snapshot_status=? AND series_id=?)` + `SEARCH s USING COVERING INDEX idx_snapshot_series (series_id=?)` | **Any `SCAN` of `fund_holdings_monthly`** (E1/E2/E4) → do not deploy holdings: take branch §6.4. E3 differs → the full rollback's R0b cost is unknown: STOP before S4 |
-| S0.8 | **Holdings state and the day's COST set** ([CURSOR.R] §7.2, [ONLINE] F1/F2, DML-1211-3): (a) `D1R "SELECT key, value FROM holdings_pipeline_state WHERE key IN ('hold_all_jobs','etf_offset','last_run_status','etf_cursor_series','etf_cursor_stall','etf_tier_state')"` (PK, ≈ 6 rows); (b) COST pre-check **1c** (= R0 of the rollback file, `key >= 'offset_' AND key < 'offset\`'`, ≈ 9 rows) and **1d** (≈ 0.8k reads, measured 791 on 11 Dec), one D1R each, statement text verbatim from `ma-dec-hld-cost-1-precheck.sql`; (c) **1a** (≈ 0.75k reads) saved to `$GL/cost-1a.json` | `hold_all_jobs` = `false`; `etf_offset` = **169 + whatever Sun 13 added** ([ONLINE] F2); no `etf_cursor_series`, no `etf_tier_state`; **1d `ok` = 1** and **N = `n_headers`**, with 1a ↔ 1c one to one. On 11 Dec N was **8**: AVEM 2026-05 · BND 2026-06 · BNDX 2026-07 · IGLB 2026-08 · MBB 2026-08 · ONEQ 2026-08 · SPAB 2026-09 · SPDW 2026-09 ([COSTFIX.R] §4). **N may differ after Sun 13** — up (a new stranded month) or down (a resumed month completes). Record N and all rows in `$GL/state-before.json` | `hold_all_jobs` = `true` → find out why first. **1d `ok` = 0 → the COST migration does not run** (a strand the CR did not analyse, M6): take branch §6.4 before the Founder block's S8.4. N = 0 → S4 steps 2 and 3b are skipped (§2 S4) |
+| S0.8 | **Holdings state and the day's COST set** ([CURSOR.R] §7.2, [ONLINE] F1/F2, DML-1211-3): (a) `D1R "SELECT key, value FROM holdings_pipeline_state WHERE key IN ('hold_all_jobs','etf_offset','last_run_status','etf_cursor_series','etf_cursor_stall','etf_tier_state')"` (PK, ≈ 6 rows); (b) COST pre-check **1c** (= R0 of the rollback file, `key >= 'offset_' AND key < 'offset\`'`, ≈ 9 rows) and **1d** (≈ 0.8k reads, measured 791 on 11 Dec), one D1R each, statement text verbatim from `ma-dec-hld-cost-1-precheck.sql`; (c) **1a** (≈ 0.75k reads) saved to `$GL/cost-1a.json` | `hold_all_jobs` = `false`; `etf_offset` = **169** expected ([ONLINE] F2; no holdings run since Sun 6); no `etf_cursor_series`, no `etf_tier_state`; **1d `ok` = 1** and **N = `n_headers`**, with 1a ↔ 1c one to one. On 11 Dec N was **8**: AVEM 2026-05 · BND 2026-06 · BNDX 2026-07 · IGLB 2026-08 · MBB 2026-08 · ONEQ 2026-08 · SPAB 2026-09 · SPDW 2026-09 ([COSTFIX.R] §4). **N = 8 expected** (no old-code run since Sun 6); still read on the day. Record N and all rows in `$GL/state-before.json` | `hold_all_jobs` = `true` → find out why first. **1d `ok` = 0 → the COST migration does not run** (a strand the CR did not analyse, M6): take branch §6.4 before S8.4. N = 0 → S4 steps 2 and 3b are skipped (§2 S4) |
 | S0.8a | **EXPLAINs of the rendered COST statements** ([COSTFIX.R] N3; 0 rows read; F4 fallback as S0.7): **E4** `EXPLAIN QUERY PLAN` + the step-2 delete rendered with S0.8's N (S4.2 shows the render); **E5** `EXPLAIN QUERY PLAN` + 3b rendered with S0.8's 1a pairs (S4.3). Skip both if N = 0 | E4: as on 11 Dec — the delete target a PK seek on `sqlite_autoindex_fund_snapshot_monthly_1`; `MATERIALIZE st` with `SCAN s` (header table, [COSTFIX.R] N2 — expected) + `SEARCH f … COVERING INDEX idx_holdings_status_series_month`; `MATERIALIZE go`; key probes on `sqlite_autoindex_holdings_pipeline_state_1`. E5: PK probes on `fund_snapshot_monthly` (no SCAN). Record both | D1 rejects E4/E5 → STOP before S4 (the statement would fail on the day). A `SCAN f` (`fund_holdings_monthly`) in E4 → STOP before S4 |
 | S0.9 | **R-EXP1 before values** ([COST §5], [COST.R] Entities cond. 2): for the 5 sampled funds **SPY, QQQ, AGG, BND, MBB**: `curl -s https://meridian-entities-api.navinmv1981.workers.dev/api/exposure/etf/<T> \| jq -r .newest_stored_month` | recorded in `$GL/rexp1-before.txt` | — |
 | S0.10 | **Proxy months before** ([COST §5]): for the same 5 funds, `/api/etf-holdings-stored?symbol=<T>` `report_month` and `/api/etf-changes?symbol=<T>` months (meridian-proxy) | recorded | — |
@@ -194,13 +210,13 @@ Expected: all green. `ops-a` 41/41 (after P4), `ops-secure`, `patch-rel` (9 × `
 
 ---
 
-## 2. The step list (Thu 17 Dec; run in the §0 order — step numbers are labels, not sequence)
+## 2. The step list (Sat 12 Dec; run in the §0 order — step numbers are labels, not sequence; clock times indicative)
 
 Format per step: **Who · When · Command · Expected · Record · Check · Stop rule · Rollback.** Before every Worker deploy:
 re-run `"$W" deployments list -c <toml> | tail -5`; the latest must equal the target recorded at S0.4 (or at the previous
 step that changed it). If not, STOP and record. Rollback commands are those of §6 unless the step says otherwise.
 
-### S1 — Front end: Pages → `December-2026` `/docs` (07:50Z, ≈ 30 min) — [SECURE §2] A, CLAUDE.md release path
+### S1 — Front end: Pages → `December-2026` `/docs` (Block 2, ≈ 11:05Z, ≈ 30 min; switch by ≈ 11:20, else after 12:10) — [SECURE §2] A, CLAUDE.md release path
 - **Who:** [F] switches Pages; [L] verifies.
 - **Before:** `git ls-tree HEAD docs/ | wc -l` = 12 (11 files + `.nojekyll`); `grep -c 'rel-20261217' docs/index.html` = 9.
 - **Action [F]:** GitHub → `navinmv81/meridian-atlas` → Settings → Pages → Source branch **`December-2026`**, folder **`/docs`** → Save. Say "switched" with the time.
@@ -217,7 +233,7 @@ step that changed it). If not, STOP and record. Rollback commands are those of �
 - **Stop rule:** any DIFF after 15 min, or the site serves `README.md` (Jekyll; check `.nojekyll`) → roll back.
 - **Rollback:** [F] Pages → `November-2026` `/docs` (live since 27 Nov at `7cdb345`, stamp `rel-20261127`). Deeper source: `October-2026` `/docs` at `98e830e`.
 
-### S2 — meridian-ops (08:20Z, ≈ 25 min) — [SECURE §2] B, [FROZEN.R] release notes 1–4, [PF.R] F1/N4, [JOBS] code
+### S2 — meridian-ops (≈ 12:10Z, after the 11:40–12:10 break, ≈ 25 min) — [SECURE §2] B, [FROZEN.R] release notes 1–4, [PF.R] F1/N4, [JOBS] code
 - **Who:** [L]. **When:** only after S1 serves the new files (the console's new `?v=` stamp must not be requested earlier).
 - **Before:** `"$W" deployments status -c App/Ops/wrangler-ops.toml` → `d9c3c386…` live; `"$W" versions list -c App/Ops/wrangler-ops.toml` still lists it; no secret change since 5 Nov ([FROZEN.R] N7). Record as **ops code target**.
 - **Command:** `"$W" deploy -c App/Ops/wrangler-ops.toml`
@@ -232,7 +248,7 @@ step that changed it). If not, STOP and record. Rollback commands are those of �
 - **Stop rule:** any check fails after one re-run 60 s later (edge rollout lag, seen in FIX0.GO) → roll back.
 - **Rollback:** `"$W" rollback d9c3c386-e6e1-45bd-afd9-26cc3a06d409 -c App/Ops/wrangler-ops.toml` (restores code **and** the 5 Nov secret set; no data step). The new console's Health tab then shows "not deployed yet" — also roll back Pages (S1) or accept that. Leaves ≤ 1 `openfigi-status` snapshot row (append-only, harmless).
 
-### S3 — `OPS_INGEST_KEYS` with `firds-local` (08:45Z, ≈ 30 min) — [JOBS §2], [JOBS.R] G1.1–G1.3
+### S3 — `OPS_INGEST_KEYS` with `firds-local` (≈ 12:35Z, ≈ 30 min) — [JOBS §2], [JOBS.R] G1.1–G1.3
 - **Who:** [F] for every key step (the key is never printed, pasted or shown to Claude; the secret holds hashes only); [L] reads deployments.
 - **Before [L]:** `"$W" deployments list -c App/Ops/wrangler-ops.toml | tail -5` → latest = **ops-v1**. Record ops-v1 as the **secret target**.
 - **Commands [F]:** [JOBS §2] steps 1, 2 and 4 verbatim — key file `~/.meridian-secrets/firds-ops-ingest.env`; canonical map = the 7-entry 002b map + `firds-local` (the `node -e` checks print `old list plus one: [ 'firds-local' ]`); one put: `"$W" secret put OPS_INGEST_KEYS -c App/Ops/wrangler-ops.toml < "$W_JOBS/ops-ingest-keys.canonical-map.jobs.json"` (`W_JOBS=~/MeridianAtlas-work/ma-dec-ops-jobs`; note `$W` here is the wrangler path, the JOBS runbook's `$W` is the work folder).
@@ -241,7 +257,7 @@ step that changed it). If not, STOP and record. Rollback commands are those of �
 - **Stop rule:** the canonical map and the key files disagree, or any old emitter fails auth → roll back the put.
 - **Rollback:** `"$W" rollback <ops-v1> -c App/Ops/wrangler-ops.toml` (or re-put the 7-entry 002b map); delete the key file. FIRDS then runs unreported (one warning per run).
 
-### S4 — COST migration, holdings held (lane block start, ≈ 10:40Z, ≈ 25 min) — [COST §3] steps 1–3, [COST §3a].3–4, [CR.R] M6, [COST.R] R3, [COSTFIX.R] N1–N4, DML-1211-3
+### S4 — COST migration, holdings held (after S9, ≈ 13:55Z, ≈ 25 min; Founder runs S11/S13 in parallel) — [COST §3] steps 1–3, [COST §3a].3–4, [CR.R] M6, [COST.R] R3, [COSTFIX.R] N1–N4, DML-1211-3
 - **Who:** [L]. **Hold:** S0.5 record in force **from step 1 here to S10** ([COSTFIX.R] N1: it makes a same-size swap of the set between steps 1 and 2 practically impossible; the `3c = 1c` gate catches one anyway).
 - **1 — pre-check** `App/ETF Refresh/migrations/ma-dec-hld-cost-1-precheck.sql`, statements **1a, 1b, 1c, 1d**, one **D1R** each, text verbatim (≈ 0.75k, 0.75k, ≈ 10, ≈ 0.8k rows read; measured 750 / – / 9 / 791 on 11 Dec). Save the **1a JSON** to `$GL/cost-1a.json`, the **1b JSON** to `$GL/cost-1b-headers.json` (the R3 header backup) and its sha256 to the release record, the **1d JSON** to `$GL/cost-1d.json`, and **N**:
   ```bash
@@ -270,25 +286,25 @@ step that changed it). If not, STOP and record. Rollback commands are those of �
   - **HARD GATE** ([COST.R] R3, [COST §3a].4, [COSTFIX.R] N1): **3a n = 0 and 3b n = 0, and 3c = 1c** (same N keys and values). Otherwise STOP: no reader and never the writer deploys after a failed gate.
 - **Rollback:** optional R3 — restore the N headers from `$GL/cost-1b-headers.json` (rollback file R3, one `INSERT OR IGNORE … VALUES {ROWS_FROM_1B}` rendered per the file's TEMPLATE note; ≈ 3 × N writes, expect `changes` = N). Not needed for correctness: with the old writer and old readers those months stay unserved and are re-fetched from row 0 on a later pass.
 
-### S5 — meridian-proxy (≈ 11:05Z, ≈ 40 min with the 11:40–12:10 pause) — [COST §3] 4a, [EXP.R] ETF cond. 2, [EXP3.R] §10, [SECURE §3] C
+### S5 — meridian-proxy (≈ 14:20Z, ≈ 40 min) — [COST §3] 4a, [EXP.R] ETF cond. 2, [EXP3.R] §10, [SECURE §3] C
 - **Who:** [L]. **Before:** deployments list → `9253b611…` (or the S0.4 record).
 - **Command:** `"$W" deploy -c "App/ETF Refresh/wrangler.toml"`. **Expected:** `env.DB`; vars/routes as the dry run. **Record** proxy-v1.
 - **Checks (all before S10 — there is no proxy-only rollback once the writer is live, [EXP.R] N6):** base `P=https://meridian-proxy.navinmv1981.workers.dev`; use `curl -s -D - -o /dev/null` for headers (a GET, not `-I`).
-  1. [COST 4a] `$P/api/etf-holdings-stored?symbol=SPY` → `report_month` = SPY's newest header month. `$P/api/etf-changes?symbol=QQQ` → `current_month` / `previous_month` are header months. `$P/api/etf-holdings-stored?symbol=MBB&month=2026-08` → **404** (MBB 2026-08 is in the 11 Dec set; if it left the set by Thu 17, use any month from S4's 1a).
+  1. [COST 4a] `$P/api/etf-holdings-stored?symbol=SPY` → `report_month` = SPY's newest header month. `$P/api/etf-changes?symbol=QQQ` → `current_month` / `previous_month` are header months. `$P/api/etf-holdings-stored?symbol=MBB&month=2026-08` → **404** (MBB 2026-08 is in the 11 Dec set; if it left the set by Sat 12, use any month from S4's 1a).
   2. [EXP3.R] §10.1 cold miss `$P/api/etf-exposure?stock=NVIDIA&meta=fc` → 200, `x-exposure-cache: miss`, `x-exposure-budget: <n>/2500000`. Record n (real `rows_read`, ≈ 0.25M expected).
   3. §10.2 broad term `stock=A&meta=fc`, cold → record Δn. **If Δn > 750,000** (N4): the meter's ceiling is no longer a hard bound for the rest of the day — **skip check 7** (the L'OREAL miss), and recompute the R-gate (§4.2) with ceiling = 2.5M + Δn + 0.2M before S14. Raising `EXPOSURE_CLAIM_RESERVE` ([EXP3.R] N2) is a code change: record it and open it as a follow-up; do not change code in the go-live.
   4. [EXP.R] ETF cond. 2: `$P/api/etf-exposure?country=US&meta=fc` → 200, expected shape (≈ 0.24–0.39M).
   5. §10.3 repeat of check 2 → `x-exposure-cache: hit`, **no** `x-exposure-budget` header, same body bytes. (Double `miss` = edge cache absent: report it, do not roll back for it.)
-  6. §10.4 meter row: `D1R "SELECT key, value FROM holdings_pipeline_state WHERE key = 'exposure_meter_2026-12-17'"` → `f = {}` and `c` ≈ the sum of the n values.
+  6. §10.4 meter row: `D1R "SELECT key, value FROM holdings_pipeline_state WHERE key = 'exposure_meter_2026-12-12'"` → `f = {}` and `c` ≈ the sum of the n values.
   7. §10.5 F2: `$P/api/etf-exposure?stock=L%E2%80%99OREAL&meta=fc` → 200, `"query":"L'OREAL"` (one more miss, ≈ 0.25M). **Skipped if check 3's Δn > 750k (N4).**
   8. [SECURE §3] C: `curl -si $P/api/ops-health | head -5` → **410**, no `access-control-allow-origin`, body `gone: moved behind Access (MA-DEC-OPS.SECURE)`. Home page and ETF tab load; BND / AGG / MBB / VXUS show the plain over-cap reason (EXP.CAP).
   9. §10.6: never force a 503 — no burst, no meter edit.
-- **Freeze:** if the checks would run into 11:40Z, pause at 11:40 and resume at 12:10 (no request in the window).
-- **Cost note:** checks 2–7 use ≈ 1.5M of Thursday's 2.5M exposure budget (≈ 1.0M stays for the public today). Each miss is metered, so this cannot breach the account limit beyond the meter's ceiling (§4).
+- **Freeze:** if the checks would run into a freeze window (17:40Z on the §0 schedule), pause at its start and resume at its end (no request in the window).
+- **Cost note:** checks 2–7 use ≈ 1.5M of Saturday's 2.5M exposure budget (≈ 1.0M stays for the public today). Each miss is metered, so this cannot breach the account limit beyond the meter's ceiling (§4).
 - **Stop rule:** any of 1–5, 7 (if run), 8 fails → roll back the proxy **now** (the writer is not live).
 - **Rollback:** `"$W" rollback 9253b611-341b-4c70-8e24-d2b3bc642553 -c "App/ETF Refresh/wrangler.toml"`. **This target is pre-daae367** (correlated-MAX exposure route, **≈ 1.9–4M rows per uncached exposure search** (N1), and it **reopens anonymous `/api/ops-health`**) — [EXP.R] N7 wording, [SECURE.R] C4. Founder avoids ETF-tab exposure searches while it is live.
 
-### S6 — meridian-entities-api: R-EXP1 + bonds BND-02 and `proceeds_total` (≈ 12:20Z, ≈ 20 min) — [COST §3] 4b, [BND.S] §5.3, DML-1210-7 (5)
+### S6 — meridian-entities-api: R-EXP1 + bonds BND-02 and `proceeds_total` (≈ 15:00Z, ≈ 20 min) — [COST §3] 4b, [BND.S] §5.3, DML-1210-7 (5)
 - **Who:** [L]. **Before:** deployments list → `e35d7c55…` (record as **api target**).
 - **Command:** `"$W" deploy -c "App/Corporate Atlas/wrangler-entities-api.toml"`. Record **api-v1**. It bundles `WITHHELD_FIELDS` from `bonds/bonds-offering.mjs` (b21aaa0: `proceeds_total` no longer withheld) and BND-02's coverage counts. `EXP_CACHE_GEN` = `g4` → exposure edge cache starts cold.
 - **Checks** (`E=https://meridian-entities-api.navinmv1981.workers.dev`):
@@ -297,7 +313,7 @@ step that changed it). If not, STOP and record. Rollback commands are those of �
 - **Stop rule:** 404/500, any `newest_stored_month` earlier than S0.9, or no `totals.documents` on a `miss` → roll back.
 - **Rollback:** `"$W" rollback e35d7c55-013f-4bf5-8bb2-a7d75fe60eca -c "App/Corporate Atlas/wrangler-entities-api.toml"` (allowed while the old writer is live). It also restores the withholding: `proceeds_total` is not served again (S6b rows, if applied, become inert; §6.2 #7b). Repo-side revert is a separate, later change ([BND.S.R] N-2; §6.2 #7b).
 
-### S6b — Bond `proceeds_total` apply (≈ 12:40Z, ≈ 15 min) — [BND.B] §4, [BND.S] §5.4, DML-1210-7 (5)
+### S6b — Bond `proceeds_total` apply (≈ 15:20Z, ≈ 15 min) — [BND.B] §4, [BND.S] §5.4, DML-1210-7 (5)
 - **Who:** [L]. After S6 (O8). Not 06:00–07:10Z, not in a freeze window.
 - **1 — files** (pinned by BND.BUILD; any mismatch → STOP): `shasum -a 256 "App/Corporate Atlas/bonds/apply/ptotal-"{apply.sql,rollback.sql,rows.tsv}` → `1a33b65f1350f36b…`, `75d9165bb944b698…`, `58525df454a9525e…` (full values in `ptotal-summary.json`).
 - **2 — precondition** (read-only; the apply's own guard is `EXISTS (a tranche-0 fact of the filing at bonds-offering-1.2.0)`):
@@ -306,22 +322,24 @@ step that changed it). If not, STOP and record. Rollback commands are those of �
   D1R "SELECT COUNT(DISTINCT accession_number) AS n FROM bond_offering_fact WHERE tranche_seq = 0 AND parser_version = 'bonds-offering-1.2.0' AND accession_number IN ($ACC)"   # EXPECT 171
   D1R "SELECT COUNT(*) AS n FROM bond_offering_fact WHERE field = 'proceeds_total' AND parser_version = 'bonds-offering-1.2.1'"                                                       # EXPECT 0
   ```
-  ≈ 171–520 rows read (estimate; BND.BUILD did not measure on D1). **Stop:** first ≠ 171 → do not apply (a statement would fall short of its vector); record and take the S17 decision. Second = 171 → already applied: skip step 3, record.
+  ≈ 171–520 rows read (estimate; BND.BUILD did not measure on D1). **Stop:** first ≠ 171 → do not apply (a statement would fall short of its vector); record and take the bond decision at S6c (MF-1). Second = 171 → already applied: skip step 3, record.
 - **3 — apply** (5 statements, per-statement vector gated → **D1Q**, the November batch method; M1): `D1Q "App/Corporate Atlas/bonds/apply/ptotal-apply.sql" > "$GL/ptotal-apply.json"`; then `jq -c '[.[].meta.changes]' "$GL/ptotal-apply.json"` → **`[40,40,40,40,11]`** (171 row-writes; WITHOUT ROWID, PK only).
   - **Stop:** any statement short of its vector → STOP; run the rollback (below) and record. A re-run changes `[0,0,0,0,0]`.
 - **4 — post-check:** `D1R "SELECT COUNT(*) AS n, SUM(value_text LIKE '%before expenses%') AS before_exp FROM bond_offering_fact WHERE field = 'proceeds_total' AND parser_version = 'bonds-offering-1.2.1'"` → n **171**, `before_exp` **89** (81 "before expenses" + 8 "approximately, before expenses"; 82 "approximately, after expenses").
 - **Rollback:** `D1Q "App/Corporate Atlas/bonds/apply/ptotal-rollback.sql"` → `[.[].meta.changes]` = `[40,40,40,40,11]` (deletes exactly the 1.2.1 `proceeds_total` rows); the step-4 post-check then gives n 0.
 
-### S6c — Bond visual check (≈ 12:55Z, ≈ 10 min) — [BND.S.R] N-4, DML-1210-7 (5)
+### S6c — Bond visual check and the bond decision (≈ 15:35Z, ≈ 10 min) — MF-1 — [BND.S.R] N-4, DML-1210-7 (5)
 - **Who:** [L] in the browser pane, or [F]; hard refresh (Pages `max-age=600`).
 - **Checks:**
   1. `https://navinmv81.github.io/meridian-atlas/#/fi` → the directory header reads "`<n>` SEC filings · `<n>` bonds shown · …" (BND-02, BND.SHOW N1 wording) and issuer rows show their document line.
   2. One bond page of a filing in `ptotal-rows.tsv` — e.g. Southern Co `0000092122-24-000083` (USD 744,015,000, "before expenses"), reached from `#/fi/cik/92122` → a bond from that filing — shows **"Proceeds, whole deal"** directly after "Proceeds to the issuer before expenses", with "(before expenses)" and a source link. Optional second page: one of the 8 F4 rows (e.g. Pfizer `0001193125-25-120844`, "about; after the bank fee, before other expenses").
   3. `use_of_proceeds` still reads "Not read yet" (still withheld).
 - **Record:** screenshot(s) → `$GL/bonds-visual/`; the bond page URL.
-- **Stop rule:** row absent → check the F2 response (`/api/fi/bonds/<accession>/<tranche_seq>` of the same page, DevTools) for `proceeds_total`: served but not shown → front-end cache (hard refresh after 10 min); not served → S6 or S6b did not take: **Founder call at S17** (bonds are a release prerequisite, DML-1206-12): keep the rest and roll back S6 + S6b, or the §6.2 full rollback.
+- **Stop rule:** row absent → check the F2 response (`/api/fi/bonds/<accession>/<tranche_seq>` of the same page, DevTools) for `proceeds_total`: served but not shown → front-end cache (hard refresh after 10 min); not served → S6 or S6b did not take. If the `#/fi` document line is missing, check that response for `x-fi-cache: hit` before treating it as a fail (a plain `/api/fi/coverage` can serve the pre-deploy body for ≤ 1 h). **The bond decision is taken here, at S6c — Founder call, before S7 and S10** (bonds are a release prerequisite, DML-1206-12; [CR.R] M4):
+  - **Before S10** (always the case at S6c): either (i) roll back **S6b only** (`ptotal-rollback.sql` via D1Q, vector `[40,40,40,40,11]`) and keep the rest, or (ii) roll back **S6 + S6b** (entities-api to `e35d7c55…`, allowed while the old writer is live), or the §6.2 full rollback.
+  - **After S10** (a bond fault found later): only (i) S6b alone — safe: api-v1 serves `proceeds_total` only where a 1.2.1 row exists, the row hides itself when absent, and BND-02's counts are additive — or the §6.2 full rollback. **Never roll back entities-api alone once the new writer is live** ([CR.R] M4).
 
-### S7 — UIT link migration (≈ 13:05Z, ≈ 20 min) — [UIT.R] G1, G3, G4
+### S7 — UIT link migration (≈ 15:45Z, ≈ 20 min) — [UIT.R] G1, G3, G4
 - **Who:** [L]. Not 06:00–07:10Z, not in a freeze window. Holdings hold unchanged.
 - **1 — pre-check** `D1Q "App/Corporate Atlas/migrations/ma-dec-hld-uit-link-1-precheck.sql"` (P1–P5, read-only, ≈ 30 rows; one result set per statement). Expect every EXPECT line (P1 n 4 / nulls 4; P2 DIA/MDY/QQQ/SPY with `series_id` NULL — **record P2**; P3 n 4; P4 n 0; P5 index list = the `etf_symbol` PK autoindex only — as seen in REHEARSAL2's read, X9).
 - **2 — G3 (Entities PL condition):** `D1R "SELECT entity_id, COUNT(*) n, GROUP_CONCAT(etf_symbol) s FROM fund_entity_link WHERE entity_id IN (SELECT entity_id FROM fund_entity_link WHERE etf_symbol IN ('SPY','QQQ','DIA','MDY')) GROUP BY entity_id"` → exactly **4 rows, each n 1**.
@@ -330,28 +348,28 @@ step that changed it). If not, STOP and record. Rollback commands are those of �
 - **Stop rule:** any EXPECT fails, or G3 ≠ 4 × n 1 → **do not apply** (it would merge holders); record and continue with S10 (the link is independent of the holdings chain).
 - **Rollback:** `D1Q "…/ma-dec-hld-uit-link-rollback.sql"` (one statement) → `meta.changes` 4. It does not remove exposure rows written by a later back-fill ([UIT.R] N5, accepted).
 
-### S8 — Registry: JOBS #1–#5, #7 and DAYS F2 (Founder block, after S3, ≈ 09:15Z, ≈ 30 min; must end before 11:40Z) — [JOBS §3], [JOBS.R] G1.4, G2, [DAYS.R] F2
+### S8 — Registry: JOBS #1–#5, #7 and DAYS F2 (after S3, ≈ 13:05Z, ≈ 30 min; must not straddle 17:40Z) — [JOBS §3], [JOBS.R] G1.4, G2, [DAYS.R] F2
 - **Who:** [L] runs; [F] confirms the #7 list (already confirmed in the release packet, D-10: a nod on the day).
-- **1 — pre-check** `D1Q App/Ops/migrations/registry-2026-12-jobs-precheck.sql` (read-only, ≈ 50 rows): `needs_change = 1`, `applied_events = 0` on all 18 rows; FIRDS `observed_since` it would set = **2026-12-20T10:30:00Z** (correct for any apply before Sun 20 10:59Z; verified `date('2026-12-17 08:00','-11 hours','+1 day','weekday 0')` = 2026-12-20).
+- **1 — pre-check** `D1Q App/Ops/migrations/registry-2026-12-jobs-precheck.sql` (read-only, ≈ 50 rows): `needs_change = 1`, `applied_events = 0` on all 18 rows; FIRDS `observed_since` it would set = **2026-12-13T10:30:00Z** (correct for any apply on Sat 12 before Sun 13 10:59Z; verified `date('2026-12-12 HH:MM','-11 hours','+1 day','weekday 0')` = 2026-12-13 at 08:45, 13:05 and 23:59) ([JOBS.R] Q1).
 - **2 — [F] confirms the #7 list** (13 completed one-offs in the file header). To keep one, delete its block in `registry-2026-12-jobs-apply-manual.sql` first (and say so in the record).
 - **3 — apply** `D1F App/Ops/migrations/registry-2026-12-jobs-apply.sql`, then `D1F App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql` (multi-statement; the gate is step 5, not the file totals).
 - **4 — DAYS F2:** `D1F App/Ops/migrations/registry-2026-12-holdings-days-apply.sql` (P7a) → `cf.meridian-holdings` `intended_schedule.exprs` = `["0 4 * * sun,wed,fri"]`, one audit event. **Skip if S0.8 1d `ok` = 0 or S0.7 showed a SCAN** (§6.4: the writer will not deploy today).
 - **5 — post-check** `D1Q App/Ops/migrations/registry-2026-12-jobs-postcheck.sql` → `done = 1`, `events = 1` on every applied row; `D1Q App/Ops/migrations/registry-2026-12-holdings-days-postcheck.sql` → `exprs` `["0 4 * * sun,wed,fri"]`, `done` 1, `events` 1, `rollback_events` 0.
 - **Stop rule:** any row not `done` → run the rollback for the whole step and STOP the JOBS chain (S11, S12). If DAYS F2 fails, do not deploy holdings (S10) until it is fixed.
-- **Rollback:** `D1F App/Ops/migrations/registry-2026-12-jobs-rollback.sql` (restores each field from its event's pre-image, only on rows still holding this packet's values; rolling back #5 means FIRDS events get 403 → also roll back S11's FIRDS switch), then its post-check with D1Q. DAYS F2: `D1F App/Ops/migrations/registry-2026-12-holdings-days-rollback.sql` (whole-value guard, rollback event first), then the DAYS F2 post-check → `exprs` `["0 4 * * sun"]`, `rollback_events` 1. **If holdings is not deployed today, DAYS F2 must be rolled back the same day** (else Fri 18 04:00 is expected and becomes a false `job_missed`).
+- **Rollback:** `D1F App/Ops/migrations/registry-2026-12-jobs-rollback.sql` (restores each field from its event's pre-image, only on rows still holding this packet's values; rolling back #5 means FIRDS events get 403 → also roll back S11's FIRDS switch), then its post-check with D1Q. DAYS F2: `D1F App/Ops/migrations/registry-2026-12-holdings-days-rollback.sql` (whole-value guard, rollback event first), then the DAYS F2 post-check → `exprs` `["0 4 * * sun"]`, `rollback_events` 1. **If holdings is not deployed today, DAYS F2 must be rolled back the same day** (else Wed 16 04:00 is expected and becomes a false `job_missed`; Sunday is expected under both values).
 - **Sweep check** ([JOBS §4], passive): at the next health-check sweep (12:00 or 18:00 London) — bootstrap has no slots and no new `job_missed`; FIRDS slots before `observed_since` are `unobserved`; expbf 15–21 Nov `unobserved`.
 
-*Freeze 11:40–12:10Z: no action (falls inside the lane block, §0). The 12:00 London health-check sweep runs.*
+*Freeze 11:40–12:10Z: no action (the break between S1 and S2, §0). The 12:00 London health-check sweep runs.*
 
-### S9 — meridian-entities-enrich (Founder block, after S8, ≈ 09:45Z, ≈ 20 min) — [SECURE §2] D, [PF.R] C2, [DAYS.R] §4 step 3, [PF] F3/N1
+### S9 — meridian-entities-enrich (after S8, ≈ 13:35Z, ≈ 20 min) — [SECURE §2] D, [PF.R] C2, [DAYS.R] §4 step 3, [PF] F3/N1
 - **Who:** [L]. **Window:** never 05:50–07:10Z. **Before:** deployments list → record as **enrich target** (re-read now, after S3, [SECURE.R] C4).
 - **Command:** `"$W" deploy -c "App/Corporate Atlas/wrangler-entities-enrich.toml"`
 - **Expected output:** bindings include **`env.OPS (meridian-ops)`** (service binding), `env.DB`, and the vars `OPS_INGEST_URL`, `OPS_EMITTER`, `OPS_D1_TODAY_URL` (X3); crons `0 6 * * *`, `50 6 * * *` (unchanged; account still 4 of 5). Record **enrich-v1**.
-- **Checks:** now — none live (it runs at 06:00/06:50). Next 06:00Z (**Fri 18**, observe only, §5): `[entities-enrich] dead-man check: HTTP 200` (or 201 raised); expbf skips Friday (`out_of_window`); Phase 1 and heartbeats unchanged.
-- **Stop rule:** `env.OPS` missing from the output → roll back now, and **S10 does not deploy today** (N2: without the new enrich, Fri 18 06:00 would run the old skip set after the 04:00 55k cron and reopen the ≈ 114k Wed/Fri path); roll back DAYS F2 the same day (S8).
+- **Checks:** now — none live (it runs at 06:00/06:50). Next 06:00Z (**Sun 13**, observe only, read Mon 14, §5): `[entities-enrich] dead-man check: HTTP 200` (or 201 raised); expbf skipped (`out_of_window`, Sunday in both skip sets); Phase 1 and heartbeats unchanged. First expbf on new code: **Tue 15 06:00**.
+- **Stop rule:** `env.OPS` missing from the output → roll back now, and **S10 does not deploy today** (N2: without the new enrich, Wed 16 06:00 would run the old skip set after the 04:00 55k cron and reopen the ≈ 114k Wed/Fri path); roll back DAYS F2 the same day (S8).
 - **Rollback:** `"$W" rollback <enrich target> -c "App/Corporate Atlas/wrangler-entities-enrich.toml"` outside 05:50–07:10Z. **Never while holdings runs Wed/Fri** ([DAYS.R] Q6: it reopens the ≈ 114k Wed/Fri write path) — roll back the holdings trigger first (§6.2). After S13, an older enrich without the binding cannot read `d1-today` through Access and skips expbf (fails closed): remove the Access paths first if expbf must run.
 
-### S10 — meridian-holdings: code + cron (lane block, after S7, ≈ 13:25Z, ≈ 30 min) — [COST §3] 5, [DAYS.R] §4 steps 4–5, [UIT.R] G2, [CURSOR.R] §7.3
+### S10 — meridian-holdings: code + cron (after S7, ≈ 16:05Z, ≈ 30 min; must not straddle 17:40Z) — [COST §3] 5, [DAYS.R] §4 steps 4–5, [UIT.R] G2, [CURSOR.R] §7.3
 - **Who:** [L]. **Gates that must already be green:** S0.7 E1/E2 and S0.8a E4 (no SCAN of `fund_holdings_monthly`), the S4 hard gate (or the recorded N = 0 path), S5 and S6 checks, S8 DAYS F2 done (post-check `done` 1), **S9 enrich-v1 live with `env.OPS` shown in its deploy output and not rolled back** (N2).
 - **Before:**
   1. Deployments list → **`b12dc029…`** still latest (else STOP).
@@ -367,33 +385,33 @@ step that changed it). If not, STOP and record. Rollback commands are those of �
 - **Rollback:** §6.2 (trigger first, then code, then the COST data step before any old-code run). **Readers-only rollback is now forbidden** ([CR.R] M4).
 - **Soft point of no return:** from here a rollback needs the COST data step (§6.1).
 
-### S11 — FIRDS agent and boost agent switch (Founder block, after S9, ≈ 10:05Z, ≈ 20 min) — [JOBS §5, §6], [JOBS.R] G1.5–G1.6, G2, G6
-- **Who:** [F] (own Terminal). Never while a FIRDS run is in progress; never on a Sunday before 11:00 London. **Same session as S8 #5 and before Sun 20 10:30Z** ([JOBS.R] G2).
+### S11 — FIRDS agent and boost agent switch ([F], after S9, in parallel with S4, ≈ 13:55Z, ≈ 20 min) — [JOBS §5, §6], [JOBS.R] G1.5–G1.6, G2, G6
+- **Who:** [F] (own Terminal). Never while a FIRDS run is in progress; never on a Sunday before 11:00 London. **Same session as S8 #5 and before Sun 13 10:30Z** ([JOBS.R] G2).
 - **FIRDS:** `"App/Corporate Atlas/scripts/firds-seed-status.sh"` (idle) → `"App/Corporate Atlas/scripts/firds-seed-install.sh"` → `plutil -p ~/Library/LaunchAgents/com.meridianatlas.firds-weekly-seed.plist | grep -E 'firds-local-seed|OPS_TRIGGER'`.
   Expected: `Ops reporting: key file present`; ProgramArguments end `scripts/firds-local-seed.mjs`; `OPS_TRIGGER => launchd`; schedule unchanged (Sunday 11:00 local).
 - **Boost (stays paused):** `ls -la "App/Corporate Atlas/.entities-enrich-boost-paused"` (exists) → `"App/Corporate Atlas/scripts/entities-enrich-boost-install.sh"` → `plutil -p ~/Library/LaunchAgents/com.meridianatlas.entities-enrich-boost.plist | grep -E 'boost-run|Hour'` → runner `scripts/entities-enrich-boost-run.mjs`, hours 11 and 17 at :50; the flag still exists after. (The installer refuses unless the Mac's zone is `Europe/London`.)
 - **Check:** the P6 test passes against the new plist and prints `installed FIRDS agent runs: scripts/firds-local-seed.mjs (new path)`: `node --test "App/Corporate Atlas/tests/firds-ops-seed.test.mjs"` (the whole file; C1 is in the tree since `39b2c73`).
-- **Stop rule:** wrong path or missing key line → roll back that agent.
+- **Stop rule:** wrong path or missing key line → roll back that agent. A Saturday S11 rollback means the observed Sun 13 11:00 FIRDS slot raises `job_missed` sev2 after Sun 13 23:00Z unless S8 #5 is rolled back with it ([JOBS §3]).
 - **Rollback:** `SEED_SCRIPT_REL=firds-local-seed.mjs "App/Corporate Atlas/scripts/firds-seed-install.sh"`; `RUN_SCRIPT_REL=entities-enrich-boost-run.mjs "App/Corporate Atlas/scripts/entities-enrich-boost-install.sh"`.
 
-### S12 — Case clean-up (**Thu 17, after S14, ≈ 14:35Z**, ≈ 30 min, Founder at the keyboard; else after the freeze) — [JOBS §7], [JOBS.R] G1.7, G3, O9
-- **Who:** [L] runs; [F] confirms counts. Bookkeeping only; needs same-day counts. Not Sun/Wed/Fri; not in a freeze window. If the Founder is not back at the keyboard, S12 waits until after the freeze (Main Lane dates it) — record that.
+### S12 — Case clean-up (**Mon 14, after the Monday check's case read**, ≈ 30 min; or after the freeze — not a Saturday step) — [JOBS §7], [JOBS.R] G1.7, G3, O9, DML-1211-7
+- **Who:** [L] runs; [F] confirms counts. Bookkeeping only (no release evidence value); needs same-day counts. Run it after the Main Lane has read Sun 13's cases, so genuine new cases from the first new-code runs are not swept up with the false ones. Mon 14: after 05:00Z (the entities-seed 04:00 run) and outside 05:50–07:10Z and the freeze windows; if the Main Lane declares the freeze first, after the freeze (Main Lane dates it) — record that.
 - **1 — pre-check** `D1Q App/Ops/migrations/cases-2026-12-cleanup-precheck.sql` (read-only, ≈ 2–3k rows). First result: per group `n` and refs; second: real boost misses (stay open). Expect G1 ≥ 73 and G2 ≥ 24 (more since 1 Dec: boost slots 1–2 Dec; bootstrap 6 a day until S8 #1), G3 7, I1–I4 as listed.
 - **2 — [F] confirms** the counts and which of I1–I4 to apply (I1 → fixed, I2 → superseded, I3/I4 → transient). I1/I2 only because S8 #1 is applied.
 - **3 — render and apply:** `node App/Ops/tools/case-cleanup.mjs --apply --G1 <n> --G2 <n> --G3 <n> --I3 <n> --I4 <n> --with I1,I2,I3,I4 --out App/Ops/migrations/cases-2026-12-cleanup-apply.sql` then `D1F App/Ops/migrations/cases-2026-12-cleanup-apply.sql`. **Pass `--I3`/`--I4` from the pre-check** (N5): without them the tool defaults to the 1 Dec counts (`case-cleanup.mjs:183–185`) and a changed group writes nothing, silently. A group whose live count changed writes nothing: re-run the pre-check and re-render. (The rendered file is a release artefact: commit it in S18.)
 - **4 — post-check** `D1Q App/Ops/migrations/cases-2026-12-cleanup-postcheck.sql` → G1–G3 `dismissed/false_positive = n`; I1–I4 `resolved/<code>`.
 - **Rollback:** `D1F App/Ops/migrations/cases-2026-12-cleanup-rollback.sql`, then the post-check with D1Q (reopens exactly these cases with a `reopened` event; they then need closing by hand).
 
-### S13 — Access paths (Founder block end, after S11, ≈ 10:25Z, ≈ 15 min) — [SECURE §4], [SECURE.R] C5, [DAYS.R] F3
+### S13 — Access paths ([F], after S11, in parallel with S4/S5, ≈ 14:15Z, ≈ 15 min; the anonymous curls after S5) — [SECURE §4], [SECURE.R] C5, [DAYS.R] F3
 - **Who:** [F] dashboard. **Only after S2** (and after S9, so expbf reads `d1-today` through the `OPS` binding, not the URL).
 - **Action:** Zero Trust → Access → Applications → the existing **meridian-ops** app → add the 4 paths on `meridian-ops.navinmv1981.workers.dev`: `api/ops/budget-risk`, `api/ops/openfigi-status`, `api/ops/cf/d1-today`, `api/ops/cf/invocations`. Do **not** add `api/ops/ingest`, `api/ops` or the bare host.
 - **Checks [L]** (anonymous curl, no cookie): the 4 GETs → **302**; `POST /api/ops/ingest/sweep` and `/api/ops/ingest/run-event` with no key → **401 JSON** (proves ingest stays outside Access); `GET /api/ops/admin/console` → 302. Signed-in console: Drift & Budget loads all four panels.
 - **Note:** from here S0.6's anonymous `d1-today` curl returns 302: read budget figures from the signed-in console (the openfigi snapshot is cached ≤ 720 min, ≈ 1 read).
 - **Rollback:** remove the 4 paths (instant).
 
-### S14 — Manual holdings `/run` — the first new-code run (**Thu 17, after S15-lite, ≈ 14:00Z**, ≈ 30 min; gated) — DML-1204-5, [DAYS.R] §4 step 6, G-CPU, [UIT.R] G7, O9
-- **Why on Thu 17:** with the freeze from Fri 18 there is no later pre-freeze weekday; the back-fill has finished, so `W0` is small and the W-gate likely passes (§4.2). If gated out, or the Founder is not back, it is **not run**: the Fri 18 04:00Z cron is then the first new-code run (M2) — record which.
-- **Gate first (§4.2 W-gate and R-gate at this moment).** Thursday limit is **15,000** (R2); expected writes ≤ 17.5k.
+### S14 — Manual holdings `/run` — the first new-code run (**Sat 12, after S15-lite, ≈ 16:50Z**, ≈ 30 min; gated; start by ≈ 17:05 so it ends before 17:40, else after 18:10) — DML-1204-5, DML-1211-7, [DAYS.R] §4 step 6, G-CPU, [UIT.R] G7, O9
+- **Why on Sat 12:** it is the only new-code run the Founder watches live before the unattended **Sun 13 04:00Z cron (80k)**, and it writes `etf_cursor_series` so Sun 13 starts without `cursor_fallback`; the back-fill has finished, so `W0` is small and the W-gate likely passes (§4.2). If gated out, it is **not run**: the Sun 13 04:00Z cron (80k) is then the first new-code run (M2), read Mon 14 — record which.
+- **Gate first (§4.2 W-gate and R-gate at this moment).** Saturday limit is **15,000** (R2); expected writes ≤ 17.5k.
 - **Who:** [L] starts the tail; [F] sends the request.
 - **[L]:** `"$W" tail meridian-holdings --format pretty | tee "$GL/holdings-run-tail.txt"` (leave running).
 - **[F]:** load the run secret from `App/ETF Refresh/.env.holdings-run` in your own Terminal (`set -a; . "App/ETF Refresh/.env.holdings-run"; set +a`), then
@@ -401,23 +419,23 @@ step that changed it). If not, STOP and record. Rollback commands are those of �
 - **Expected:** the run ends within ≈ 1–2 min ([DAYS.R] Q3); tail shows outcome **`ok`**, no `exceededCpu` (G-CPU), no `EDGAR submissions fetch failed: 403` (G7); `Holdings cursor: series unset` (first new-code run).
 - **Stop rule:** `exceededCpu`, an exception outcome, or no `Batch done` line in the tail within 15 min → hold (§6.3) and take the holdings rollback decision at S17. (A manual `/run` writes **no** `ops_job_run` row — M2 — so "end event" here means the tail.)
 
-### S15 — Run checks: **S15-lite on Thu 17** (after S10, ≈ 13:45Z, ≈ 15 min), the **S14 tail read** (if S14 ran) and the **full table at the first cron, Fri 18 04:00Z** (M2) — [DAYS.R] §4 step 6, [CURSOR.R] §7.5, [FROZEN.R] note 5, [COST §5], [UIT.R] G6, [PF.R] N4
+### S15 — Run checks: **S15-lite on Sat 12** (after S10, ≈ 16:35Z, ≈ 15 min), the **S14 tail read** (if S14 ran) and the **full table for the first cron, Sun 13 04:00Z, read Mon 14** (no D1 on Sunday; M2) — [DAYS.R] §4 step 6, [CURSOR.R] §7.5, [FROZEN.R] note 5, [COST §5], [UIT.R] G6, [PF.R] N4
 
 **M2 — where the run evidence is.** The manual `/run` branch (`holdings-pipeline.js:95–113`) calls `runHoldingsPipeline(env)` with
 no `heartbeat()` wrapper; only `scheduled()` (`:85–91`) emits the end event. So **after a manual `/run` an empty `ops_job_run`
 result is expected, not a failure**. No code changes for this (the pipeline sha stays pinned).
 
-**S15-lite (Thu 17, before S14, [L]):** `D1R "SELECT key, value FROM holdings_pipeline_state WHERE key IN ('writes_today_2026-12-17','etf_offset','etf_cursor_series','etf_cursor_stall','etf_tier_state','last_run_status','hold_all_jobs')"` (≈ 7 rows) and the 1c / R0 read `D1R "SELECT key, value FROM holdings_pipeline_state WHERE key >= 'offset_' AND key < 'offset\`'"` (≈ 9 rows).
+**S15-lite (Sat 12, before S14, [L]):** `D1R "SELECT key, value FROM holdings_pipeline_state WHERE key IN ('writes_today_2026-12-12','etf_offset','etf_cursor_series','etf_cursor_stall','etf_tier_state','last_run_status','hold_all_jobs')"` (≈ 7 rows) and the 1c / R0 read `D1R "SELECT key, value FROM holdings_pipeline_state WHERE key >= 'offset_' AND key < 'offset\`'"` (≈ 9 rows).
 Pass: `hold_all_jobs` = `false` (or cleared per §6.3); `etf_offset` and the N `offset_*` keys as at S4 3c (S4 deletes headers, not the resume keys; no holdings run has happened); no `etf_cursor_series` yet; the S10 deploy output and the Ops Schedules view show `0 4 * * sun,wed,fri`.
-**S14 tail read (Thu 17, if S14 ran):** `$GL/holdings-run-tail.txt` — `tier N due …, cursor from O of T, P planned, limit L` (`:277`), `Holdings cursor: series unset` (`:169`), `Batch done … Held: … No filings: …` (`:342`) — and the state keys above again (`writes_today_2026-12-17` ≤ 17,500; `etf_cursor_series` now written and names the fund at the new `etf_offset`); the tail stands in for the heartbeat rows below.
+**S14 tail read (Sat 12, if S14 ran):** `$GL/holdings-run-tail.txt` — `tier N due …, cursor from O of T, P planned, limit L` (`:277`), `Holdings cursor: series unset` (`:169`), `Batch done … Held: … No filings: …` (`:342`) — and the state keys above again (`writes_today_2026-12-12` ≤ 17,500; `etf_cursor_series` now written and names the fund at the new `etf_offset`); the tail stands in for the heartbeat rows below.
 
-**Full table — first cron Fri 18 04:00Z (Main Lane, Fri morning; read-only):**
-`D1R "SELECT event_type, rows_written, items_attempted, items_progressed, detail FROM ops_job_run WHERE job_id = 'cf.meridian-holdings' AND started_at >= '2026-12-18T03:55Z'"` and
-`D1R "SELECT key, value FROM holdings_pipeline_state WHERE key IN ('writes_today_2026-12-18','etf_offset','etf_cursor_series','etf_cursor_stall','etf_tier_state','last_run_status','hold_all_jobs')"` (≈ 20 rows). [CURSOR.R] §7.5 "an end event exists" and the [FROZEN.R] note-5 live check are satisfied here.
+**Full table — first cron Sun 13 04:00Z (Main Lane, Mon 14 morning; read-only):**
+`D1R "SELECT event_type, rows_written, items_attempted, items_progressed, detail FROM ops_job_run WHERE job_id = 'cf.meridian-holdings' AND started_at >= '2026-12-13T03:55Z'"` and
+`D1R "SELECT key, value FROM holdings_pipeline_state WHERE key IN ('writes_today_2026-12-13','etf_offset','etf_cursor_series','etf_cursor_stall','etf_tier_state','last_run_status','hold_all_jobs')"` (≈ 20 rows). [CURSOR.R] §7.5 "an end event exists" and the [FROZEN.R] note-5 live check are satisfied here.
 
 | Check | Pass |
 |---|---|
-| Heartbeat `write_limit` = 55000 (Fri); counter `writes_today_2026-12-18` ≤ 57,500 | yes |
+| Heartbeat `write_limit` = 80000 (Sun); counter `writes_today_2026-12-13` ≤ 82,500 | yes |
 | `detail.tier` lists ≤ 10 tickers | yes |
 | Cursor: **if S14 ran**, the run starts exactly at `etf_cursor_series` (no `cursor_fallback`); **if not**, `detail.cursor_fallback = 'unset'` (first new-code run; starts at the old `etf_offset`) and `etf_cursor_series` is written and names the fund at the new `etf_offset` | yes; record (if `etf_master` order changed since the old save, the first run inherits the old position once — note it) |
 | `detail.held` set ⇔ the next run starts on that fund | record `held` |
@@ -430,21 +448,21 @@ Pass: `hold_all_jobs` = `false` (or cleared per §6.3); `etf_offset` and the N `
 | `detail.no_filings` no longer lists SPY / DIA / MDY when the cursor or tier reaches them; surrogates absent from `errors` ([UIT.R] G6/G7). Usually **not reached** yet: record the expected run from `etf_cursor_series` | recorded |
 | Account writes now (signed-in Drift & Budget) | within §4 projection |
 
-- **Stop rule:** S15-lite or the S14 tail read fails → §6 decision at S17. A full-table fail on Fri 18 other than "not reached" → Main Lane §6 decision the same day (inside the freeze: a rollback is a recorded decision), outside 04:00–05:00Z and 05:50–07:10Z (full holdings rollback is the default for wrong months served or R-EXP1 regressing).
+- **Stop rule:** S15-lite or the S14 tail read fails → §6 decision at S17. A full-table fail on the Mon 14 read other than "not reached" → Main Lane §6 decision the same day (the freeze starts after the Monday check), outside 04:00–05:00Z and 05:50–07:10Z (full holdings rollback is the default for wrong months served or R-EXP1 regressing).
 
 ### S16 — Manual FIRDS run — **skipped** (DML-1210-7 (2)) — DML-1205-6, [JOBS.R] F1/G5
-- **Thu 17:** not run. The PLAN §4.4 default holds (worst-case read model, §4.4).
-- **First new-code FIRDS run: Sun 20 Dec 11:00Z (scheduled)** — inside the freeze, but a scheduled run is not a change, so the freeze does not stop it; it is **observed** (§5.1 Sun 20 11:00). A failure gives a `job_failed` sev3 / `job_missed` sev2 case: Main Lane decision on Mon 21.
+- **Sat 12:** not run. The PLAN §4.4 default holds (worst-case read model, §4.4).
+- **First new-code FIRDS run: Sun 13 Dec 11:00Z (scheduled)** — before the freeze; it is **observed** (§5.1 Sun 13 11:00). A failure gives a `job_failed` sev3 / `job_missed` sev2 case: Main Lane decision on **Mon 14**.
 
-### S17 — End-of-day decision (≈ 15:05Z, after S12) [F+L]
-Keep or roll back, using S1–S11, S13, S15-lite, S6c and (if run) S14/S12 results. Keep = all hard checks passed. Roll back = §6 (full or partial), always **before 23:50Z** and never in 17:40–18:10Z. If keeping, write the watch-list owners (§5) into the release record. S6c failed → the bond decision here (S6c stop rule).
+### S17 — End-of-day decision (≈ 17:20Z, after S15 / the S14 tail read; before the 17:40 pause, or after 18:10) [F+L]
+Keep or roll back, using S1–S11, S13, S15-lite, S6c and (if run) S14 results. Keep = all hard checks passed. Roll back = §6 (full or partial), always **before 23:50Z** and never in 17:40–18:10Z. If keeping, write the watch-list owners (§5) into the release record. The bond decision was taken at S6c (MF-1); a bond fault found after S10 allows only S6b alone or the §6.2 full rollback — never entities-api alone ([CR.R] M4).
 
 *Freeze 17:40–18:10Z: no action.*
 
-### S18 — Records (≈ 15:15Z, ≈ 45 min; **done before 18:00 London**, DML-1206-11 — in practice before the 17:40Z window) [L], per the release packet's Control and write ownership
-1. **Release Ledger December** rows (one per production change, with old → new version, UTC time and rollback): Pages; meridian-ops code (ops-v1) and secret (ops-v2); COST migration (**N** headers; 1b backup sha; rendered delete sha); meridian-proxy; meridian-entities-api (api-v1: R-EXP1 + BND-02 + `proceeds_total` served); **bond `proceeds_total` (171 rows, vector, post-check)**; UIT link (4 rows); registry (JOBS #1–#5, #7; DAYS F2); meridian-entities-enrich; meridian-holdings code + cron; FIRDS + boost LaunchAgents; Access paths; S14 `/run` and S12 cases if run (else the day they run).
+### S18 — Records (≈ 18:10Z, after the 17:40–18:10 pause, ≈ 45 min; working target before 18:00 London, DML-1206-11 — on the DML-1211-8 schedule ≈ 18:30–19:00Z; no D1 or deploy) [L], per the release packet's Control and write ownership
+1. **Release Ledger December** rows (one per production change, with old → new version, UTC time and rollback): Pages; meridian-ops code (ops-v1) and secret (ops-v2); COST migration (**N** headers; 1b backup sha; rendered delete sha); meridian-proxy; meridian-entities-api (api-v1: R-EXP1 + BND-02 + `proceeds_total` served); **bond `proceeds_total` (171 rows, vector, post-check)**; UIT link (4 rows); registry (JOBS #1–#5, #7; DAYS F2); meridian-entities-enrich; meridian-holdings code + cron; FIRDS + boost LaunchAgents; Access paths; S14 `/run` if run; S12 cases on the day they run (Mon 14 or after the freeze).
 2. **CLAUDE.md Environment Truth:** DEPLOY_BRANCH → `December-2026` `/docs` (source commit, stamp `rel-20261217`), rollback source `November-2026` `/docs` at `7cdb345`; release path gains "set `CONSOLE_RELEASE_STAMP` with the `index.html` stamps; deploy meridian-ops after Pages" ([SECURE.R] C2); holdings cron line `0 4 * * sun,wed,fri`, count 4 of 5 ([DAYS.R] F8); the December Worker versions and rollback ids; LOCAL_MASTER branch line.
-3. Commit the records (explicit paths, never `git add -A`); push; `ls-remote`. The rendered `cases-2026-12-cleanup-apply.sql` is committed with them (or on the day S12 runs).
+3. Commit the records (explicit paths, never `git add -A`); push; `ls-remote`. The rendered `cases-2026-12-cleanup-apply.sql` is committed on the day S12 runs (Mon 14 or after the freeze).
 4. Release report: every recorded id, count and check result; the S0.4 targets; N and the COST set; the bond vector; open follow-ups (§5.3).
 
 ---
@@ -460,22 +478,22 @@ Keep or roll back, using S1–S11, S13, S15-lite, S6c and (if run) S14/S12 resul
 | S5 meridian-proxy | L | proxy-v1, n values, meter row | `rollback 9253b611…` **only before S10** |
 | S6 meridian-entities-api | L | api-v1, R-EXP1 values, `totals.documents` | `rollback e35d7c55…` **only before S10** (restores the withholding) |
 | S6b bond `proceeds_total` | L | file shas, precondition 171/0, vector `[40,40,40,40,11]`, post-check 171/89 | `ptotal-rollback.sql` via D1Q (vector `[40,40,40,40,11]`) |
-| S6c bond visual check | L or F | screenshots, page URL | (S17 decision: S6 + S6b, or §6.2) |
+| S6c bond visual check + bond decision | L or F | screenshots, page URL, decision | at S6c (before S10): S6b only, or S6 + S6b, or §6.2; after S10: S6b only or §6.2 — never entities-api alone |
 | S7 UIT link | L | P2, G3, changes 4 | link rollback SQL (changes 4) |
 | S8 registry | F+L | #7 list, done/events | jobs rollback SQL; DAYS F2 rollback SQL |
 | S9 enrich | L | enrich-v1, `env.OPS` | `rollback <enrich target>` (never alone while holdings is Wed/Fri) |
 | S10 holdings | L | holdings-v1, schedule, G2 | §6.2 trigger-first |
 | S11 LaunchAgents | F | plist lines | `SEED_SCRIPT_REL=…` / `RUN_SCRIPT_REL=…` installs |
-| S12 cases (Thu 17 or after the freeze) | F+L | n per group | cases rollback SQL |
+| S12 cases (Mon 14 or after the freeze) | F+L | n per group | cases rollback SQL |
 | S13 Access | F | 4 paths | remove the 4 paths |
-| S14 `/run` (Thu 17, gated) | F, L | tail, counter | holdings → §6 |
-| S15-lite (Thu 17); Fri 18 cron table | L; Main Lane Fri | state; heartbeat, counter | none (observation); holdings → §6 |
+| S14 `/run` (Sat 12, gated) | F, L | tail, counter | holdings → §6 |
+| S15-lite (Sat 12); Sun 13 cron table | L; Main Lane Mon 14 | state; heartbeat, counter | none (observation); holdings → §6 |
 
 ---
 
-## 4. Budget sheet — Thu 17 Dec
+## 4. Budget sheet — Sat 12 Dec
 
-S16 does not run (DML-1210-7 (2)). S12 and S14 run on Thu 17 if gated in (§0, O9); without them the go-live's own cost is ≈ 0.35k
+S16 does not run (DML-1210-7 (2)). S14 runs on Sat 12 if gated in (§0, O9); S12 runs Mon 14 (DML-1211-7). Without S14 the go-live's own cost is ≈ 0.32k
 writes and ≈ 0.22M non-exposure reads.
 
 ### 4.1 Per step (estimates; "inside meter" reads are bounded by the exposure meter's own ceiling)
@@ -498,52 +516,53 @@ writes and ≈ 0.22M non-exposure reads.
 | S15-lite | 0 | 317 | ≈ 20 | 213k | — |
 | S14 holdings `/run` (if gated in) | ≤ 15,000 + 2,000 overshoot + 500 uncounted = **17,500** | 17,817 | ≤ 260k | 473k | [DAYS] §3.1–3.2, [PF.R] Q2 |
 | S15 tail read | 0 | 17,817 | ≈ 20 | 473k | — |
-| S12 cases (G1/G2 above ASSESS's 73/24; if run) | ≤ 1,500 | 19,317 | ≈ 3k | 476k | [JOBS §8] (≈ 2 rows/case with indexes) |
+| S12 cases — **Mon 14, not Saturday** (G1/G2 above ASSESS's 73/24) | (≤ 1,500 on Mon 14) | 17,817 | (≈ 3k on Mon 14) | 473k | [JOBS §8] (≈ 2 rows/case with indexes); DML-1211-7 |
 | S16 FIRDS | — skipped | | — | | DML-1210-7 (2) |
-| Fri 18 cron table (Main Lane, next day) | 0 | — | ≈ 20k | — | — |
-| **Go-live total (Thu 17)** | **≈ 19.3k** (≈ 0.35k without S14/S12) | | **≈ 0.48M non-exposure + ≈ 1.5M inside the meter** | | |
+| Sun 13 cron table (Main Lane, Mon 14) | 0 | — | ≈ 20k | — | — |
+| **Go-live total (Sat 12)** | **≈ 17.8k** (≈ 0.32k without S14) | | **≈ 0.47M non-exposure + ≈ 1.5M inside the meter** | | |
 
 Other writers the rest of the day after S0 (not go-live): Ops ingest/sweep ≤ 600, exposure meter ≤ 2,500, site/admin ≤ 200 → **3.3k**.
 Other readers after S0: exposure meter ceiling **3.25M + 0.2M refusals** for the whole day (our S5 checks count inside it), Ops ≤ 74k, site ≈ 0.3M (estimate) → **≈ 0.374M non-exposure** ([DAYS] §3.2 Tue/Thu/Sat column).
 
 ### 4.2 Go / no-go gates (hard limits 100k writes, 5M reads, account-wide, DML-1203-1)
-- **W-gate at S0:** `W0` (rows written so far today, after the 06:00 expbf) + 19.3k (go-live) + 3.3k (rest of day) + 5k margin ≤ 100k → **GO if `W0` ≤ 72,000.**
-  - 72,000 < `W0` ≤ 88,000 → GO **without** S14 (−17.5k); the first new-code run is the Fri 18 04:00Z cron.
-  - `W0` > 88,000 → **NO-GO** for every D1 step (S4, S6b, S7, S8, S12, S14). The Main Lane / Founder re-plans (not Sun/Wed/Fri; the freeze starts Fri 18).
-  - **Expected `W0` on Thu 17: ≈ 1–20k** — the back-fill finished Wed 9 (`remaining_holder_months 0`); the 06:00 expbf only computes holder-months landed since (≈ 1.6k writes each; Sun 13's mostly done Tue 15 / Wed 16). **S14 is therefore expected to pass the W-gate.**
+- **W-gate at S0:** `W0` (rows written so far today, after the 06:00 expbf) + 17.8k (go-live; S12 moved to Mon 14) + 3.3k (rest of day) + 5k margin ≤ 100k → **GO if `W0` ≤ 72,000** (kept from v3; the arithmetic gives ≈ 73.9k, so ≈ 1.9k extra margin).
+  - 72,000 < `W0` ≤ 88,000 → GO **without** S14 (−17.5k); the first new-code run is the Sun 13 04:00Z cron (80k).
+  - `W0` > 88,000 → **NO-GO** for every D1 step (S4, S6b, S7, S8, S14). NO-GO → **Sat 19** (DML-1211-6).
+  - **Expected `W0` on Sat 12: ≈ 1–20k** — the back-fill finished Wed 9 (`remaining_holder_months 0`); the 06:00 expbf only computes holder-months landed since (≈ 1.6k writes each; Sun 6's done by Thu 10). **S14 is therefore expected to pass the W-gate.**
 - **R-gate at S0 and before S14:** let `N_R` = rows read so far today minus the exposure meter's committed `c` (non-exposure reads so far). Worst case for the rest of the day = `(3.45M − c)` + 0.374M + the step costs still to come. Proceed only if **`N_R` + remaining non-exposure go-live reads ≤ 1.026M** (= 4.85M − 3.45M − 0.374M; 0.15M margin under 5M).
   - At S0: remaining go-live non-exposure ≈ 0.46M → **GO if `N_R` ≤ 0.56M** (expected ≈ 0.1–0.3M: expbf small after the back-fill, site morning).
   - Before S14: `N_R` + 0.26M ≤ 1.026M. If S5 check 3 measured Δn > 750k (N4), recompute: ceiling = 2.5M + Δn + 0.2M in place of 3.45M.
-- **W-gate before S14:** current `rowsWritten` + 17.5k + the S12 writes still to come (≤ 1.5k) + 3.3k ≤ 95k. Read the figures from the signed-in console (S13 put `d1-today` behind Access).
+- **W-gate before S14:** current `rowsWritten` + 17.5k + 3.3k ≤ 95k (S12 is not on Saturday, so its term is 0). Read the figures from the signed-in console (S13 put `d1-today` behind Access).
 
-### 4.3 Thursday worst case, for the record
-Writes: DAYS Tue/Thu/Sat worst ≈ 81.3k (expbf at its 75k total-day bound) + go-live 19.3k ≈ **100.6k** → over 100k **only** if expbf wrote at its bound today, which needs ≈ 47 new holder-months on one morning; after the back-fill's end the expected Thursday is ≈ 25–45k in total. The S0 W-gate measures the real figure first. Reads: DAYS ≈ 4.15M + go-live non-exposure 0.48M ≈ **4.63M**.
+### 4.3 Saturday worst case, for the record
+Saturday uses the same DAYS Tue/Thu/Sat column and the same 2.5M exposure day as Thursday. Writes: DAYS Tue/Thu/Sat worst ≈ 81.3k (expbf at its 75k total-day bound) + go-live 17.8k ≈ **99.1k** → near 100k **only** if expbf wrote at its bound today, which needs ≈ 47 new holder-months on one morning; after the back-fill's end the expected Saturday is ≈ 25–45k in total. The S0 W-gate measures the real figure first. Reads: DAYS ≈ 4.15M + go-live non-exposure 0.47M ≈ **4.62M**.
 
 ### 4.4 The manual FIRDS run — skipped (DML-1210-7 (2))
-With S16, Thursday's worst-case reads are ≈ 5.03M: the exposure meter at its full ceiling (3.45M) + DAYS's other readers + go-live 0.88M (with FIRDS ≤ 0.40M of unmeasured ingest reads). The PLAN §4.4 default (skip) is kept on the worst-case read model. The first new-code FIRDS run is the **scheduled Sun 20 11:00Z** run: inside the freeze, but a scheduled run is not a change and is observed (§5.1). Its `rows_read` is the first real measurement ([JOBS §9.3]).
+With S16, Saturday's worst-case reads are ≈ 5.03M: the exposure meter at its full ceiling (3.45M) + DAYS's other readers + go-live 0.88M (with FIRDS ≤ 0.40M of unmeasured ingest reads). The PLAN §4.4 default (skip) is kept on the worst-case read model. The first new-code FIRDS run is the **scheduled Sun 13 11:00Z** run: before the freeze, and observed (§5.1). Its `rows_read` is the first real measurement ([JOBS §9.3]).
 
-### 4.5 Sunday 20 Dec (first Sunday on new code) — for the watch list
-Writes ≈ 89.8k worst ([DAYS] §3.1: holdings 82.5k + enrich 3k + FIRDS 1k + Ops 0.6k + meter 2.5k + site 0.2k) → the **Cloudflare 80 % writes alert is expected on Sun 20** (it fired on 6 Dec too, DML-1206-4; and on Sun 13 with the old code). Reads ≈ 3.01M worst; exposure Sunday ceiling **1.75M** ([EXP3.R] N1).
+### 4.5 Sunday 13 Dec (first Sunday on new code) — for the watch list
+Writes ≈ 89.8k worst ([DAYS] §3.1: holdings 82.5k + enrich 3k + FIRDS 1k + Ops 0.6k + meter 2.5k + site 0.2k) → the **Cloudflare 80 % writes alert is expected on Sun 13** (it fired on 6 Dec too, DML-1206-4). Reads ≈ 3.01M worst; exposure Sunday ceiling **1.75M** ([EXP3.R] N1).
 
 ---
 
-## 5. Watch list after go-live (freeze from Fri 18, DML-1128-2 / DML-1210-6: observation; any change, a rollback included, is a recorded Main Lane / Founder decision)
+## 5. Watch list after go-live (freeze from **Mon 14 after the Monday check**, DML-1211-6: observation; any change, a rollback included, is a recorded Main Lane / Founder decision)
 
 ### 5.1 Dated checks
 | When (UTC) | What | Pass / expected | Owner |
 |---|---|---|---|
-| Thu 17 22:00 London | health-check sweep runs; open sev1/sev2 count | no new false case | Founder (glance) |
-| **Fri 18 04:00** | first **Wed/Fri cron** (55k) — the first new-code **scheduled** run (the second new-code run if S14 ran) ([DAYS.R] §4 step 7, [CURSOR.R] §7.5–§7.6) — **the S15 full table runs here (M2)** | end event `ok`; `write_limit` 55000; counter ≤ 57.5k; cursor as in the S15 table; tail/Workers Logs: no `exceededCpu` (G-CPU); no false `job_frozen`; c ≈ 9.0 | Main Lane (Fri morning) |
-| Fri 18 06:00 | entities-enrich: dead-man `HTTP 200` (or 201); expbf **skipped** (`out_of_window`, Fri in `[0,1,3,5]`); Phase 1 heartbeats unchanged ([SECURE §3] D). From here expbf runs only Tue/Thu/Sat | as stated | Main Lane |
-| Fri 18 (day after) | exposure meter `c` vs `d1-today` rows read; any `exhausted` / route 500 ([EXP3.R] §10.8, N3); ETF tab: one search, `localStorage.maEtfExposureTermsToday` holds today's term (§10.7); one bond page still shows "Proceeds, whole deal" | consistent | Main Lane |
-| Sat 19 06:00 | **first back-fill day after the link migration** ([UIT.R] G5): expbf lists the 4 UIT holder-months (and any holder-months from S14 / Fri 18); coverage rows for the 4 `entity_id`s; writes ≤ ≈ 1,050 for the UITs | as stated | Main Lane |
-| **Sun 20 04:00** | holdings **80k** run (starts exactly at `etf_cursor_series`, no `cursor_fallback`); **Cloudflare 80 % writes alert expected** (do not act on it alone); counter ≤ 82.5k; account writes < 100k | as stated | Founder (alert), Main Lane (Mon) |
-| **Sun 20 11:00** | **first scheduled FIRDS run on new code** ([JOBS §9], [JOBS.R] G5; DML-1210-7 (2)): one `success` line; `start`/`success` HTTP 201; outbox empty; slot `2026-12-20T11:00Z` **on_time**; **record `rows_read`** (compare ≈ 401k old counting; ≈ 212 expected new); no FIRDS case. Not run → `job_missed` sev2 after 23:00Z | as stated | Founder glance ≈ 11:30Z if available (log file + console, 5 min); Main Lane Mon 21 |
-| Sun 20 | exposure meter `c` vs the Sunday ceiling **1.75M** ([EXP3.R] N1) | ≤ 1.75M | Main Lane (Mon) |
-| Mon 21 04:00 | entities-seed (needs 65k counter headroom; holdings does not run Monday) | runs | Main Lane |
-| Mon 21 | R-EXP1 `newest_stored_month` for the 5 funds vs S0.9 ([COST §5]); P1/P3/P6 = header months | same or later; equal | Main Lane |
+| Sat 12 22:00 London | health-check sweep runs; open sev1/sev2 count | no new false case | Founder (glance) |
+| **Sun 13 04:00** | first **scheduled** new-code run, at **80k** (the second new-code run if S14 ran) ([DAYS.R] §4 step 7, [CURSOR.R] §7.5–§7.6): starts exactly at `etf_cursor_series` if S14 ran (else `cursor_fallback = 'unset'`); **Cloudflare 80 % writes alert expected** (do not act on it alone); counter ≤ 82.5k; account writes < 100k — **the S15 full table, read Mon 14 (M2)**: end event `ok`; `write_limit` 80000; cursor as in the S15 table; tail/Workers Logs: no `exceededCpu` (G-CPU); no false `job_frozen`; c ≈ 9.0 | as stated | Founder (alert), Main Lane (Mon 14) |
+| Sun 13 06:00 | entities-enrich: dead-man `HTTP 200` (or 201); expbf **skipped** (`out_of_window`, Sun in both skip sets); Phase 1 heartbeats unchanged ([SECURE §3] D). From here expbf runs only Tue/Thu/Sat | as stated | Main Lane (Mon 14) |
+| **Sun 13 11:00** | **first scheduled FIRDS run on new code** ([JOBS §9], [JOBS.R] G5; DML-1210-7 (2)): one `success` line; `start`/`success` HTTP 201; outbox empty; slot `2026-12-13T11:00Z` **on_time**; **record `rows_read`** (compare ≈ 401k old counting; ≈ 212 expected new); no FIRDS case. Not run → `job_missed` sev2 after Sun 13 23:00Z | as stated | Founder glance ≈ 11:30Z if available (log file + console, 5 min); Main Lane Mon 14 |
+| Sun 13 | exposure meter `c` vs the Sunday ceiling **1.75M** ([EXP3.R] N1) | ≤ 1.75M | Main Lane (Mon 14) |
+| Mon 14 04:00 | entities-seed (needs 65k counter headroom; holdings does not run Monday); S-2 watch after 05:00Z (DML-1211-6) | runs | Main Lane |
+| **Mon 14** (day after) | Sat's `exposure_meter_2026-12-12` `c` vs `d1-today` rows read (signed-in, Access since S13); any `exhausted` / route 500 ([EXP3.R] §10.8, N3); ETF tab: one search, `localStorage.maEtfExposureTermsToday` holds today's term (§10.7); one bond page still shows "Proceeds, whole deal"; R-EXP1 `newest_stored_month` for the 5 funds vs S0.9 ([COST §5]); P1/P3/P6 = header months | consistent; same or later; equal | Main Lane |
+| Mon 14 | S12 case clean-up after the Main Lane's read of Sun 13's cases (§2 S12), then the freeze starts | per S12 | Founder + lane |
+| **Tue 15 06:00** | **first expbf on new code and first back-fill day after the link migration** ([UIT.R] G5): expbf lists the 4 UIT holder-months (and any holder-months from S14 / Sun 13); coverage rows for the 4 `entity_id`s; writes ≤ ≈ 1,050 for the UITs | as stated | Main Lane |
+| **Wed 16 04:00** | first **Wed cron** at **55k**: `write_limit` 55000; counter ≤ 57.5k | as stated | Main Lane |
+| Fri 18 04:00 | Fri cron at 55k: `write_limit` 55000; counter ≤ 57.5k | as stated | Main Lane |
 | First run reaching SPY/DIA/MDY (named at S15) | [UIT.R] G6/G7: SPY/MDY 1 feed fetch + 2 reads, 0 writes, not in `no_filings`; DIA same unless its Oct NPORT-P is filed (≈ 30 Dec); QQQ loads 2026-09 on EFTS | as stated | Main Lane |
-| After the freeze | S12 case clean-up if not run on Thu 17 (§2 S12) | per S12 | Founder + lane |
+| After the freeze | S12 case clean-up if not run on Mon 14 (§2 S12) | per S12 | Founder + lane |
 | Every Wed/Fri/Sun | per-run c ≈ 9.0; tier ≤ 10; counter within limit + 2.5k; [PF.R] N6: Tue/Thu/Sat 15k margin rests on expbf ≈ 75k — watch Drift & Budget | as stated | Main Lane |
 | Through the freeze | **S-3:** no manual `gate2-refresh`, `gate2-instrument-entity-map` or `entities-figi /run` (KI-DEC-DUP-SEED; DML-1210-7 (6)) | none run | Main Lane |
 
@@ -570,7 +589,7 @@ COST R2 (resume offset from stored count) · **COST.FIX N1** (optional January h
 ### 6.1 Point of no return
 There is **no hard point of no return**: every change has a rollback. Two **soft** points narrow the options:
 1. **S10 (holdings writer live).** From here a readers-only rollback is forbidden ([CR.R] M4), and a full rollback needs the COST data step (R0/R0b/R1/R2) before any old-code run. Its write cost is ≤ 2 writes per row of each header-less held month (≤ 8,800 rows per held fund-month at cap 88; typically 1–2 held months ≈ ≤ 35k writes): plan it on a day with headroom, or set the hold and run it the next UTC day — always before the next old-code run.
-2. **Sat 19 06:00Z (first back-fill with UIT links).** After it, the 4 UITs' exposure rows exist; the link rollback does not remove them ([UIT.R] N5); a separate reviewed DELETE would.
+2. **Tue 15 06:00Z (first back-fill with UIT links).** After it, the 4 UITs' exposure rows exist; the link rollback does not remove them ([UIT.R] N5); a separate reviewed DELETE would.
 
 ### 6.2 Full rollback order (to `November-2026` `/docs` + previous Workers + old cron)
 Run outside 05:50–07:10Z, the freeze windows and 04:00–05:00Z. Re-read each Worker's deployments list first.
@@ -606,25 +625,25 @@ Run outside 05:50–07:10Z, the freeze windows and 04:00–05:00Z. Re-read each 
 | `openfigi-status` snapshot rows in `ops_case_event` | append-only, ≤ 2/day, harmless ([SECURE §5]) |
 | 1.2.1 `proceeds_total` rows (only if #7b is skipped) | the old entities-api withholds the field ([BND.B] §4: inert while withheld) |
 | Registry / case audit events | the audit trail of what was applied and rolled back |
-| UIT exposure rows (if Sat 19 passed) | accepted by the Entities PL ([UIT.R] N5) |
+| UIT exposure rows (if Tue 15 06:00 passed) | accepted by the Entities PL ([UIT.R] N5) |
 | An open `sweep_stale` case | resolve in the console |
 
 ### 6.3 Pausing mid-way and the hold switch
 - **Safe stop points:** before S4 (nothing in the COST chain has run); after S10 (all Workers consistent).
-- **Between S4 and S10**, if the session must stop and cannot resume before **Sun 20 04:00Z**: set the hold ([COST §3]) —
+- **Between S4 and S10**, if the session must stop and cannot resume before **Sun 13 04:00Z**: set the hold ([COST §3]) the same day —
   `D1R "UPDATE holdings_pipeline_state SET value = 'true' WHERE key = 'hold_all_jobs' AND value = 'false'"` → `changes` 1. It holds **every job that checks the switch** (also enrich/expbf and entities-seed): clear it (`… SET value = 'false' WHERE key = 'hold_all_jobs' AND value = 'true'`) as soon as S10 is done or the chain is rolled back.
 - **Mid-way abort, by the last step reached:** roll back the steps done, in reverse order, using each step's rollback and the §6.2 constraints (trigger first; writer before readers; entities-api before the bond rows; Access before an old enrich; FIRDS switch with registry #5; Ops before Pages only if the new console must keep working).
 
 ### 6.4 Branch: the holdings chain cannot go today (S0.7/S0.8a SCAN, S0.8/S4 1d `ok` = 0, S4 delete `changes` ≠ N or failed hard gate, S10 deploy rejected) — **Founder call on the day**
-With the §0 order the Founder block (S1–S3, S8, S9, S11, S13) is already done when the holdings chain starts. If S0.7/S0.8a shows a SCAN or S0.8 shows 1d `ok` = 0, skip S8.4 (DAYS F2) in the Founder block. Options, in order of preference: (a) ship the readers (S5, S6) without the writer — correct with the old writer by design ([CR.R] M2) and it removes the live ≈ 1.9M-row exposure risk — plus the bond steps (S6b, S6c; independent of holdings), Pages, Ops, enrich, JOBS, Access; do **not** run the COST migration or DAYS F2 without the writer (and roll DAYS F2 back if applied); or (b) stop after S3 and re-plan. Holdings then stays on `b12dc029` (Sunday-only, positional cursor) until a new date.
+With the §0 order S1–S3, S8 and S9 are already done when the holdings chain starts (S11 and S13 run alongside S4–S5). If S0.7/S0.8a shows a SCAN or S0.8 shows 1d `ok` = 0, skip S8.4 (DAYS F2). Options, in order of preference: (a) ship the readers (S5, S6) without the writer — correct with the old writer by design ([CR.R] M2) and it removes the live ≈ 1.9M-row exposure risk — plus the bond steps (S6b, S6c; independent of holdings), Pages, Ops, enrich, JOBS, Access; do **not** run the COST migration or DAYS F2 without the writer (and roll DAYS F2 back if applied); or (b) stop after S3 and re-plan. Holdings then stays on `b12dc029` (Sunday-only, positional cursor) until a new date.
 
 ---
 
-## 7. Rehearsal checklist (Mon 7 – Sat 12 Dec; nothing touching D1 on Sunday) — no production writes
+## 7. Rehearsal checklist (Mon 7 – Fri 11 Dec; nothing touching D1 on Sunday) — no production writes
 
 Done: offline rehearsal (MA-DEC-REHEARSAL, Sun 6, `39b2c73`; R1, R2, R4, R5, R7, R11–R13 PASS, X1–X11) and the read-only online
-part (MA-DEC-REHEARSAL.ONLINE, Mon 7; R3, R6, R9, R10 — F1–F4). **Remaining: MA-DEC-REHEARSAL2 (Sat 12) on the release commit,
-and R8** (DML-1210-6).
+part (MA-DEC-REHEARSAL.ONLINE, Mon 7; R3, R6, R9, R10 — F1–F4). **Remaining: MA-DEC-REHEARSAL2 (Fri 11) on the release commit,
+and the DML-1211-6 (b) sign-in check (replaces R8)** (DML-1211-6).
 
 | # | Item | Pass |
 |---|---|---|
@@ -635,11 +654,11 @@ and R8** (DML-1210-6).
 | R5 | Every SQL file of S4, S6b, S7, S8 (incl. P7), S12 and the rollback files: syntax and guards **locally** — the node:sqlite tests (`hld-cost-migration` 17 tests at N = 6, 8, 9 + fail-closed cases; `hld-uit-link`; `jobs-registry-cases`; `registry-days-f2`; the bonds suite for `ptotal-*`). A throwaway remote D1 only if the Founder approves | all guards behave as the files' EXPECT lines |
 | R6 | EXPLAINs E1–E3 (S0.7), **E4/E5** (S0.8a, rendered with that day's N and pairs; [COSTFIX.R] N3) and **S7.1 P5** (X9) once in advance (0 rows read / ≈ 1 row; remote D1, so **not offline**; not Sunday). The lane may need the F4 Founder-run fallback | expected plans; P5 = the autoindex only |
 | R7 | LaunchAgent scripts: `bash -n` on `firds-seed-install.sh`, `entities-enrich-boost-install.sh`; `plutil -p` the current plists (old paths); the Mac's zone is `Europe/London`; `~/MeridianAtlas-work/ma-oct-002b/ops-ingest-keys.canonical-map.002b.json` exists (its 7-entry count is the Founder's check, R8; X8) | as stated |
-| R8 | Founder walk-through of §2 **in the §0 Thu 17 order**, timing the Founder block (target ≤ 3 h from 07:15Z) and the S14/S12 slot: dashboard access (GitHub Pages settings, Zero Trust app, Cloudflare D1 metrics), where `.env.holdings-run` is, `ingest-contract.mjs auth/validation` usage, the S11 commands, the S0.7 F4 fallback (running a read-only `EXPLAIN` in their own Terminal), **the 002b map's 7-entry count** (X8). Sat 12; decides whether 17 Dec holds (DML-1210-6) | done; timings noted |
-| R9 | Budget inputs: the Cloudflare D1 metrics page (Founder) for the last 7 days by weekday, plus the expbf heartbeats for **Tue 15 / Wed 16**; Thursday morning `W0`/`R0` pattern. **Not offline** | §4 gates still hold |
-| R10 | **Sun 13 Dec** holdings run (old code; read Mon 14, read-only D1) recorded as the comparison baseline (c ≈ 11, `partial` at the guard), with any new stranded month it left (→ N) | recorded |
+| R8 | **Replaced by the DML-1211-6 (b) sign-in check** (the timed walk-through is folded into the Saturday sitting). Checked items: dashboard access (GitHub Pages settings, Zero Trust app, Cloudflare D1 metrics), where `.env.holdings-run` is, `ingest-contract.mjs auth/validation` usage, the S11 commands, the S0.7 F4 fallback (running a read-only `EXPLAIN` in their own Terminal), **the 002b map's 7-entry count** (X8). Fri 11 evening; feeds the ≈ 21:00Z go/no-go (DML-1211-6) | done |
+| R9 | Budget inputs: the Cloudflare D1 metrics page (Founder) for the last 7 days by weekday, plus the expbf heartbeats for **Thu 10 / Fri 11**; a Saturday morning `W0`/`R0` pattern (Sat 5 Dec). **Not offline** | §4 gates still hold |
+| R10 | **Sun 6 Dec** holdings run (old code) recorded as the comparison baseline (c ≈ 11, `partial` at the guard), with any new stranded month it left (→ N) | recorded |
 | R11 | `$W whoami` scopes; `git push` rights; `jq` and `curl` available | ok |
-| R12 | This runbook v3 reviewed (MA-DEC-GOLIVE.PREP2.REVIEW) before Sat 12 | reviewed |
+| R12 | This runbook v3 reviewed (MA-DEC-GOLIVE.PREP2.REVIEW) before the 21:00Z go/no-go | reviewed |
 | R13 | **M1 dry check:** run each pre-check and post-check the lane will read (S4 1a–1d / 3a–3c with 3b rendered, S6b precondition / post-check, S7 P1–P5 / Q1–Q4, S8 JOBS + DAYS F2 post-checks, S12 pre/post) against a local node:sqlite copy in the form the lane will use (one statement per D1R; D1Q = comment-stripped whole file), and confirm every `EXPECT` row is visible; the S4.2 rendered delete and S6b apply show per-statement `changes` in the D1Q form | every EXPECT visible |
 
 ---

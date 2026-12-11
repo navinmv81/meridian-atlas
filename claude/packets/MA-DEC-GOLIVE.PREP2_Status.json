@@ -1,21 +1,21 @@
 {
   "packet": "MA-DEC-GOLIVE.PREP2",
   "title": "Release prep (stamp rel-20261217, docs) and runbook v3 for Thu 17 Dec — build only",
-  "state": "BLOCKED",
+  "state": "CLOSED",
   "phase": "BUILD",
-  "rev": 4,
+  "rev": 11,
   "owner": "Program Orchestrator (December Main Lane)",
   "lane": "LANE-DEC-ENG / Claude Code (fixed line, LANE_OPENER_v4)",
   "write_owner": "Engineering Lead",
   "control": {
-    "version": "v1",
-    "file": "MA-DEC-GOLIVE.PREP2_Control_v1.md",
-    "sha256": "b0688c3daface1a33544995e553bfa20e33cdfc10c2bb11ce8edd809bb2730c9"
+    "version": "v2",
+    "file": "MA-DEC-GOLIVE.PREP2_Control_v2.md",
+    "sha256": "ba3adeafba91012a7df41848358978184e5a485990c919914792620baa8a309a"
   },
   "task": {
-    "version": "v1",
-    "file": "MA-DEC-GOLIVE.PREP2_Task_v1.md",
-    "sha256": "2f76879ad8ba230dd6f28a959d5ecc24a8e0a4fcf7463aab826d240c99481e0a"
+    "version": "v2",
+    "file": "MA-DEC-GOLIVE.PREP2_Task_v2.md",
+    "sha256": "1a4cfdcf2fef451378833f61706aa36179085369bf91ccfe694a5daea2eb0426"
   },
   "run_profile": {
     "allowed_write_paths": [
@@ -44,7 +44,11 @@
       "claude/packets/MA-DEC-MATRIX_Report.md",
       "claude/packets/MA-DEC-MATRIX_Status.json",
       "claude/packets/MA-DEC-MATRIX_Task_v1.md",
-      "claude/packets/MA-DEC-RESTORE_Status.json"
+      "claude/packets/MA-DEC-RESTORE_Status.json",
+      "claude/packets/MA-DEC-GOLIVE.PREP2_Control_v2.md",
+      "claude/packets/MA-DEC-GOLIVE.PREP2_Task_v2.md",
+      "claude/packets/MA-DEC-GOLIVE.PREP2_Report_v1.md",
+      "App/Ops/tests/ops-secure.test.mjs"
     ],
     "allow_commits": true,
     "allow_push": true
@@ -56,13 +60,35 @@
     "bond release steps"
   ],
   "reviewer": "MA-DEC-GOLIVE.PREP2.REVIEW",
-  "next_gate": "Lane run (fixed line)",
+  "next_gate": null,
   "blocker": null,
   "review_needed": false,
   "usage_class": "medium",
-  "updated": "2026-12-11T06:49:03Z",
-  "updated_by": "dispatcher",
+  "updated": "2026-12-11T17:56:13Z",
+  "updated_by": "Main Lane",
   "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-11T08:21:00Z",
+    "words": "approve MA-DEC-GOLIVE.PREP2 v2",
+    "control_sha256": "ba3adeafba91012a7df41848358978184e5a485990c919914792620baa8a309a",
+    "task_sha256": "1a4cfdcf2fef451378833f61706aa36179085369bf91ccfe694a5daea2eb0426",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261211T082216Z-cec0",
+    "mode": "interactive",
+    "session_id": "d2307690-a7a5-46b2-aacc-0e260b778d64",
+    "started": "2026-12-11T08:22:16Z",
+    "ended_by_session": "d2307690-a7a5-46b2-aacc-0e260b778d64",
+    "ended": "2026-12-11T08:36:35Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-GOLIVE.PREP2_Report.md",
+    "report_sha256": "09aed654750c10a24999ad6ad97cdf91e04751cbe05ed6ff3fc813531f88528e"
+  },
+  "heartbeat": null,
+  "note": "v2 under DML-1211-3 after v1 BLOCKED at the COST gate.",
+  "previous_start_approval": {
     "by": "Founder",
     "at": "2026-12-10T22:18:00Z",
     "words": "approve MA-DEC-GOLIVE.PREP2",
@@ -70,19 +96,17 @@
     "task_sha256": "2f76879ad8ba230dd6f28a959d5ecc24a8e0a4fcf7463aab826d240c99481e0a",
     "recorded_by": "Main Lane"
   },
-  "lease": null,
-  "run": {
-    "run_id": "r-20261211T064334Z-886f",
-    "mode": "interactive",
-    "session_id": "026fa08b-714f-4a85-955c-5c1c7545a7d8",
-    "started": "2026-12-11T06:43:34Z",
-    "ended_by_session": "026fa08b-714f-4a85-955c-5c1c7545a7d8",
-    "ended": "2026-12-11T06:49:03Z",
-    "outcome": "BLOCKED",
-    "blocked_reason": "runbook change would need code — DML-1210-7 (3) data-driven S4.2 gate conflicts with the literal \"= 6\" guard in ma-dec-hld-cost-2-delete.sql (and the 1a/1c stop rule and hld-cost test pinned to 6)",
-    "report_file": "claude/packets/MA-DEC-GOLIVE.PREP2_Report.md",
-    "report_sha256": "8fce8ccf46d16a18bfaaed761592110be34b9440e7f728144b8b14ad5ae68f7f"
+  "main_lane_verification": {
+    "at": "2026-12-11T08:50:00Z",
+    "result": "HEAD=origin=397ff07 (parent af9b951); stamp files + docs/index.html + docs/ma-entities.js + runbook v3 (684 lines) + records; report 09aed654…; 0 D1; 5 Worker dry runs"
   },
-  "heartbeat": null,
-  "note": "Issued under DML-1210-7, for Fri 11."
+  "review": {
+    "by": "MA-DEC-GOLIVE.PREP2.REVIEW (v2, Sat 12)",
+    "verdict": "PASS_WITH_NOTES — nothing needs code",
+    "report_sha256_prefix": "c3d95491df48",
+    "must_fix": "MF-1 bond decision at S6c before S7/S10 with rollback rules; MF-2 Sat 12 date lines (§4.5); MF-3 single-sitting order (§4.1): S11/S13 by Founder in parallel with S4–S5; S14 kept Sat (gated); S12 → Mon 14",
+    "at": "2026-12-11T17:56:13Z"
+  },
+  "closed_at": "2026-12-11T17:56:13Z",
+  "outcome": "397ff07 reviewed PASS_WITH_NOTES; MF-1..3 → runbook v4 in MA-DEC-REHEARSAL2"
 }
