@@ -1,0 +1,72 @@
+{
+  "packet": "MA-DEC-MATRIX",
+  "title": "Data coverage and freshness matrix (run spec §8, AUD-04) — read-only",
+  "state": "CLOSED",
+  "phase": "REVIEW",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-ENG / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Analyst (one document + report)",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-MATRIX_Control_v1.md",
+    "sha256": "caadc806705dc9e6c90f752d2cd1247866a9aa5c5afed04a27cdc2bd5957fb29"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-MATRIX_Task_v1.md",
+    "sha256": "e5d13e400e9dfca6ee5a8c401aa9f09b1789af9f3d69cc8cab3a1c7007628355"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/MA-DEC-Coverage_Freshness_Matrix.md",
+      "claude/packets/MA-DEC-MATRIX_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "requirements": [
+    "Run spec §8",
+    "AUD-04"
+  ],
+  "reviewer": "Main Lane verification",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-10T19:45:44Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-10T06:44:00Z",
+    "words": "approve MA-DEC-MATRIX",
+    "control_sha256": "caadc806705dc9e6c90f752d2cd1247866a9aa5c5afed04a27cdc2bd5957fb29",
+    "task_sha256": "e5d13e400e9dfca6ee5a8c401aa9f09b1789af9f3d69cc8cab3a1c7007628355",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261210T193054Z-3597",
+    "mode": "interactive",
+    "session_id": "20bbc2d2-721f-4fa1-b594-b21a3296a0f0",
+    "started": "2026-12-10T19:30:54Z",
+    "ended_by_session": "20bbc2d2-721f-4fa1-b594-b21a3296a0f0",
+    "ended": "2026-12-10T19:40:04Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-MATRIX_Report.md",
+    "report_sha256": "c1eec2ae0a1eb4a75ebaff3a2fbcc0bb9671b81691dfc240bbed8fc603f493c8"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1210-1. Run after 07:10Z.",
+  "main_lane_verification": {
+    "at": "2026-12-10T19:45:44Z",
+    "result": "matrix a851bfdc… (166 lines) + report c1eec2ae…; 10,454 rows read 19:32–19:36Z, 0 written; HEAD unchanged 35bd82d"
+  },
+  "review": {
+    "by": "Main Lane verification",
+    "verdict": "DONE — 8 findings recorded",
+    "at": "2026-12-10T19:45:44Z"
+  },
+  "closed_at": "2026-12-10T19:45:44Z",
+  "outcome": "§8 matrix delivered; goes into v16; committed with the release records"
+}

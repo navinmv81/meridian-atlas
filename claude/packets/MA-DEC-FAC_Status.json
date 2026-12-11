@@ -1,0 +1,73 @@
+{
+  "packet": "MA-DEC-FAC",
+  "title": "Delivery factory friction: measurement and one proposal (FAC-01–03) — read-only",
+  "state": "CLOSED",
+  "phase": "REVIEW",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-REV / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Analyst (one document + report)",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-FAC_Control_v1.md",
+    "sha256": "d5ddf2613b4d8085c9fe4bf0c975861f6b833bfe8c9d33aef5f2076c91ea9236"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-FAC_Task_v1.md",
+    "sha256": "96dc81ad5e951d4a5392b187aa5b15cf59cfda0519ea3487cc7649e47f07196c"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/MA-DEC-Factory_Friction_Report.md",
+      "claude/packets/MA-DEC-FAC_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "requirements": [
+    "FAC-01",
+    "FAC-02",
+    "FAC-03"
+  ],
+  "reviewer": "Main Lane verification",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "light",
+  "updated": "2026-12-10T21:17:41Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-10T20:52:00Z",
+    "words": "approve MA-DEC-FAC",
+    "control_sha256": "d5ddf2613b4d8085c9fe4bf0c975861f6b833bfe8c9d33aef5f2076c91ea9236",
+    "task_sha256": "96dc81ad5e951d4a5392b187aa5b15cf59cfda0519ea3487cc7649e47f07196c",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261210T205251Z-6ff3",
+    "mode": "interactive",
+    "session_id": "20d370db-3628-4255-b3b0-6f6c5c6b24ac",
+    "started": "2026-12-10T20:52:51Z",
+    "ended_by_session": "20d370db-3628-4255-b3b0-6f6c5c6b24ac",
+    "ended": "2026-12-10T20:57:01Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-FAC_Report.md",
+    "report_sha256": "f17aebc73de758f4bc1bb276c6cdf404844dd00028395c14dd661bf396343059"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1210-4.",
+  "main_lane_verification": {
+    "at": "2026-12-10T21:17:41Z",
+    "result": "report doc cfb78263… (192 lines) + packet report f17aebc7…; records only; HEAD unchanged b92fdce"
+  },
+  "review": {
+    "by": "Main Lane verification",
+    "verdict": "DONE — FAC-01/02 measured; FAC-03 proposal for a January decision (Main Lane has no session-starting tool in this session: feasibility unverified)",
+    "at": "2026-12-10T21:17:41Z"
+  },
+  "closed_at": "2026-12-10T21:17:41Z",
+  "outcome": "Workstream H measured; proposal → January decision"
+}

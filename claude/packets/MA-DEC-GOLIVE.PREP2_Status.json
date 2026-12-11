@@ -1,0 +1,88 @@
+{
+  "packet": "MA-DEC-GOLIVE.PREP2",
+  "title": "Release prep (stamp rel-20261217, docs) and runbook v3 for Thu 17 Dec — build only",
+  "state": "BLOCKED",
+  "phase": "BUILD",
+  "rev": 4,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-ENG / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Engineering Lead",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-GOLIVE.PREP2_Control_v1.md",
+    "sha256": "b0688c3daface1a33544995e553bfa20e33cdfc10c2bb11ce8edd809bb2730c9"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-GOLIVE.PREP2_Task_v1.md",
+    "sha256": "2f76879ad8ba230dd6f28a959d5ecc24a8e0a4fcf7463aab826d240c99481e0a"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "App/index.html",
+      "App/Ops/src/console-page.js",
+      "App/Ops/tests/",
+      "docs/",
+      "claude/packets/MA-DEC-GOLIVE_Runbook.md",
+      "claude/packets/MA-DEC-GOLIVE.PREP2_Control_v1.md",
+      "claude/packets/MA-DEC-GOLIVE.PREP2_Task_v1.md",
+      "claude/packets/MA-DEC-GOLIVE.PREP2_Report.md",
+      "claude/December_Decisions_Log.md",
+      "claude/MA-DEC-Coverage_Freshness_Matrix.md",
+      "claude/MA-DEC-Factory_Friction_Report.md",
+      "claude/packets/MA-DEC-EXP.CAP.REVIEW_Control_v1.md",
+      "claude/packets/MA-DEC-EXP.CAP.REVIEW_Report.md",
+      "claude/packets/MA-DEC-EXP.CAP.REVIEW_Status.json",
+      "claude/packets/MA-DEC-EXP.CAP.REVIEW_Task_v1.md",
+      "claude/packets/MA-DEC-EXP.CAP_Report.md",
+      "claude/packets/MA-DEC-EXP.CAP_Status.json",
+      "claude/packets/MA-DEC-FAC_Control_v1.md",
+      "claude/packets/MA-DEC-FAC_Report.md",
+      "claude/packets/MA-DEC-FAC_Status.json",
+      "claude/packets/MA-DEC-FAC_Task_v1.md",
+      "claude/packets/MA-DEC-MATRIX_Control_v1.md",
+      "claude/packets/MA-DEC-MATRIX_Report.md",
+      "claude/packets/MA-DEC-MATRIX_Status.json",
+      "claude/packets/MA-DEC-MATRIX_Task_v1.md",
+      "claude/packets/MA-DEC-RESTORE_Status.json"
+    ],
+    "allow_commits": true,
+    "allow_push": true
+  },
+  "requirements": [
+    "DML-1210-7",
+    "REHEARSAL X1–X11",
+    "ONLINE F1/F4",
+    "bond release steps"
+  ],
+  "reviewer": "MA-DEC-GOLIVE.PREP2.REVIEW",
+  "next_gate": "Lane run (fixed line)",
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-11T06:49:03Z",
+  "updated_by": "dispatcher",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-10T22:18:00Z",
+    "words": "approve MA-DEC-GOLIVE.PREP2",
+    "control_sha256": "b0688c3daface1a33544995e553bfa20e33cdfc10c2bb11ce8edd809bb2730c9",
+    "task_sha256": "2f76879ad8ba230dd6f28a959d5ecc24a8e0a4fcf7463aab826d240c99481e0a",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261211T064334Z-886f",
+    "mode": "interactive",
+    "session_id": "026fa08b-714f-4a85-955c-5c1c7545a7d8",
+    "started": "2026-12-11T06:43:34Z",
+    "ended_by_session": "026fa08b-714f-4a85-955c-5c1c7545a7d8",
+    "ended": "2026-12-11T06:49:03Z",
+    "outcome": "BLOCKED",
+    "blocked_reason": "runbook change would need code — DML-1210-7 (3) data-driven S4.2 gate conflicts with the literal \"= 6\" guard in ma-dec-hld-cost-2-delete.sql (and the 1a/1c stop rule and hld-cost test pinned to 6)",
+    "report_file": "claude/packets/MA-DEC-GOLIVE.PREP2_Report.md",
+    "report_sha256": "8fce8ccf46d16a18bfaaed761592110be34b9440e7f728144b8b14ad5ae68f7f"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1210-7, for Fri 11."
+}

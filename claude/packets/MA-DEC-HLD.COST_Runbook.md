@@ -44,9 +44,9 @@ The review allows the migration before the readers (§6 "Order"), and this runbo
 | # | Step | Check before moving on |
 |---|---|---|
 | 0 | Confirm the release commit's suites are green. Confirm MA-DEC-HLD.COST.REVIEW passed. Re-read the rollback targets (§2). | — |
-| 1 | **Migration pre-check** — `ma-dec-hld-cost-1-precheck.sql` statements 1a, 1b, 1c, one `--command` each. **Keep the 1b JSON**: it is the header backup for rollback R3. | 1a = exactly AVEM 2026-05 · BND 2026-06 · BNDX 2026-07 · IGLB 2026-08 · MBB 2026-08 · ONEQ 2026-08, and 1c = exactly their 6 `offset_*` keys. **Anything else: STOP** (review M6). |
-| 2 | **Migration delete** — `ma-dec-hld-cost-2-delete.sql`. It is fail-closed: it deletes nothing unless the set still has exactly 6 members. | `meta.changes` = 6; `meta.rows_written` ≈ 18 |
-| 3 | **Migration post-check** — `ma-dec-hld-cost-3-postcheck.sql` (3a; 3b with the six pairs from 1a; 3c) | **HARD GATE (review R3, §10 condition 4):** 3a n = 0 **and** 3b n = 0, and 3c = the same 6 keys and values as 1c. Anything else: STOP — do not deploy any reader or the writer; the writer never deploys before this gate has passed. |
+| 1 | **Migration pre-check** — `ma-dec-hld-cost-1-precheck.sql` statements 1a, 1b, 1c, 1d, one `--command` each. **Keep the 1a and 1b JSON**: 1b is the header backup for rollback R3 (`{ROWS_FROM_1B}`), 1a gives step 3's pairs. | 1d `ok` = 1: every month in 1a has its `offset_<TICKER>_<YYYY-MM>` key in 1c and every key in 1c has its month in 1a (the set is read on the day — 8 after Sun 6 Dec, possibly more after Sun 13; MA-DEC-HLD.COST.FIX). Record **N** = 1d `n_headers`. **`ok` = 0: STOP** (review M6). |
+| 2 | **Migration delete** — `ma-dec-hld-cost-2-delete.sql` with `{N}` (all three) replaced by step 1's N. It is fail-closed: it deletes nothing unless the set still has exactly N members, each with its key, and there are exactly N `offset_*` keys. | `meta.changes` = N; `meta.rows_written` ≈ 3 × N |
+| 3 | **Migration post-check** — `ma-dec-hld-cost-3-postcheck.sql` (3a; 3b with `{PAIRS}` = the N pairs from 1a; 3c) | **HARD GATE (review R3, §10 condition 4):** 3a n = 0 **and** 3b n = 0, and 3c = the same N keys and values as 1c. Anything else: STOP — do not deploy any reader or the writer; the writer never deploys before this gate has passed. |
 | 4a | **Readers: meridian-proxy** — `wrangler deploy -c wrangler.toml` | `/api/etf-holdings-stored?symbol=SPY`: `report_month` = SPY's newest header month. `/api/etf-changes?symbol=QQQ`: `current_month` / `previous_month` are header months. `/api/etf-holdings-stored?symbol=MBB&month=2026-08` → 404. `/api/etf-exposure?stock=NVIDIA&meta=fc` twice: 200, the second with `x-exposure-cache: hit` (MA-DEC-ETF.EXPOSURE; a `miss` both times means the edge cache is absent — report it, do not roll back for it). |
 | 4b | **Readers: meridian-entities-api** — `wrangler deploy -c wrangler-entities-api.toml`. `EXP_CACHE_GEN` is `g4`, so the edge cache starts cold. | `/api/exposure/etf/SPY` → 200; `newest_stored_month` is the same as or later than before the deploy (note the before value first) |
 | 5 | **Writer: meridian-holdings** — `wrangler deploy -c wrangler-holdings.toml` (cursor fix + COST). Clear `hold_all_jobs` if step 0 set it. | `deployments list` shows the new version at 100% |
@@ -65,7 +65,7 @@ The release packet runs these in this order and records each result. **The revie
 1. **R1 closed** — this runbook §4 and `ma-dec-hld-cost-rollback.sql` carry R0b and the union (done by MA-DEC-ETF.EXPOSURE). EXPLAIN R0b live before using it (0 rows read).
 2. **Re-read the rollback targets** (§2, step 0). meridian-holdings is still `b12dc029…` (pre-cursor-fix), or STOP.
 3. **Hold holdings from step 1 to step 5** (§3 above): `hold_all_jobs` = `'true'`, or a recorded confirmation that no `/run` caller is active, the boost LaunchAgent included (N5). Run on a non-Sunday, outside 04:00–05:00Z, 06:00Z and the freeze windows.
-4. **Migration, then the hard gate:** 1a/1c are exactly the expected set → step 2 `changes` = 6 → **3a = 0 and 3b = 0** (3c = 1c). The writer deploys only after this gate (R3).
+4. **Migration, then the hard gate:** 1d `ok` = 1 (1a and 1c match one to one; N recorded) → step 2 `changes` = N → **3a = 0 and 3b = 0** (3c = 1c). The writer deploys only after this gate (R3).
 5. **Order: migration → meridian-proxy → meridian-entities-api → meridian-holdings** (steps 1–3, 4a, 4b, 5). **Never roll back the readers alone while the new writer is live (M4)** — §4.
 6. **13/14 Dec checks** — §5, including `per_etf w / rows ≈ 9.0` for fresh months and R-EXP1 `newest_stored_month` recorded **before and after** for the sampled funds (never earlier).
 7. Open the follow-up for R2 (resume offset from the stored row count) — not a gate.
@@ -94,7 +94,7 @@ The release packet runs these in this order and records each result. **The revie
 | P1 / P3 / P6 months = header months | For 5 sampled funds, compare `/api/etf-holdings-stored`, `/api/etf-changes` and `/api/etf-overlap` months with the newest header month that has complete rows | equal |
 | Writes | heartbeat `writes_today` (and `writes_today_after`) | < 80,000 including the legacy sweep and the first-chunk deletes now counted (N4) |
 | c (writes per holding) (review §10 condition 6) | heartbeat `per_etf` `w` / that fund's rows inserted this run, for every fresh full month in the run; record each ratio | ≈ 9.0 (build measurement: 9.003 at 1,000 rows, 9.001 at 3,000 rows; old writer 11.0) |
-| Legacy months | Any of the 6 key months resumed this run | that month is all `'complete'` and has a header |
+| Legacy months | Any of the N key months resumed this run | that month is all `'complete'` and has a header |
 
 ## 6. Calendar note (review item 19, N6 — no change in this release)
 

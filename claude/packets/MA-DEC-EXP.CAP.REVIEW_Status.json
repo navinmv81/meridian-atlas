@@ -1,0 +1,65 @@
+{
+  "packet": "MA-DEC-EXP.CAP.REVIEW",
+  "title": "Independent light review of 35bd82d (plain reason for over-cap funds)",
+  "state": "CLOSED",
+  "phase": "REVIEW",
+  "rev": 6,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-REV / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Reviewer (report only)",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-EXP.CAP.REVIEW_Control_v1.md",
+    "sha256": "58cec26b38d81a8c97d6c12fb3a1d26e062c0812900b1603cd0f33d01ab825de"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-EXP.CAP.REVIEW_Task_v1.md",
+    "sha256": "8af539a175a1c08fb2deddff884f4206e2613e60b9773cecc40d1d7f35e689df"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-EXP.CAP.REVIEW_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "requirements": [
+    "Review of MA-DEC-EXP.CAP"
+  ],
+  "reviewer": "Main Lane verification",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "light",
+  "updated": "2026-12-10T06:44:17Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-09T20:28:00Z",
+    "words": "approve MA-DEC-EXP.CAP.REVIEW",
+    "control_sha256": "58cec26b38d81a8c97d6c12fb3a1d26e062c0812900b1603cd0f33d01ab825de",
+    "task_sha256": "8af539a175a1c08fb2deddff884f4206e2613e60b9773cecc40d1d7f35e689df",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261210T064112Z-f4d4",
+    "mode": "interactive",
+    "session_id": "eb1091b1-eac6-4869-a2ea-018d3ba1fbb9",
+    "started": "2026-12-10T06:41:12Z",
+    "ended_by_session": "eb1091b1-eac6-4869-a2ea-018d3ba1fbb9",
+    "ended": "2026-12-10T06:42:43Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-EXP.CAP.REVIEW_Report.md",
+    "report_sha256": "1de93449f66add7074e06178a903472d75ecfeeb293c17ff4d3c9308d1d23e92"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1209-5.",
+  "main_lane_verification": {
+    "at": "2026-12-10T06:44:17Z",
+    "result": "report only; HEAD unchanged 35bd82d"
+  },
+  "closed_at": "2026-12-10T06:44:17Z",
+  "outcome": "PASS_WITH_NOTES"
+}

@@ -1,0 +1,79 @@
+{
+  "packet": "MA-DEC-EXP.CAP",
+  "title": "One plain reason for funds over the look-through caps (EXP-D2) — front end only",
+  "state": "CLOSED",
+  "phase": "BUILD",
+  "rev": 7,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-ENG / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Engineering Lead",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-EXP.CAP_Control_v1.md",
+    "sha256": "bdafc2fa612f63bd16114d901815f1b6a33eb81aa93009a1678fba3a9e04dff6"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-EXP.CAP_Task_v1.md",
+    "sha256": "b1465d1b9fdb57dacb742550fe55a739aa643758966fd6c7bd12ab8f0c85df23"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "App/ma-entities.js",
+      "App/Corporate Atlas/tests/",
+      "claude/packets/MA-DEC-EXP.CAP_Control_v1.md",
+      "claude/packets/MA-DEC-EXP.CAP_Task_v1.md",
+      "claude/packets/MA-DEC-EXP.CAP_Report.md",
+      "claude/December_Decisions_Log.md",
+      "claude/Release_Ledger_December_2026.md",
+      "claude/packets/MA-DEC-EXP.DUP.APPLY_Status.json"
+    ],
+    "allow_commits": true,
+    "allow_push": true
+  },
+  "requirements": [
+    "EXP-D2"
+  ],
+  "reviewer": "MA-DEC-EXP.CAP.REVIEW",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "light",
+  "updated": "2026-12-10T06:44:17Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-09T20:10:00Z",
+    "words": "approve MA-DEC-EXP.CAP",
+    "control_sha256": "bdafc2fa612f63bd16114d901815f1b6a33eb81aa93009a1678fba3a9e04dff6",
+    "task_sha256": "b1465d1b9fdb57dacb742550fe55a739aa643758966fd6c7bd12ab8f0c85df23",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261209T201239Z-aaac",
+    "mode": "interactive",
+    "session_id": "90b6c736-3691-4c6e-b9b8-0feaa5249115",
+    "started": "2026-12-09T20:12:39Z",
+    "ended_by_session": "90b6c736-3691-4c6e-b9b8-0feaa5249115",
+    "ended": "2026-12-09T20:16:28Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-EXP.CAP_Report.md",
+    "report_sha256": "91ae439d2140720dedccaf520c3bedff19dfad212c0fb16ca31548e60ece3d3a"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1209-4.",
+  "main_lane_verification": {
+    "at": "2026-12-09T20:30:00Z",
+    "result": "HEAD=origin=35bd82d (parent db868c7); ma-entities.js + exp-cap test + exp-ui test + records, in scope; report 91ae439d…; no D1; nothing deployed"
+  },
+  "review": {
+    "by": "MA-DEC-EXP.CAP.REVIEW",
+    "verdict": "PASS_WITH_NOTES",
+    "report_sha256_prefix": "1de93449f66a",
+    "notes": "N1 chip repeats ticker (cosmetic); N2 VXUS numbers → January",
+    "at": "2026-12-10T06:44:17Z"
+  },
+  "closed_at": "2026-12-10T06:44:17Z",
+  "outcome": "35bd82d reviewed PASS_WITH_NOTES; ships 17 Dec"
+}

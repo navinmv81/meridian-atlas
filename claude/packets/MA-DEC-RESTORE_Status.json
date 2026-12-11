@@ -1,0 +1,80 @@
+{
+  "packet": "MA-DEC-RESTORE",
+  "title": "D1 restore drill on a throwaway database (AUD-05)",
+  "state": "CLOSED",
+  "phase": "BUILD",
+  "rev": 9,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-OPS / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Ops lead (throwaway database only)",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-RESTORE_Control_v1.md",
+    "sha256": "f8fd031cbde35800347ae7f9a0727426bd20ee6a255961ca029276cca0e5f90e"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-RESTORE_Task_v1.md",
+    "sha256": "aabdf1634a13f6ee07da6b1cfc29fe65092be0f100f5eab85174ee0b93fa9001"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/MA-DEC-D1_Restore_Runbook.md",
+      "claude/packets/MA-DEC-RESTORE_Report.md",
+      "claude/packets/MA-DEC-RESTORE_Control_v1.md",
+      "claude/packets/MA-DEC-RESTORE_Task_v1.md"
+    ],
+    "allow_commits": true,
+    "allow_push": true
+  },
+  "requirements": [
+    "AUD-05"
+  ],
+  "reviewer": "Main Lane verification",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-10T20:50:26Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-10T20:26:00Z",
+    "words": "approve MA-DEC-RESTORE",
+    "includes": "create and delete throwaway D1 database meridian-restore-drill-20261211",
+    "control_sha256": "f8fd031cbde35800347ae7f9a0727426bd20ee6a255961ca029276cca0e5f90e",
+    "task_sha256": "aabdf1634a13f6ee07da6b1cfc29fe65092be0f100f5eab85174ee0b93fa9001",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261210T202640Z-17df",
+    "mode": "interactive",
+    "session_id": "f8a19d46-4391-4284-acdd-8b379923eb40",
+    "started": "2026-12-10T20:26:40Z",
+    "ended_by_session": "f8a19d46-4391-4284-acdd-8b379923eb40",
+    "ended": "2026-12-10T20:31:38Z",
+    "outcome": "BLOCKED",
+    "blocked_reason": "push refused — GitHub authentication failed (osxkeychain credential invalid); drill complete, commit local only, Founder must re-authenticate and push December-2026",
+    "report_file": "claude/packets/MA-DEC-RESTORE_Report.md",
+    "report_sha256": "acf1f11f653ee3a0d1b4c2d18e8d3c74adf0d15604ea3b13ca398986555f1629"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1210-2.",
+  "main_lane_correction": {
+    "at": "2026-12-10T20:50:26Z",
+    "by": "Main Lane",
+    "reason": "Run blocked only at the final push: the Founder's GitHub classic token had expired that day. Drill, clean-up, runbook and report were complete in local commit b92fdce. Founder regenerated the token, cleared the keychain entry and pushed at ≈20:50Z; origin = b92fdce verified. Moved BLOCKED → READY → EXECUTING → REVIEW_NEEDED → APPROVED → CLOSED by hand (as DML-1204-2)."
+  },
+  "main_lane_verification": {
+    "at": "2026-12-10T20:50:26Z",
+    "result": "origin=b92fdce (parent 35bd82d); 4 allowed files; report acf1f11f…; meridian-etf reads only (~4,480), 0 writes, 0 restores; throwaway 3,275 writes, deleted (d1 list shows only meridian-etf)"
+  },
+  "review": {
+    "by": "Main Lane verification",
+    "verdict": "PASS — restore 2.5 s byte-identical; export/import byte-identical; runbook written",
+    "at": "2026-12-10T20:50:26Z"
+  },
+  "closed_at": "2026-12-10T20:50:26Z",
+  "outcome": "AUD-05 drill passed; runbook claude/MA-DEC-D1_Restore_Runbook.md"
+}
