@@ -1,0 +1,81 @@
+{
+  "packet": "MA-DEC-GOLIVE",
+  "title": "The single December release — Saturday 12 Dec (runbook v4 @ 1d58e8f)",
+  "state": "BLOCKED",
+  "phase": "BUILD",
+  "rev": 10,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-GOLIVE / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Go-live lane — production",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-GOLIVE_Control_v1.md",
+    "sha256": "b3ca28d020a4c51cebbbbf25ef45b1d97f9452e32a5ed7bf07006f91b3d8f888"
+  },
+  "task": {
+    "version": "v2",
+    "file": "MA-DEC-GOLIVE_Task_v2.md",
+    "sha256": "995d577c178e87bdeb484b1c2e7cf9c1314e59ffd6199b542d58ad3d583c1ffc"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/Release_Ledger_December_2026.md",
+      "CLAUDE.md",
+      "claude/packets/MA-DEC-GOLIVE_Report.md",
+      "claude/packets/MA-DEC-GOLIVE_Control_v1.md",
+      "claude/packets/MA-DEC-GOLIVE_Task_v1.md",
+      "claude/December_Decisions_Log.md",
+      "claude/packets/MA-DEC-REHEARSAL2_Report.md",
+      "claude/packets/MA-DEC-REHEARSAL2_Status.json",
+      "claude/packets/MA-DEC-GOLIVE_Task_v2.md",
+      "claude/packets/MA-DEC-GOLIVE_Report_stop1.md"
+    ],
+    "allow_commits": true,
+    "allow_push": true
+  },
+  "requirements": [
+    "DML-1204-5",
+    "DML-1206-12",
+    "DML-1211-6/-8/-9"
+  ],
+  "reviewer": "Main Lane verification",
+  "next_gate": "Re-issue after ETF.CHANGES + runbook v5",
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "heavy",
+  "updated": "2026-12-12T09:30:00Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-12T08:38:00Z",
+    "words": "approve MA-DEC-GOLIVE v2",
+    "meaning": "release approval (re-given for Task v2 after the pin error; DML-1211-11, DML-1212-1) — Sat 12 Dec, Founder present",
+    "control_sha256": "b3ca28d020a4c51cebbbbf25ef45b1d97f9452e32a5ed7bf07006f91b3d8f888",
+    "task_sha256": "995d577c178e87bdeb484b1c2e7cf9c1314e59ffd6199b542d58ad3d583c1ffc",
+    "recorded_by": "Main Lane (Status only — Decisions Log is pinned until the run ends)"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261212T083917Z-641b",
+    "mode": "interactive",
+    "session_id": "6c8c70c7-6a8a-4f13-89af-d225f3adc8ef",
+    "started": "2026-12-12T08:39:17Z",
+    "ended_by_session": "6c8c70c7-6a8a-4f13-89af-d225f3adc8ef",
+    "ended": "2026-12-12T09:17:53Z",
+    "outcome": "BLOCKED",
+    "blocked_reason": "D1 daily read limit exhausted at ≈09:14 London by /api/etf-changes (pre-existing); no production change made",
+    "report_file": "claude/packets/MA-DEC-GOLIVE_Report.md",
+    "report_sha256": "8c953cc2232e61d7b27411013b928313994c3867007bf669d1247fc7cb5f707f"
+  },
+  "heartbeat": null,
+  "note": "Run 2 BLOCKED 12 Dec: D1 read limit exhausted by the run's own S0.10 /api/etf-changes calls (DML-1212-2). No production change. Release to be re-planned after MA-DEC-ETF.CHANGES (DML-1212-3).",
+  "previous_start_approval": {
+    "by": "Founder",
+    "at": "2026-12-11T18:39:00Z",
+    "words": "approve MA-DEC-GOLIVE",
+    "meaning": "release approval for the single December release, Sat 12 Dec from ≈ 08:45Z, Founder present (DML-1204-5, DML-1211-6/-8/-9/-10)",
+    "control_sha256": "b3ca28d020a4c51cebbbbf25ef45b1d97f9452e32a5ed7bf07006f91b3d8f888",
+    "task_sha256": "0b851600e48e9986322cd16af0fff7b913a3fd6d967f09c3db8241f6ec291c87",
+    "recorded_by": "Main Lane"
+  }
+}

@@ -29,6 +29,133 @@ const COMPLETE_MONTHS_SQL = `
     AND EXISTS (SELECT 1 FROM fund_holdings_monthly f
                 WHERE f.snapshot_status = 'complete' AND f.series_id = s.series_id AND f.report_month = s.report_month)
   ORDER BY s.report_month DESC LIMIT ?`;
+
+// MA-DEC-ETF.CHANGES (DML-1212-3): /api/etf-changes, /api/etf-overlap and /api/etf-compare compare fund-months with
+// ONE statement per call that reads each month's rows once. The old statements matched rows with a cross-column OR
+// (CUSIP or name) inside a correlated NOT EXISTS / self-JOIN, which no index serves, so each call read
+// rows(A) × rows(B) (≈ 78M rows per /api/etf-changes call on BND, 12 Dec). Here each month is a MATERIALIZED CTE
+// read from idx_holdings_series_month (series_id, report_month); the CUSIP match and the name match are separate
+// equality joins / NOT IN sets over those CTEs (pairs are MATERIALIZED so the planner never trades a sort for a
+// nested scan of a month); every list is ranked in the CTEs. Matching and the answers are those
+// of 1d58e8f, including its tie rules: rows come from the index in id order, ORDER BY … LIMIT keeps ties in that
+// order, ORDER BY after a GROUP BY puts ties in descending group-key order (NULL last), a GROUP BY without min/max takes bare columns from the group's first row, and the weight-change GROUP BY
+// takes them from the first row reaching the group's MAX(p.weight_pct) (its last min/max aggregate). The fixture
+// test proves byte-identical JSON against 1d58e8f (tests/etf-changes.test.mjs).
+// Guard: each month CTE stops at DIFF_MAX_ROWS + 1 rows, so one call never reads more than that per month; a month
+// over DIFF_MAX_ROWS is not compared (too_large + plain reason, existing fields kept). 20,000 is above the largest
+// fund served (BND ≈ 17.4k) and measured on the fixture (report §3).
+const DIFF_MAX_ROWS = 20000;
+const DIFF_COLS = 'id, security_name, cusip, security_ticker, weight_pct, position_value, asset_cat, issuer_country';
+const diffMonth = (name, series, month, limit) =>
+  `${name} AS MATERIALIZED (SELECT ${DIFF_COLS} FROM fund_holdings_monthly WHERE series_id = ${series} AND report_month = ${month} LIMIT ${limit})`;
+// Pairs (x from month X, y from month Y) matched by CUSIP when x's CUSIP is usable, else by name. `bad` lists the
+// CUSIP values that are not usable for the route (1d58e8f: changes treats '' as a CUSIP, overlap/compare do not).
+const diffPairs = (x, y, bad, extra = '') => `
+  SELECT x.id AS xid, y.id AS yid, x.security_name, x.cusip, x.security_ticker, x.weight_pct AS xw, y.weight_pct AS yw,
+         x.asset_cat, x.issuer_country
+  FROM ${x} x JOIN ${y} y ON y.cusip = x.cusip
+  WHERE x.cusip IS NOT NULL AND x.cusip NOT IN (${bad})${extra}
+  UNION ALL
+  SELECT x.id, y.id, x.security_name, x.cusip, x.security_ticker, x.weight_pct, y.weight_pct, x.asset_cat, x.issuer_country
+  FROM ${x} x JOIN ${y} y ON y.security_name = x.security_name
+  WHERE (x.cusip IS NULL OR x.cusip IN (${bad}))${extra}`;
+const DIFF_POS_W = ' AND x.weight_pct > 0 AND y.weight_pct > 0';
+// Rows of `x` with no row in `y` (1d58e8f: NOT EXISTS y.cusip = x.cusip OR (y.cusip IS NULL AND y.security_name = x.security_name)).
+const diffOnlyIn = (x, y) => `
+  (x.cusip IS NULL OR x.cusip NOT IN (SELECT cusip FROM ${y} WHERE cusip IS NOT NULL))
+  AND (x.security_name IS NULL OR x.security_name NOT IN (SELECT security_name FROM ${y} WHERE cusip IS NULL AND security_name IS NOT NULL))`;
+const diffTooLarge = (what, n) => `${what} has more than ${DIFF_MAX_ROWS.toLocaleString('en-US')} holdings in a month${n ? ` (${n})` : ''} — too many to compare here.`;
+
+// /api/etf-changes: params ?1 series, ?2 current month, ?3 previous month, ?4 limit+1, ?5 limit.
+// Rows: k 'n' new / 'x' exited / 'w' weight change, o = rank; k 'z' a = rows(current), b = rows(previous) (capped).
+const CHANGES_SQL = `
+WITH ${diffMonth('cur', '?1', '?2', '?4')},
+     ${diffMonth('prv', '?1', '?3', '?4')},
+pairs AS MATERIALIZED (${diffPairs('cur', 'prv', "'000000000'")}),
+wc AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY security_name ORDER BY yw DESC, xid, yid) AS r,
+              MAX(cusip) OVER g AS mc, MAX(xw) OVER g AS mxw, MAX(yw) OVER g AS myw
+       FROM pairs WHERE ABS(xw - yw) > 0.01 WINDOW g AS (PARTITION BY security_name)),
+fits AS (SELECT (SELECT COUNT(*) FROM cur) <= ?5 AND (SELECT COUNT(*) FROM prv) <= ?5 AS ok)
+SELECT * FROM (SELECT 'n' AS k, ROW_NUMBER() OVER (ORDER BY x.weight_pct DESC, x.id) AS o, x.security_name, x.cusip,
+                      x.security_ticker, x.weight_pct AS a, NULL AS b, NULL AS d, x.position_value, x.asset_cat
+               FROM cur x WHERE (SELECT ok FROM fits) AND ${diffOnlyIn('cur', 'prv')}) WHERE o <= 50
+UNION ALL
+SELECT * FROM (SELECT 'x', ROW_NUMBER() OVER (ORDER BY x.weight_pct DESC, x.id) AS o, x.security_name, x.cusip,
+                      x.security_ticker, x.weight_pct, NULL, NULL, x.position_value, x.asset_cat
+               FROM prv x WHERE (SELECT ok FROM fits) AND ${diffOnlyIn('prv', 'cur')}) WHERE o <= 50
+UNION ALL
+SELECT * FROM (SELECT 'w', ROW_NUMBER() OVER (ORDER BY ABS(mxw - myw) DESC, security_name DESC) AS o, security_name, mc,
+                      security_ticker, xw, yw, xw - yw, NULL, asset_cat
+               FROM wc WHERE r = 1 AND (SELECT ok FROM fits)) WHERE o <= 20
+UNION ALL
+SELECT 'z', 0, NULL, NULL, NULL, (SELECT COUNT(*) FROM cur), (SELECT COUNT(*) FROM prv), NULL, NULL, NULL`;
+
+// Country overlap (1d58e8f): per country, SUM over every (a, b) pair of a.weight_pct — i.e. each a row's weight times
+// the number of b rows in that country. Done here without the pairs: Σ a.weight_pct × n(b). To keep 1d58e8f's numbers
+// to the last bit, each weight is split (Veltkamp, 2^15 + 1) into a 38-bit high and a short low part, so every
+// product with n ≤ DIFF_MAX_ROWS + 1 < 2^15 is exact and SUM (Kahan–Babuška–Neumaier) rounds the exact total, as
+// SUM over the pairs did.
+const diffCountrySum = (h, n) => {
+  const hi = 'x.weight_pct * 32769.0 - (x.weight_pct * 32769.0 - x.weight_pct)';
+  return `SELECT c, SUM(v) AS w FROM (
+      SELECT x.issuer_country AS c, (${hi}) * ${n}.n AS v FROM ${h} x JOIN ${n} ON ${n}.c = x.issuer_country
+      UNION ALL
+      SELECT x.issuer_country, (x.weight_pct - (${hi})) * ${n}.n FROM ${h} x JOIN ${n} ON ${n}.c = x.issuer_country)
+    GROUP BY c`;
+};
+
+// /api/etf-overlap: params ?1 series A, ?2 month A, ?3 series B, ?4 month B, ?5 limit+1, ?6 limit.
+// Rows: k 's' shared (o rank), 'c' country (o rank), 'z' a/b = SUM(weight_pct > 0) of A/B, d/e = rows(A)/rows(B).
+const OVERLAP_SQL = `
+WITH ${diffMonth('ha', '?1', '?2', '?5')},
+     ${diffMonth('hb', '?3', '?4', '?5')},
+pairs AS MATERIALIZED (${diffPairs('ha', 'hb', "'000000000', ''", DIFF_POS_W)}),
+sh AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY security_name ORDER BY xid, yid) AS r FROM pairs),
+na AS (SELECT issuer_country AS c, COUNT(*) AS n FROM ha WHERE issuer_country IS NOT NULL GROUP BY issuer_country),
+nb AS (SELECT issuer_country AS c, COUNT(*) AS n FROM hb WHERE issuer_country IS NOT NULL GROUP BY issuer_country),
+ca AS (${diffCountrySum('ha', 'nb')}),
+cb AS (${diffCountrySum('hb', 'na')}),
+fits AS (SELECT (SELECT COUNT(*) FROM ha) <= ?6 AND (SELECT COUNT(*) FROM hb) <= ?6 AS ok)
+SELECT * FROM (SELECT 's' AS k, ROW_NUMBER() OVER (ORDER BY MIN(xw, yw) DESC, security_name DESC) AS o, security_name, cusip,
+                      security_ticker, xw AS a, yw AS b, MIN(xw, yw) AS d, NULL AS e, asset_cat, issuer_country
+               FROM sh WHERE r = 1 AND (SELECT ok FROM fits)) WHERE o <= 100
+UNION ALL
+SELECT * FROM (SELECT 'c', ROW_NUMBER() OVER (ORDER BY ca.w + cb.w DESC, ca.c DESC) AS o, ca.c, NULL, NULL, ca.w, cb.w, NULL, NULL, NULL, NULL
+               FROM ca JOIN cb ON cb.c = ca.c WHERE (SELECT ok FROM fits)) WHERE o <= 10
+UNION ALL
+SELECT 'z', 0, NULL, NULL, NULL, (SELECT SUM(weight_pct) FROM ha WHERE weight_pct > 0), (SELECT SUM(weight_pct) FROM hb WHERE weight_pct > 0),
+       (SELECT COUNT(*) FROM ha), (SELECT COUNT(*) FROM hb), NULL, NULL`;
+
+// /api/etf-compare: funds = [{ i, series, month }] (only funds with a served month). Params: per fund series, month;
+// then limit+1, limit. Rows: k 't' top10 / 'c' countries / 'k' concentration / 'z' rows for fund f; 'p' overlap f×g.
+function compareSql(funds) {
+  const P = (n) => `?${n}`;
+  const lim1 = P(2 * funds.length + 1), lim = P(2 * funds.length + 2);
+  const h = (f) => `h${f.i}`;
+  const fits = (f) => `(SELECT COUNT(*) FROM ${h(f)}) <= ${lim}`;
+  const ctes = funds.map((f, j) => diffMonth(h(f), P(2 * j + 1), P(2 * j + 2), lim1));
+  const parts = [];
+  for (const f of funds) {
+    parts.push(`SELECT * FROM (SELECT 't' AS k, ${f.i} AS f, NULL AS g, ROW_NUMBER() OVER (ORDER BY weight_pct DESC, id) AS o,
+        security_name AS s1, security_ticker AS s2, cusip AS s3, asset_cat AS s4, weight_pct AS n1, NULL AS n2, NULL AS n3
+        FROM ${h(f)} WHERE ${fits(f)}) WHERE o <= 10`);
+    parts.push(`SELECT * FROM (SELECT 'c', ${f.i}, NULL, ROW_NUMBER() OVER (ORDER BY SUM(weight_pct) DESC, issuer_country DESC) AS o,
+        issuer_country, NULL, NULL, NULL, SUM(weight_pct), NULL, NULL
+        FROM ${h(f)} WHERE issuer_country IS NOT NULL AND ${fits(f)} GROUP BY issuer_country) WHERE o <= 5`);
+    parts.push(`SELECT 'k', ${f.i}, NULL, 0, NULL, NULL, NULL, NULL, SUM(CASE WHEN rn <= 10 THEN weight_pct ELSE 0 END), MAX(weight_pct), COUNT(*)
+        FROM (SELECT weight_pct, ROW_NUMBER() OVER (ORDER BY weight_pct DESC) AS rn FROM ${h(f)} WHERE weight_pct > 0 AND ${fits(f)})`);
+    parts.push(`SELECT 'z', ${f.i}, NULL, 0, NULL, NULL, NULL, NULL, (SELECT COUNT(*) FROM ${h(f)}), NULL, NULL`);
+  }
+  for (let a = 0; a < funds.length; a++) for (let b = a + 1; b < funds.length; b++) {
+    const fa = funds[a], fb = funds[b], pr = `p${fa.i}${fb.i}`;
+    ctes.push(`${pr} AS MATERIALIZED (${diffPairs(h(fa), h(fb), "'000000000', ''", DIFF_POS_W)})`);
+    // SUM in 1d58e8f's pair order (a.id, b.id): a window SUM over that order adds the same terms in the same order.
+    parts.push(`SELECT 'p', ${fa.i}, ${fb.i}, 0, NULL, NULL, NULL, NULL,
+        (SELECT s FROM (SELECT SUM(MIN(xw, yw)) OVER (ORDER BY xid, yid ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS s
+                        FROM ${pr} WHERE ${fits(fa)} AND ${fits(fb)}) LIMIT 1), NULL, NULL`);
+  }
+  return { sql: `WITH ${ctes.join(',\n     ')}\n${parts.join('\nUNION ALL\n')}`, params: [...funds.flatMap((f) => [f.series, f.month]), DIFF_MAX_ROWS + 1, DIFF_MAX_ROWS] };
+}
 /**
  * Builds meta.freshness and meta.coverage for a single ETF.
  * No additional D1 queries — all inputs come from fields already fetched.
@@ -710,69 +837,28 @@ export default {
         const currentMonth  = monthList[0];
         const previousMonth = monthList[1];
 
-        const newPositions = await env.DB.prepare(`
-          SELECT c.security_name, c.cusip, c.security_ticker,
-                 c.weight_pct, c.position_value, c.asset_cat
-          FROM fund_holdings_monthly c
-          WHERE c.series_id = ? AND c.report_month = ?
-            AND NOT EXISTS (
-              SELECT 1 FROM fund_holdings_monthly p
-              WHERE p.series_id = c.series_id
-                AND p.report_month = ?
-                AND (p.cusip = c.cusip OR (p.cusip IS NULL AND p.security_name = c.security_name))
-            )
-          ORDER BY c.weight_pct DESC
-          LIMIT 50
-        `).bind(etfRow.series_id, currentMonth, previousMonth).all();
-
-        const exitedPositions = await env.DB.prepare(`
-          SELECT p.security_name, p.cusip, p.security_ticker,
-                 p.weight_pct as prev_weight, p.position_value, p.asset_cat
-          FROM fund_holdings_monthly p
-          WHERE p.series_id = ? AND p.report_month = ?
-            AND NOT EXISTS (
-              SELECT 1 FROM fund_holdings_monthly c
-              WHERE c.series_id = p.series_id
-                AND c.report_month = ?
-                AND (c.cusip = p.cusip OR (c.cusip IS NULL AND c.security_name = p.security_name))
-            )
-          ORDER BY p.weight_pct DESC
-          LIMIT 50
-        `).bind(etfRow.series_id, previousMonth, currentMonth).all();
-
-        const weightChanges = await env.DB.prepare(`
-          SELECT
-            c.security_name,
-            MAX(c.cusip) as cusip,
-            c.security_ticker,
-            c.weight_pct as current_weight,
-            p.weight_pct as prev_weight,
-            (c.weight_pct - p.weight_pct) as weight_change,
-            c.asset_cat
-          FROM fund_holdings_monthly c
-          JOIN fund_holdings_monthly p
-            ON p.series_id = c.series_id
-            AND p.report_month = ?
-            AND (
-              (c.cusip = p.cusip AND c.cusip != '000000000' AND c.cusip IS NOT NULL)
-              OR (c.security_name = p.security_name AND (c.cusip = '000000000' OR c.cusip IS NULL))
-            )
-          WHERE c.series_id = ? AND c.report_month = ?
-            AND ABS(c.weight_pct - p.weight_pct) > 0.01
-          GROUP BY c.security_name
-          ORDER BY ABS(MAX(c.weight_pct) - MAX(p.weight_pct)) DESC
-          LIMIT 20
-        `).bind(previousMonth, etfRow.series_id, currentMonth).all();
+        // MA-DEC-ETF.CHANGES: one bounded statement (CHANGES_SQL) — each month read once, at most DIFF_MAX_ROWS + 1 rows.
+        const diff = await env.DB.prepare(CHANGES_SQL)
+          .bind(etfRow.series_id, currentMonth, previousMonth, DIFF_MAX_ROWS + 1, DIFF_MAX_ROWS).all();
+        const rowsOfKind = (k) => (diff.results || []).filter((r) => r.k === k).sort((x, y) => x.o - y.o);
+        const sizes = rowsOfKind('z')[0] || {};
+        const tooLarge = sizes.a > DIFF_MAX_ROWS || sizes.b > DIFF_MAX_ROWS;
 
         const changesResponseBody = {
           ticker: sym,
           name: etfRow.name,
           current_month:    currentMonth,
           previous_month:   previousMonth,
-          new_positions:    newPositions.results    || [],
-          exited_positions: exitedPositions.results || [],
-          weight_changes:   weightChanges.results   || []
+          new_positions:    rowsOfKind('n').map((r) => ({ security_name: r.security_name, cusip: r.cusip, security_ticker: r.security_ticker,
+                                                          weight_pct: r.a, position_value: r.position_value, asset_cat: r.asset_cat })),
+          exited_positions: rowsOfKind('x').map((r) => ({ security_name: r.security_name, cusip: r.cusip, security_ticker: r.security_ticker,
+                                                          prev_weight: r.a, position_value: r.position_value, asset_cat: r.asset_cat })),
+          weight_changes:   rowsOfKind('w').map((r) => ({ security_name: r.security_name, cusip: r.cusip, security_ticker: r.security_ticker,
+                                                          current_weight: r.a, prev_weight: r.b, weight_change: r.d, asset_cat: r.asset_cat }))
         };
+        if (tooLarge) {   // nothing was compared; the lists above are empty
+          Object.assign(changesResponseBody, { too_large: true, limit: DIFF_MAX_ROWS, reason: diffTooLarge(sym) });
+        }
 
         if (params.get('meta') === 'fc') {
           // Use the most recent filing month's date as asOfDate
@@ -818,55 +904,17 @@ export default {
         if (!monthA) return json({ error: `No stored holdings for ${symA} yet` }, 404, corsHeaders);
         if (!monthB) return json({ error: `No stored holdings for ${symB} yet` }, 404, corsHeaders);
 
-        const shared = await env.DB.prepare(`
-          SELECT
-            a.security_name,
-            a.cusip,
-            a.security_ticker,
-            a.weight_pct  as weight_a,
-            b.weight_pct  as weight_b,
-            MIN(a.weight_pct, b.weight_pct) as overlap_weight,
-            a.asset_cat,
-            a.issuer_country
-          FROM fund_holdings_monthly a
-          JOIN fund_holdings_monthly b
-            ON b.series_id = ?
-            AND b.report_month = ?
-            AND (
-              (a.cusip = b.cusip AND a.cusip != '000000000' AND a.cusip IS NOT NULL AND a.cusip != '')
-              OR (a.security_name = b.security_name AND (a.cusip IS NULL OR a.cusip = '000000000' OR a.cusip = ''))
-            )
-          WHERE a.series_id = ?
-            AND a.report_month = ?
-            AND a.weight_pct > 0
-            AND b.weight_pct > 0
-          GROUP BY a.security_name
-          ORDER BY overlap_weight DESC
-          LIMIT 100
-        `).bind(etfB.series_id, monthB.report_month, etfA.series_id, monthA.report_month).all();
-
-        const sharedRows = shared.results || [];
+        // MA-DEC-ETF.CHANGES: one bounded statement (OVERLAP_SQL) — each fund-month read once, at most DIFF_MAX_ROWS + 1 rows.
+        const diff = await env.DB.prepare(OVERLAP_SQL)
+          .bind(etfA.series_id, monthA.report_month, etfB.series_id, monthB.report_month, DIFF_MAX_ROWS + 1, DIFF_MAX_ROWS).all();
+        const rowsOfKind = (k) => (diff.results || []).filter((r) => r.k === k).sort((x, y) => x.o - y.o);
+        const sums = rowsOfKind('z')[0] || {};
+        const tooLargeA = sums.d > DIFF_MAX_ROWS, tooLargeB = sums.e > DIFF_MAX_ROWS;
+        const sharedRows = rowsOfKind('s').map((r) => ({ security_name: r.security_name, cusip: r.cusip, security_ticker: r.security_ticker,
+          weight_a: r.a, weight_b: r.b, overlap_weight: r.d, asset_cat: r.asset_cat, issuer_country: r.issuer_country }));
         const overlapPct = sharedRows.reduce((s, r) => s + (r.overlap_weight || 0), 0);
-
-        const [totalA, totalB] = await Promise.all([
-          env.DB.prepare(`SELECT SUM(weight_pct) as total FROM fund_holdings_monthly WHERE series_id = ? AND report_month = ? AND weight_pct > 0`).bind(etfA.series_id, monthA.report_month).first(),
-          env.DB.prepare(`SELECT SUM(weight_pct) as total FROM fund_holdings_monthly WHERE series_id = ? AND report_month = ? AND weight_pct > 0`).bind(etfB.series_id, monthB.report_month).first(),
-        ]);
-
-        const countryOverlap = await env.DB.prepare(`
-          SELECT a.issuer_country,
-                 SUM(a.weight_pct) as weight_a,
-                 SUM(b.weight_pct) as weight_b
-          FROM fund_holdings_monthly a
-          JOIN fund_holdings_monthly b
-            ON b.series_id = ? AND b.report_month = ?
-            AND b.issuer_country = a.issuer_country
-          WHERE a.series_id = ? AND a.report_month = ?
-            AND a.issuer_country IS NOT NULL
-          GROUP BY a.issuer_country
-          ORDER BY (SUM(a.weight_pct) + SUM(b.weight_pct)) DESC
-          LIMIT 10
-        `).bind(etfB.series_id, monthB.report_month, etfA.series_id, monthA.report_month).all();
+        const totalA = { total: tooLargeA || tooLargeB ? 0 : sums.a }, totalB = { total: tooLargeA || tooLargeB ? 0 : sums.b };
+        const countryOverlap = { results: rowsOfKind('c').map((r) => ({ issuer_country: r.security_name, weight_a: r.a, weight_b: r.b })) };
 
         const wantFcMetaOverlap = params.get('meta') === 'fc';
         let snapA = null, snapB = null;
@@ -892,7 +940,11 @@ export default {
           total_weight_a:  parseFloat((totalA?.total || 0).toFixed(2)),
           total_weight_b:  parseFloat((totalB?.total || 0).toFixed(2)),
           shared_holdings: sharedRows,
-          country_overlap: countryOverlap.results || []
+          country_overlap: countryOverlap.results || [],
+          ...((tooLargeA || tooLargeB) ? (() => {   // nothing was compared; error carries the reason to the page (ma-etf.js shows data.error)
+            const reason = diffTooLarge(tooLargeA ? symA : symB);
+            return { too_large: true, limit: DIFF_MAX_ROWS, reason, error: reason };
+          })() : {})
         }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
       }
 
@@ -905,6 +957,7 @@ export default {
         }
 
         const servedMonth = {};   // MA-DEC-HLD.COST: ticker → newest served month (header + complete rows)
+        const servedSeries = {};  // MA-DEC-ETF.CHANGES: ticker → series_id the month was picked for
         const results = await Promise.all(symbols.map(async sym => {
           const etf = await env.DB.prepare(
             `SELECT ticker, name, issuer, asset_class, index_name, series_id, net_assets, coverage_status, coverage_depth
@@ -926,35 +979,11 @@ export default {
           const served = await env.DB.prepare(COMPLETE_MONTHS_SQL).bind(etf.series_id || '', 1).first();
           const month = served?.report_month ?? null;
           servedMonth[etf.ticker] = month;
+          servedSeries[etf.ticker] = etf.series_id || '';
 
-          const top10 = await env.DB.prepare(
-            `SELECT security_name, security_ticker, cusip, weight_pct, asset_cat
-             FROM fund_holdings_monthly
-             WHERE series_id = ? AND report_month = ?
-             ORDER BY weight_pct DESC LIMIT 10`
-          ).bind(etf.series_id || '', month).all();
-
-          const countries = await env.DB.prepare(
-            `SELECT issuer_country, SUM(weight_pct) as total_weight
-             FROM fund_holdings_monthly
-             WHERE series_id = ? AND report_month = ?
-               AND issuer_country IS NOT NULL
-             GROUP BY issuer_country
-             ORDER BY total_weight DESC LIMIT 5`
-          ).bind(etf.series_id || '', month).all();
-
-          const concentration = await env.DB.prepare(
-            `SELECT
-               SUM(CASE WHEN rn <= 10 THEN weight_pct ELSE 0 END) as top10_conc,
-               MAX(weight_pct) as largest_weight,
-               COUNT(*) as holdings_count
-             FROM (
-               SELECT weight_pct, ROW_NUMBER() OVER (ORDER BY weight_pct DESC) as rn
-               FROM fund_holdings_monthly
-               WHERE series_id = ? AND report_month = ?
-                 AND weight_pct > 0
-             )`
-          ).bind(etf.series_id || '', month).first();
+          // MA-DEC-ETF.CHANGES: top10 / countries / concentration come from one statement for all funds (below).
+          const top10 = { results: [] }, countries = { results: [] };
+          const concentration = { top10_conc: null, largest_weight: null, holdings_count: 0 };   // 1d58e8f's answer for no month
 
           const etfOut = {
             ticker:          etf.ticker,
@@ -974,6 +1003,32 @@ export default {
           return etfOut;
         }));
 
+        // MA-DEC-ETF.CHANGES: one bounded statement (compareSql) — each served fund-month read once (≤ DIFF_MAX_ROWS + 1
+        // rows); top10, countries, concentration and the pairwise overlaps are all ranked from those reads.
+        const withMonth = results.map((e, i) => ({ e, i })).filter(({ e }) => !e.error && servedMonth[e.ticker]);
+        const fundRows = {}, pairOverlap = {}, tooLargeFund = {};
+        if (withMonth.length) {
+          const funds = withMonth.map(({ e, i }) => ({ i, series: servedSeries[e.ticker], month: servedMonth[e.ticker] }));
+          const q = compareSql(funds);
+          const diff = await env.DB.prepare(q.sql).bind(...q.params).all();
+          for (const r of diff.results || []) {
+            if (r.k === 'p') { pairOverlap[`${r.f},${r.g}`] = r.n1; continue; }
+            if (r.k === 'z') { if (r.n1 > DIFF_MAX_ROWS) tooLargeFund[r.f] = true; continue; }
+            ((fundRows[r.f] ||= {})[r.k] ||= []).push(r);
+          }
+          for (const { e, i } of withMonth) {
+            const rows = fundRows[i] || {}, byRank = (k) => (rows[k] || []).sort((x, y) => x.o - y.o);
+            if (tooLargeFund[i]) {
+              Object.assign(e, { top10: [], countries: [], concentration: null, too_large: true, limit: DIFF_MAX_ROWS, reason: diffTooLarge(e.ticker) });
+              continue;
+            }
+            e.top10 = byRank('t').map((r) => ({ security_name: r.s1, security_ticker: r.s2, cusip: r.s3, weight_pct: r.n1, asset_cat: r.s4 }));
+            e.countries = byRank('c').map((r) => ({ issuer_country: r.s1, total_weight: r.n1 }));
+            const k = byRank('k')[0];
+            e.concentration = k ? { top10_conc: k.n1, largest_weight: k.n2, holdings_count: k.n3 } : null;
+          }
+        }
+
         // Compute pairwise overlap scores
         const overlapScores = [];
         for (let i = 0; i < symbols.length; i++) {
@@ -991,18 +1046,8 @@ export default {
             const monthB = servedMonth[b.ticker];
             if (!monthA || !monthB) continue;
 
-            const overlap = await env.DB.prepare(`
-              SELECT SUM(MIN(aa.weight_pct, bb.weight_pct)) as overlap_pct
-              FROM fund_holdings_monthly aa
-              JOIN fund_holdings_monthly bb
-                ON bb.series_id = ? AND bb.report_month = ?
-                AND (
-                  (aa.cusip = bb.cusip AND aa.cusip != '000000000' AND aa.cusip IS NOT NULL AND aa.cusip != '')
-                  OR (aa.security_name = bb.security_name AND (aa.cusip IS NULL OR aa.cusip = '000000000' OR aa.cusip = ''))
-                )
-              WHERE aa.series_id = ? AND aa.report_month = ?
-                AND aa.weight_pct > 0 AND bb.weight_pct > 0
-            `).bind(etfB.series_id, monthB, etfA.series_id, monthA).first();
+            if (tooLargeFund[i] || tooLargeFund[j]) continue;   // not compared (too_large on the fund)
+            const overlap = { overlap_pct: pairOverlap[`${i},${j}`] ?? null };
 
             overlapScores.push({
               ticker_a:    a.ticker,

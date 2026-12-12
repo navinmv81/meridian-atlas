@@ -1,0 +1,59 @@
+{
+  "packet": "MA-DEC-AUDIT.ML",
+  "title": "Independent audit of the Main Lane's December work (errors, causes, controls) — read-only",
+  "state": "REVIEW_NEEDED",
+  "phase": "REVIEW",
+  "rev": 4,
+  "owner": "Program Orchestrator (December Main Lane) — issued at the Founder's request",
+  "lane": "LANE-DEC-REV / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Independent auditor (one report)",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-AUDIT.ML_Control_v1.md",
+    "sha256": "d1f6749399d82fb2973e36305a385d4d2c7d75fa12fd4917a0e1841c4daa4840"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-AUDIT.ML_Task_v1.md",
+    "sha256": "7e9f1a24e996aa2c72cdd61d2adf917afea0c929e1d5d177ab1f384ba1157d17"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-AUDIT.ML_Report.md"
+    ],
+    "allow_commits": false,
+    "allow_push": false
+  },
+  "requirements": [
+    "DML-1212-4 Founder request"
+  ],
+  "reviewer": "Founder",
+  "next_gate": "Lane run (fixed line)",
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-12T09:30:57Z",
+  "updated_by": "dispatcher",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-12T09:25:00Z",
+    "words": "approve MA-DEC-AUDIT.ML",
+    "control_sha256": "d1f6749399d82fb2973e36305a385d4d2c7d75fa12fd4917a0e1841c4daa4840",
+    "task_sha256": "7e9f1a24e996aa2c72cdd61d2adf917afea0c929e1d5d177ab1f384ba1157d17",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261212T092535Z-5c36",
+    "mode": "interactive",
+    "session_id": "2d1344be-d2a0-4351-892c-e4525048e730",
+    "started": "2026-12-12T09:25:35Z",
+    "ended_by_session": "2d1344be-d2a0-4351-892c-e4525048e730",
+    "ended": "2026-12-12T09:30:57Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-AUDIT.ML_Report.md",
+    "report_sha256": "2f2965cf58afbe83714025e1c7d3672542f279a063486b5181bd935e86b63f86"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1212-4."
+}

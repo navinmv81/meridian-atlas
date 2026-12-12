@@ -1,0 +1,82 @@
+{
+  "packet": "MA-DEC-REHEARSAL2",
+  "title": "Runbook v4 (Saturday 12, text only) and the final rehearsal on the release commit",
+  "state": "CLOSED",
+  "phase": "BUILD",
+  "rev": 7,
+  "owner": "Program Orchestrator (December Main Lane)",
+  "lane": "LANE-DEC-ENG / Claude Code (fixed line, LANE_OPENER_v4)",
+  "write_owner": "Engineering Lead",
+  "control": {
+    "version": "v1",
+    "file": "MA-DEC-REHEARSAL2_Control_v1.md",
+    "sha256": "9a4abb8107eac857cb000b4c8acce04d904c3e9e63f7745d91a81000b874a8c3"
+  },
+  "task": {
+    "version": "v1",
+    "file": "MA-DEC-REHEARSAL2_Task_v1.md",
+    "sha256": "d3b6b6bb86f6ed3f0b31aa89fecf6b9ee263042aafa3d04e5c7a3b84b802ad17"
+  },
+  "run_profile": {
+    "allowed_write_paths": [
+      "claude/packets/MA-DEC-GOLIVE_Runbook.md",
+      "claude/packets/MA-DEC-REHEARSAL2_Control_v1.md",
+      "claude/packets/MA-DEC-REHEARSAL2_Task_v1.md",
+      "claude/packets/MA-DEC-REHEARSAL2_Report.md",
+      "claude/December_Decisions_Log.md",
+      "claude/packets/MA-DEC-GOLIVE.PREP2.REVIEW_Control_v1.md",
+      "claude/packets/MA-DEC-GOLIVE.PREP2.REVIEW_Control_v2.md",
+      "claude/packets/MA-DEC-GOLIVE.PREP2.REVIEW_Report.md",
+      "claude/packets/MA-DEC-GOLIVE.PREP2.REVIEW_Status.json",
+      "claude/packets/MA-DEC-GOLIVE.PREP2.REVIEW_Task_v1.md",
+      "claude/packets/MA-DEC-GOLIVE.PREP2.REVIEW_Task_v2.md",
+      "claude/packets/MA-DEC-GOLIVE.PREP2_Status.json"
+    ],
+    "allow_commits": true,
+    "allow_push": true
+  },
+  "requirements": [
+    "PREP2.REVIEW MF-1..3",
+    "final rehearsal"
+  ],
+  "reviewer": "Main Lane verification",
+  "next_gate": null,
+  "blocker": null,
+  "review_needed": false,
+  "usage_class": "medium",
+  "updated": "2026-12-11T18:32:37Z",
+  "updated_by": "Main Lane",
+  "start_approval": {
+    "by": "Founder",
+    "at": "2026-12-11T18:06:00Z",
+    "words": "approve MA-DEC-REHEARSAL2",
+    "control_sha256": "9a4abb8107eac857cb000b4c8acce04d904c3e9e63f7745d91a81000b874a8c3",
+    "task_sha256": "d3b6b6bb86f6ed3f0b31aa89fecf6b9ee263042aafa3d04e5c7a3b84b802ad17",
+    "recorded_by": "Main Lane"
+  },
+  "lease": null,
+  "run": {
+    "run_id": "r-20261211T182130Z-ff84",
+    "mode": "interactive",
+    "session_id": "186a192b-a9b2-4a7c-b992-6e77f1363781",
+    "started": "2026-12-11T18:21:30Z",
+    "ended_by_session": "186a192b-a9b2-4a7c-b992-6e77f1363781",
+    "ended": "2026-12-11T18:31:28Z",
+    "outcome": "REVIEW_NEEDED",
+    "report_file": "claude/packets/MA-DEC-REHEARSAL2_Report.md",
+    "report_sha256": "d24ed22b377c08e0419f037cee47bc96aa5bf2900a16a6548866ab8831ebc0bf"
+  },
+  "heartbeat": null,
+  "note": "Issued under DML-1211-7; schedule per DML-1211-8 (edited before approval).",
+  "main_lane_verification": {
+    "at": "2026-12-11T18:32:37Z",
+    "result": "HEAD=origin=1d58e8f (parent 397ff07); runbook v4 39daa64c…; report d24ed22b… GO-READY; 791 rows read, 0 written; no drift"
+  },
+  "review": {
+    "by": "Main Lane verification",
+    "verdict": "GO-READY — nothing needs code",
+    "at": "2026-12-11T18:32:37Z"
+  },
+  "closed_at": "2026-12-11T18:32:37Z",
+  "outcome": "runbook v4 1d58e8f; final rehearsal GO-READY"
+}
