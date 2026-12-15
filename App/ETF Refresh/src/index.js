@@ -16,6 +16,22 @@ const CACHE_VERSION = "v9";
 // news.yahoo.com for the /search and /symbol routes further down).
 const PFETCH_ALLOWED_HOSTS = ['feeds.finance.yahoo.com', 'query2.finance.yahoo.com'];
 
+// MA-DEC-DIFF.BUILD — kill switches (DML-1215-3). One constant per route; false = the route answers HTTP 503
+// { unavailable: true, reason: 'temporarily unavailable' } (plus the route's existing fields, empty) BEFORE any D1 call,
+// cache read or meter touch. To turn a route on: set its constant to true and deploy meridian-proxy (runbook v5);
+// to turn it off again: set false and deploy (or roll back to the previous version). Defaults are off until
+// MA-DEC-DIFF.MEASURE has measured the route on D1 (C-17).
+const CHANGES_ENABLED = false;    // /api/etf-changes
+const OVERLAP_ENABLED = false;    // /api/etf-overlap
+const COMPARE_ENABLED = false;    // /api/etf-compare
+const EXPOSURE_ENABLED = false;   // /api/etf-exposure
+const ROUTE_UNAVAILABLE_REASON = 'temporarily unavailable';
+function routeUnavailable(corsHeaders, shape) {
+  return new Response(JSON.stringify({ ...shape, unavailable: true, reason: ROUTE_UNAVAILABLE_REASON }), {
+    status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+  });
+}
+
 // MA-DEC-HLD.COST (option 2, header-gated completion; review M2). A fund-month is served only when its
 // fund_snapshot_monthly header exists AND it has 'complete' rows. meridian-holdings writes the header LAST
 // (after every row is in), so a held or in-progress month has no header and is skipped here. The EXISTS
@@ -811,6 +827,11 @@ export default {
       }
 
       if (url.pathname === '/api/etf-changes') {
+        if (!CHANGES_ENABLED) {   // MA-DEC-DIFF.BUILD kill switch: no D1 call
+          return routeUnavailable(corsHeaders, { ticker: params.get('symbol')?.toUpperCase().trim() || null, name: null,
+            current_month: null, previous_month: null, new_positions: [], exited_positions: [], weight_changes: [],
+            error: ROUTE_UNAVAILABLE_REASON });
+        }
         const sym = params.get('symbol')?.toUpperCase().trim();
         if (!sym) return json({ error: 'symbol required' }, 400, corsHeaders);
 
@@ -876,6 +897,10 @@ export default {
       }
 
       if (url.pathname === '/api/etf-overlap') {
+        if (!OVERLAP_ENABLED) {   // MA-DEC-DIFF.BUILD kill switch: no D1 call
+          return routeUnavailable(corsHeaders, { overlap_pct: 0, shared_count: 0, total_weight_a: 0, total_weight_b: 0,
+            shared_holdings: [], country_overlap: [], error: ROUTE_UNAVAILABLE_REASON });
+        }
         const symA = params.get('a')?.toUpperCase().trim();
         const symB = params.get('b')?.toUpperCase().trim();
         if (!symA || !symB) {
@@ -949,6 +974,9 @@ export default {
       }
 
       if (url.pathname === '/api/etf-compare') {
+        if (!COMPARE_ENABLED) {   // MA-DEC-DIFF.BUILD kill switch: no D1 call
+          return routeUnavailable(corsHeaders, { symbols: [], etfs: [], overlap_scores: [], error: ROUTE_UNAVAILABLE_REASON });
+        }
         const symbolsParam = params.get('symbols') || '';
         const symbols = symbolsParam.split(',').map(s => s.trim().toUpperCase()).filter(Boolean).slice(0, 3);
 
@@ -1065,6 +1093,9 @@ export default {
       }
 
       if (url.pathname === '/api/etf-exposure') {
+        if (!EXPOSURE_ENABLED) {  // MA-DEC-DIFF.BUILD kill switch: no D1 call, no cache read, no meter touch
+          return routeUnavailable(corsHeaders, { ok: false, error: ROUTE_UNAVAILABLE_REASON });
+        }
         return await handleEtfExposure(env, params, corsHeaders, ctx);  // MA-DEC-ETF.EXPOSURE (await: errors → the 500 below)
       }
 

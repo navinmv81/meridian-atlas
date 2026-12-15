@@ -10,10 +10,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { makeDb, d1, stable, GOLDEN_QUERIES } from './fixtures/etf-exposure/fixture.mjs';
+import { loadProxy } from './load-proxy.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = process.env.PROXY_SRC || path.join(HERE, '../src/index.js');
-const worker = (await import(pathToFileURL(SRC).href)).default;
+const { worker } = await loadProxy(SRC);   // MA-DEC-DIFF.BUILD: kill switches on for the feature checks (shipped default: off)
 const GOLDEN = JSON.parse(fs.readFileSync(path.join(HERE, 'fixtures/etf-exposure/golden-daae367.json'), 'utf8'));
 
 // In-memory stand-in for the Workers Cache API (match/put by URL).

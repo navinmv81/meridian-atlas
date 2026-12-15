@@ -8,10 +8,11 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { loadProxy } from './load-proxy.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = process.env.PROXY_SRC || path.join(HERE, '../src/index.js');
-const worker = (await import(pathToFileURL(SRC).href)).default;
+const { worker } = await loadProxy(SRC);   // MA-DEC-DIFF.BUILD: kill switches on for the feature checks (shipped default: off)
 
 // Live schema (CR §3, read 3 Dec from sqlite_master): 7 secondary indexes on the holdings table, header PK + idx_snapshot_series.
 export const LIVE_SCHEMA = `

@@ -10,10 +10,11 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildFixture, monthCounts, call, ROUTE_CALLS } from './fixtures/etf-changes/fixture.mjs';
+import { loadProxy } from './load-proxy.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = process.env.PROXY_SRC || path.join(HERE, '../src/index.js');
-const worker = (await import(pathToFileURL(SRC).href)).default;
+const { worker } = await loadProxy(SRC);   // MA-DEC-DIFF.BUILD: kill switches on for the feature checks (shipped default: off)
 const oldWorker = (await import(pathToFileURL(path.join(HERE, 'fixtures/etf-changes/index-1d58e8f.js')).href)).default;
 
 const CAP = 20000;
