@@ -1,9 +1,14 @@
 // MA-DEC-DIFF.BUILD item 10 — builds the C-17 measurement kit for MA-DEC-DIFF.MEASURE from the source's own SQL.
+// MA-DEC-DIFF.HARDEN item 8 — regenerated from the HARDEN commit's statements (S-4 pairs guard: two more bound
+// parameters), and the BUILD.REVIEW §6 gaps closed: G2 (AVEM/BNDX C4 rungs not rendered — months from step R),
+// G4 (day_cap_rows 1,000,000 in ladder.json), G5 (E0 index-seek sizing + E1′ single-series exposure replace
+// exposure-sizing as the first exposure rungs), and R0 (the ≈ 250 / ≈ 5k fund pick). README.md is generated too.
 // Files only: this script makes NO D1 call. It writes, next to itself:
 //   statements/<name>.sql          the exact statement text the proxy sends (with ?N placeholders)
 //   ladder.json                    every rung: statement, bound parameters in order, candidate, confirmation status
 //   rendered/<step>.sql            the statement with that rung's parameters as SQL literals (wrangler d1 execute
 //                                  --command cannot bind parameters), and rendered/<step>.explain.sql = EXPLAIN QUERY PLAN
+//   README.md                      how to run it, the rules, and the index of every file
 // Regenerate after any SQL change:  node "App/ETF Refresh/tests/fixtures/measure-d1/build-kit.mjs"
 // tests/measure-kit.test.mjs fails when the files on disk differ from what this script would write.
 import fs from 'node:fs';
@@ -14,6 +19,9 @@ import { loadProxy } from '../../load-proxy.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.join(HERE, '../../../src/index.js');
 const CAP = 20000, LIM1 = CAP + 1;   // DIFF_MAX_ROWS (PLACEHOLDER) and its + 1, as the route binds them
+const PCAP = 40000, PLIM1 = PCAP + 1;   // DIFF_MAX_PAIRS (PLACEHOLDER, S-4) and its + 1, as the route binds them
+const DAY_CAP = 1000000;   // G4: MEASURE's packet day cap of measured rows (BUILD.REVIEW §6 Gate, M-1)
+const ONE_SERIES = 'S000004310';   // E1′: IVV's series id (MA-NOV-DIAG.HEALTH_Report.md:19); the statement picks its served month
 
 // Candidates — from committed reports only (no D1 lookup). "confirmed" = the size was read on D1 in the named report;
 // it may still have moved since (a new month), so MEASURE re-reads the served months first (step R, header rows only).
@@ -22,55 +30,70 @@ export const CANDIDATES = {
   IVV:  { series: 'S000004310', months: ['<served month 1>', '<served month 2>'], rows: [507, null], status: 'UNCONFIRMED — ≈ 500, no ≈ 250 fund is in the committed records; months unknown', source: 'MA-NOV-DIAG.HEALTH_Report.md:19 (latest 2026-03, 507 holdings, November)' },
   VOO:  { series: 'S000002839', months: ['<served month 1>'], rows: [519], status: 'UNCONFIRMED — months unknown', source: 'MA-NOV-DIAG.HEALTH_Report.md:19 (latest 2026-03, 519 holdings, November)' },
   EEM:  { series: 'S000004266', months: ['2026-02', '2025-11'], rows: [1231, 1244], status: 'confirmed (14 Dec)', source: 'MA-DEC-ROUTE.COST_Report.md §0 (the route\'s exact bind, measured)' },
-  AVEM: { series: 'S000066454', months: ['2026-05', '<previous served month>'], rows: [3921, null], status: 'UNCONFIRMED — 2026-05 is from the HLD.COST 1a list (may be a stranded month, deleted by the COST migration); previous month unknown', source: 'MA-DEC-HLD.COST.FIX.REVIEW_Report.md:132' },
-  BNDX: { series: 'S000035729', months: ['2026-07'], rows: [7380], status: 'UNCONFIRMED — 1a list month (may be stranded)', source: 'MA-DEC-HLD.COST.FIX.REVIEW_Report.md:134' },
+  // G2: AVEM 2026-05 and BNDX 2026-07 come from the HLD.COST 1a list and may be stranded months, so no C4 rung is
+  // rendered with them; MEASURE renders C4 from step R (or the R0 ≈ 5k pick). The 1a month is kept as a hint only.
+  AVEM: { series: 'S000066454', months: ['<served month 1 (step R)>', '<served month 2 (step R)>'], rows: [3921, null], hint_month: '2026-05', status: 'UNCONFIRMED — 2026-05 is from the HLD.COST 1a list (may be a stranded month, deleted by the COST migration); months from step R', source: 'MA-DEC-HLD.COST.FIX.REVIEW_Report.md:132' },
+  BNDX: { series: 'S000035729', months: ['<served month 1 (step R)>'], rows: [7380], hint_month: '2026-07', status: 'UNCONFIRMED — 1a list month (may be stranded); month from step R', source: 'MA-DEC-HLD.COST.FIX.REVIEW_Report.md:134' },
   AGG:  { series: 'S000004362', months: ['2026-05'], rows: [13269], status: 'confirmed (served)', source: 'MA-DEC-ETF.CHANGES.REVIEW_Report.md L1' },
   BND:  { series: 'S000002564', months: ['2026-03', '2025-12'], rows: [17368, 17489], status: 'confirmed (served)', source: 'MA-DEC-ETF.CHANGES.REVIEW_Report.md L1' },
 };
 const c = CANDIDATES;
 
-// Exposure stock terms, laddered on |tc| (distinct usable CUSIPs among the hits; DIFF.EST §6). None is confirmed:
-// MEASURE runs the sizing statement (E-S) for each term first and keeps the rung order by the |tc| it returns.
+// Exposure stock terms, laddered on |tc| (distinct usable CUSIPs among the hits; DIFF.EST §6). None is confirmed.
+// G5: the first exposure rungs are E0 (index-seek sizing: a lower bound of |tc| from idx_holdings_security and the
+// UPPER(TRIM(security_name)) expression index, ≤ 20k each) and E1′ (the shipped statement with lm limited to one
+// series), not a sizing statement that reads the whole hit set.
 export const EXPOSURE_TERMS = [
   { step: 'E1', term: 'NVDA',  want: '|tc| ≈ 1',   status: 'UNCONFIRMED (ticker branch; one CUSIP expected)', source: 'fixtures/etf-exposure GOLDEN_QUERIES; EXPOSURE3 report step 1 (NVIDIA)' },
   { step: 'E2', term: 'APPLE', want: '|tc| ≈ 10',  status: 'UNCONFIRMED (bond funds hold several Apple bonds; count unknown)', source: 'fixtures/etf-exposure GOLDEN_QUERIES' },
   { step: 'E3', term: 'CORP',  want: '|tc| ≈ 100', status: 'UNCONFIRMED (broad; may exceed the 1,000-hit gate, then the trend branch is skipped — pick another term)', source: 'fixtures/etf-exposure GOLDEN_QUERIES' },
 ];
 
+export const E0_TERMS = [
+  { step: 'E0-ticker', statement: 'exposure-e0-ticker', term: 'NVDA', status: 'UNCONFIRMED (one ticker; idx_holdings_security seek)', source: 'BUILD.REVIEW §6 E0' },
+  { step: 'E0-name', statement: 'exposure-e0-name', term: 'APPLE INC', status: 'UNCONFIRMED (one name; idx_holdings_security_name seek)', source: 'BUILD.REVIEW §6 E0' },
+];
+
 function rungs() {
   const R = [];
-  const changes = (step, f, budget, note) => R.push({ step, statement: 'changes', params: [f.series, f.months[0], f.months[1], LIM1, CAP], fund: f, budget, note });
-  const overlap = (step, a, ma, b, mb, budget, note) => R.push({ step, statement: 'overlap', params: [a.series, ma, b.series, mb, LIM1, CAP], fund: a, other: b, budget, note });
+  const changes = (step, f, budget, note) => R.push({ step, statement: 'changes', params: [f.series, f.months[0], f.months[1], LIM1, CAP, PLIM1, PCAP], fund: f, budget, note });
+  const overlap = (step, a, ma, b, mb, budget, note) => R.push({ step, statement: 'overlap', params: [a.series, ma, b.series, mb, LIM1, CAP, PLIM1, PCAP], fund: a, other: b, budget, note });
   const cfund = (step, f, m, budget) => R.push({ step, statement: 'compare-fund', params: [f.series, m, LIM1, CAP], fund: f, budget });
-  const cpair = (step, a, ma, b, mb, budget) => R.push({ step, statement: 'compare-pair', params: [a.series, ma, b.series, mb, LIM1, CAP], fund: a, other: b, budget });
+  const cpair = (step, a, ma, b, mb, budget) => R.push({ step, statement: 'compare-pair', params: [a.series, ma, b.series, mb, LIM1, CAP, PLIM1, PCAP], fund: a, other: b, budget });
+  R.push({ step: 'R0', statement: 'r0-pick', params: [], budget: 1600, note: 'pick a ≈ 250-row fund (C2, fixes G1) and a ≈ 5k-row fund (C4, fixes G2) from the headers; then run their R- look-ups', candidate: { status: 'n/a — header rows only', source: 'BUILD.REVIEW §6 R0' } });
   // Plan C (DIFF.EST §3): C1 ≤ 3,000 · C2 ≤ 30,000 · C3 ≤ 150,000 · C4 ≤ 600,000 · C5 only if C2–C4 hold the ratio.
   changes('C1-changes', c.XLE, 3000, 'XLE 2026-06 vs 2026-03 (25/26)');
   changes('C1-changes-h1-inlined', c.XLE, 3000, 'H1 test: same as C1 with the size gate as a plain CTE read by (SELECT ok FROM fits) per row');
   changes('C1-changes-h2-notin', c.XLE, 3000, 'H2 test: same as C1 with the anti-joins put back as NOT IN (SELECT …) lists');
   changes('C2-changes', c.IVV, 30000, 'IVV (≈ 500/side; UNCONFIRMED months — resolve first)');
   changes('C3-changes', c.EEM, 150000, 'EEM 2026-02 vs 2025-11 (1,231/1,244)');
-  changes('C4-changes', c.AVEM, 600000, 'AVEM (≈ 3.9k/side; UNCONFIRMED months — resolve first)');
+  changes('C4-changes', c.AVEM, 600000, 'AVEM (≈ 3.9k/side) or the R0 ≈ 5k pick; months from step R (G2); budget 1.5 × (C3 ratio × rows in)');
   changes('C5-changes', c.BND, null, 'BND 2026-03 vs 2025-12 (17,368/17,489) — only if C2–C4 hold the ratio and the projection ≤ the per-call cap');
   overlap('C1-overlap', c.XLE, '2026-06', c.XLE, '2026-03', 3000, 'statement-level: XLE vs its previous month (the route refuses a = b; the SQL does not)');
   overlap('C2-overlap', c.IVV, c.IVV.months[0], c.VOO, c.VOO.months[0], 30000, 'IVV vs VOO (≈ 507/519; UNCONFIRMED months)');
   overlap('C3-overlap', c.EEM, '2026-02', c.EEM, '2025-11', 150000, 'EEM vs its previous month (1,231/1,244)');
-  overlap('C4-overlap', c.AVEM, '2026-05', c.BNDX, '2026-07', 600000, 'AVEM vs BNDX (3,921/7,380; UNCONFIRMED months)');
+  overlap('C4-overlap', c.AVEM, c.AVEM.months[0], c.BNDX, c.BNDX.months[0], 600000, 'AVEM vs BNDX (3,921/7,380); months from step R (G2: the 1a months may be stranded)');
   overlap('C5-overlap', c.BND, '2026-03', c.AGG, '2026-05', null, 'BND vs AGG (17,368/13,269) — only if C2–C4 hold');
   cfund('C1-compare-fund', c.XLE, '2026-06', 3000);
   cfund('C2-compare-fund', c.IVV, c.IVV.months[0], 30000);
   cfund('C3-compare-fund', c.EEM, '2026-02', 150000);
-  cfund('C4-compare-fund', c.AVEM, '2026-05', 600000);
+  cfund('C4-compare-fund', c.AVEM, c.AVEM.months[0], 600000);
   cfund('C5-compare-fund', c.BND, '2026-03', null);
   cpair('C1-compare-pair', c.XLE, '2026-06', c.XLE, '2026-03', 3000);
   cpair('C2-compare-pair', c.IVV, c.IVV.months[0], c.VOO, c.VOO.months[0], 30000);
   cpair('C3-compare-pair', c.EEM, '2026-02', c.EEM, '2025-11', 150000);
-  cpair('C4-compare-pair', c.AVEM, '2026-05', c.BNDX, '2026-07', 600000);
+  cpair('C4-compare-pair', c.AVEM, c.AVEM.months[0], c.BNDX, c.BNDX.months[0], 600000);
   cpair('C5-compare-pair', c.BND, '2026-03', c.AGG, '2026-05', null);
+  for (const t of E0_TERMS) {
+    R.push({ step: t.step, statement: t.statement, params: [t.term], term: t, budget: 20000,
+             note: 'index seeks only (all months): COUNT(*) and COUNT(DISTINCT cusip) — a lower bound of |tc|; replaces the old sizing statement (G5)' });
+  }
+  R.push({ step: 'E1p-exposure-one-series', statement: 'exposure-one-series', params: ['NVDA', '%NVDA%', 50, 1000, 13000, ONE_SERIES], term: EXPOSURE_TERMS[0], budget: 20000,
+           note: `E1′: the shipped exposure statement with lm limited to ONE series (${ONE_SERIES}, IVV) — isolates tcn / cand / tr at low cost` });
   for (const t of EXPOSURE_TERMS) {
-    R.push({ step: `${t.step}-exposure-sizing`, statement: 'exposure-sizing', params: [t.term, `%${t.term}%`, 1000], term: t, budget: null,
-             note: `${t.want}: returns agg.n and |tc| for the term (reads the newest served month of every series once, as the hit set does)` });
-    R.push({ step: `${t.step}-exposure`, statement: 'exposure-stock', params: [t.term, `%${t.term}%`, 50, 1000, 13000], term: t, budget: null,
-             note: `${t.want}: stop if rows_read ÷ |tc| grows from the rung before` });
+    R.push({ step: `${t.step}-exposure`, statement: 'exposure-stock', params: [t.term, `%${t.term}%`, 50, 1000, 13000], term: t,
+             budget: t.step === 'E1' ? 750000 : null,
+             note: `${t.want}: ${t.step === 'E1' ? 'once, only if d1-today < 2.0M; ' : 'only if E1 ≤ 1.2 × its scan share; '}stop if rows_read ÷ |tc| grows from the rung before` });
   }
   return R;
 }
@@ -89,11 +112,15 @@ export async function buildKit() {
       `FROM fits CROSS JOIN ${x} x\n               WHERE fits.ok AND (x.cusip IS NULL OR x.cusip NOT IN (SELECT cusip FROM ${y} WHERE cusip IS NOT NULL))\n                 AND (x.security_name IS NULL OR x.security_name NOT IN (SELECT security_name FROM ${y} WHERE cusip IS NULL AND security_name IS NOT NULL))`);
   }
   const [fund, , pair] = I.compareSql([{ i: 0, series: 's', month: 'm' }, { i: 1, series: 's', month: 'm' }]);
-  // Exposure sizing: the stock statement's own CTEs up to tc, returning agg.n and |tc| (one row).
   const ex = I.EXPOSURE_STOCK_SQL;
-  const sizing = `${ex.slice(0, ex.indexOf('tcn AS MATERIALIZED')).replace(/,\s*$/, '')}\nSELECT (SELECT n FROM agg) AS hits, (SELECT COUNT(*) FROM tc) AS tc`.replace(/\?4/g, '?3');
+  // E1′ (G5): the shipped statement with lm limited to one series (?6) — one exact, checked substitution.
+  const oneSeries = sub(ex, '                  WHERE f.snapshot_status = \'complete\' AND f.series_id = s.series_id AND f.report_month = s.report_month)\n    GROUP BY s.series_id)',
+    '                  WHERE f.snapshot_status = \'complete\' AND f.series_id = s.series_id AND f.report_month = s.report_month)\n      AND s.series_id = ?6\n    GROUP BY s.series_id)');
   const statements = {
     'resolve-months': I.COMPLETE_MONTHS_SQL,
+    'r0-pick': `SELECT series_id, report_month, holdings_count FROM fund_snapshot_monthly
+WHERE holdings_count BETWEEN 150 AND 350 OR holdings_count BETWEEN 3500 AND 6000
+ORDER BY holdings_count LIMIT 40`,
     changes: I.CHANGES_SQL,
     'changes-h1-inlined': h1,
     'changes-h2-notin': h2,
@@ -101,13 +128,16 @@ export async function buildKit() {
     'compare-fund': fund.sql,
     'compare-pair': pair.sql,
     'exposure-stock': ex,
-    'exposure-sizing': sizing,
+    'exposure-one-series': oneSeries,
+    'exposure-e0-ticker': `SELECT COUNT(*) AS n, COUNT(DISTINCT cusip) AS cusips FROM fund_holdings_monthly WHERE security_ticker = ?1`,
+    'exposure-e0-name': `SELECT COUNT(*) AS n, COUNT(DISTINCT cusip) AS cusips FROM fund_holdings_monthly WHERE UPPER(TRIM(security_name)) = ?1`,
   };
   const ladder = rungs().map((r) => {
     const statement = r.step.endsWith('-h1-inlined') ? 'changes-h1-inlined' : r.step.endsWith('-h2-notin') ? 'changes-h2-notin' : r.statement;
     const unresolved = r.params.some((p) => typeof p === 'string' && p.startsWith('<'));
     return { step: r.step, statement, params: r.params, budget_rows: r.budget, note: r.note || null,
-             candidate: r.fund ? { series: r.fund.series, status: r.fund.status, source: r.fund.source } : { term: r.term.term, status: r.term.status, source: r.term.source },
+             candidate: r.fund ? { series: r.fund.series, status: r.fund.status, source: r.fund.source }
+               : r.term ? { term: r.term.term, status: r.term.status, source: r.term.source } : r.candidate,
              other: r.other ? { series: r.other.series, status: r.other.status, source: r.other.source } : undefined,
              unresolved };
   });
@@ -119,12 +149,14 @@ export function render(sql, params) {
   return sql.replace(/\?(\d+)/g, (_, n) => { const v = params[Number(n) - 1]; if (v === undefined) throw new Error(`kit: no ?${n}`); return lit(v); }).trim();
 }
 
-// path → content of every kit file except README.md
+// path → content of every kit file (README.md included)
 export async function kitFiles() {
   const { statements, ladder } = await buildKit();
   const files = {};
   for (const [name, sql] of Object.entries(statements)) files[`statements/${name}.sql`] = `${sql.trim()}\n`;
-  files['ladder.json'] = `${JSON.stringify({ generated_from: 'App/ETF Refresh/src/index.js', cap: CAP, candidates: CANDIDATES, exposure_terms: EXPOSURE_TERMS, ladder }, null, 2)}\n`;
+  files['ladder.json'] = `${JSON.stringify({ generated_from: 'App/ETF Refresh/src/index.js', cap: CAP, pairs_cap: PCAP,
+    day_cap_rows: DAY_CAP, day_cap_rule: 'before each step: run it only if measured rows so far + its budget ≤ day_cap_rows (G4; BUILD.REVIEW §6 Gate)',
+    candidates: CANDIDATES, exposure_terms: EXPOSURE_TERMS, e0_terms: E0_TERMS, ladder }, null, 2)}\n`;
   for (const r of ladder) {
     if (r.unresolved) continue;   // months to be resolved by MEASURE (step R) — template only
     const body = render(statements[r.statement], r.params);
@@ -135,7 +167,68 @@ export async function kitFiles() {
     const body = render(statements['resolve-months'], [f.series, 2]);
     files[`rendered/R-${k}.sql`] = `${body};\n`;
   }
+  files['README.md'] = readme(statements, ladder);
   return files;
+}
+
+const fmt = (n) => (n === null || n === undefined ? '—' : n.toLocaleString('en-US'));
+const showParam = (p) => (typeof p === 'number' ? String(p) : `\`${p}\``);
+function readme(statements, ladder) {
+  const L = [];
+  L.push('# MA-DEC-DIFF.MEASURE kit (C-17 ladder) — generated by build-kit.mjs (MA-DEC-DIFF.HARDEN), files only', '');
+  L.push('**This kit makes no D1 call.** It holds, for every statement the switched routes send, the exact SQL from',
+    '`App/ETF Refresh/src/index.js` and the parameter sets for the C-17 ladder (MA-DEC-DIFF.EST §3 plan C and §6, as',
+    'amended by MA-DEC-DIFF.BUILD.REVIEW §6). MA-DEC-DIFF.MEASURE runs it, read-only, smallest input first. Nothing here is',
+    'a D1 cost: every figure in this folder is an input size or a budget, never a measured rows_read. This README is',
+    'generated: edit build-kit.mjs, not this file; `tests/measure-kit.test.mjs` fails when any kit file is stale.', '');
+  L.push('- `statements/<name>.sql` — the statement exactly as the proxy prepares it (`?N` placeholders).',
+    '- `rendered/<step>.sql` — that statement with the rung\'s parameters as SQL literals (`wrangler d1 execute --command`',
+    '  cannot bind parameters); `rendered/<step>.explain.sql` is the same with `EXPLAIN QUERY PLAN` in front (0 rows: run it first).',
+    `- \`ladder.json\` — every rung: statement, parameters in bind order, budget, candidate, source, status; \`day_cap_rows\` = ${fmt(DAY_CAP)} (G4).`, '');
+  L.push('Run one file per call, for example:',
+    '`npx wrangler d1 execute meridian-etf --remote --json --command "$(cat rendered/C1-changes.explain.sql)"`, then the',
+    'same without `.explain`; record `meta.rows_read` of each call.', '');
+  L.push('## Rules (summary — the MEASURE Control governs; BUILD.REVIEW §6 M-1…M-5)',
+    `- **Day cap ${fmt(DAY_CAP)} measured rows** (G4): before each step, run it only if rows so far + its budget ≤ the cap.`,
+    '  Non-cron weekday after 07:10Z, outside freezes; read `d1-today` (0 D1) first and stay under 2.5M.',
+    '- M0: every `.explain.sql` first. Stop (M-S1) if an inner loop is `SCAN <cte/table>` (not `SEARCH … INDEX` / `AUTOMATIC` /',
+    '  `BLOOM`), a `CORRELATED` subquery appears outside the EXISTS probes, or `SCAN fund_holdings_monthly` appears.',
+    '- R0, then R: resolve served months (header rows only) before any rung marked UNCONFIRMED; render those rungs with',
+    '  the months R returns. **G2:** the AVEM/BNDX C4 rungs are NOT rendered (their 1a-list months may be stranded).',
+    '- H variants only at C1, never larger. Projection before each L-step (previous ratio × this step\'s rows in). Stop on any',
+    '  error, a ratio rising > 1.5× step to step, or a step > 2× its budget. Never re-run a step. C5 last.',
+    '- Exposure on its own day: E0 (index seeks) → E1′ (one series) → E1 (once, only if `d1-today` < 2.0M) → E2/E3.', '');
+  L.push('## Bound caps (PLACEHOLDERS in src/index.js — MEASURE sets them, M-4)',
+    `- \`DIFF_MAX_ROWS\` = ${fmt(CAP)}: the rendered files bind \`${LIM1}, ${CAP}\` (cap + 1, cap).`,
+    `- \`DIFF_MAX_PAIRS\` = ${fmt(PCAP)} (S-4): Changes, Overlap and the Compare pair statement also bind \`${PLIM1}, ${PCAP}\`.`,
+    '- `DIFF_CLAIM_RESERVE` = 100,000, `DIFF_DAILY_CALL_CAP` = 250, `DIFF_MIN_CHARGE` = 2,000 — **PLACEHOLDER** (not bound here).',
+    '- If MEASURE changes a cap, re-run build-kit.mjs and re-render.', '');
+  L.push('## Statements', '', '| File | What |', '|---|---|');
+  const what = {
+    'resolve-months': 'the route\'s own month pick (`COMPLETE_MONTHS_SQL`), bind (series, 2) — step R',
+    'r0-pick': 'R0: headers with 150–350 or 3,500–6,000 holdings (≤ 40 rows) — picks the ≈ 250 and ≈ 5k funds',
+    changes: '/api/etf-changes (`CHANGES_SQL`)',
+    'changes-h1-inlined': 'H1 test: the size gate as a plain CTE read by `(SELECT ok FROM fits)` per row',
+    'changes-h2-notin': 'H2 test: the anti-joins put back as `NOT IN (SELECT …)` lists',
+    overlap: '/api/etf-overlap (`OVERLAP_SQL`)',
+    'compare-fund': '/api/etf-compare, one per fund',
+    'compare-pair': '/api/etf-compare, one per pair',
+    'exposure-stock': '/api/etf-exposure?stock= (`EXPOSURE_STOCK_SQL`)',
+    'exposure-one-series': 'E1′: the stock statement with `lm` limited to one series (`?6`)',
+    'exposure-e0-ticker': 'E0: index-seek sizing by ticker (idx_holdings_security)',
+    'exposure-e0-name': 'E0: index-seek sizing by name (idx_holdings_security_name)',
+  };
+  for (const n of Object.keys(statements)) L.push(`| \`statements/${n}.sql\` | ${what[n]} |`);
+  L.push('', '## Step R — served months (header rows only)', '', '| Step | File | Fund | Status | Source |', '|---|---|---|---|---|');
+  for (const [k, f] of Object.entries(CANDIDATES)) L.push(`| R-${k} | \`rendered/R-${k}.sql\` | ${k} ${f.series} | ${f.status} | ${f.source} |`);
+  L.push('', '## Ladder index', '', '| Step | Statement | Rendered | Budget (rows) | Parameters (bind order) | Candidate |', '|---|---|---|---|---|---|');
+  for (const r of ladder) {
+    const cand = r.candidate.series ? `${r.candidate.series}${r.other && r.other.series !== r.candidate.series ? ` / ${r.other.series}` : ''}` : r.candidate.term ? `term ${r.candidate.term}` : '—';
+    const st = /UNCONFIRMED/.test(r.candidate.status) || /UNCONFIRMED/.test(r.other?.status || '') ? '**UNCONFIRMED**' : r.candidate.status.split(' ')[0];
+    L.push(`| ${r.step} | \`statements/${r.statement}.sql\` | ${r.unresolved ? '— (resolve months first: step R)' : `\`rendered/${r.step}.sql\` (+ \`.explain.sql\`)`} | ${fmt(r.budget_rows)} | ${r.params.length ? r.params.map(showParam).join(', ') : '—'} | ${cand}: ${st} |`);
+  }
+  L.push('');
+  return L.join('\n');
 }
 
 if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('build-kit.mjs')) {

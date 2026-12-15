@@ -69,15 +69,28 @@ const COMPLETE_MONTHS_SQL = `
 // DIFF_MAX_ROWS — PLACEHOLDER — set from MA-DEC-DIFF.MEASURE. 20,000 is carried from a4a9087 (above the largest
 // served fund, BND ≈ 17.5k); it is not a D1 cost figure. Measurement may lower it (DIFF.EST §2(c), plan C).
 const DIFF_MAX_ROWS = 20000;
+// MA-DEC-DIFF.HARDEN S-4 (BUILD.REVIEW §3.6.2): the matched pairs of two months are |pairs| = Σ over keys of
+// count_x × count_y, which DIFF_MAX_ROWS does not bound (duplicate CUSIPs, and NULL / '000000000' / '' CUSIP rows that
+// match by name). `pairs` therefore stops at DIFF_MAX_PAIRS + 1 rows (LIMIT on the compound) and its count is part of
+// the size gate `fits`: at or under the cap nothing changes (byte-identical answers); above it nothing is compared and
+// the route answers too_large with a plain reason.
+// DIFF_MAX_PAIRS — PLACEHOLDER — set from MA-DEC-DIFF.MEASURE (M-4). 40,000 = 2 × DIFF_MAX_ROWS, above every pair set of
+// the local fixture (largest: BND changes, 26,456 pairs, BUILD.REVIEW §3.6.2); it is not a D1 cost figure.
+const DIFF_MAX_PAIRS = 40000;
 const DIFF_COLS = 'id, security_name, cusip, security_ticker, weight_pct, position_value, asset_cat, issuer_country';
 const diffMonth = (name, series, month, limit) =>
   `${name} AS MATERIALIZED (SELECT ${DIFF_COLS} FROM fund_holdings_monthly WHERE series_id = ${series} AND report_month = ${month} LIMIT ${limit})`;
-// One-row size gate over the named month CTEs (each ≤ limit rows). Read only by CROSS JOIN, never as a subquery.
-const diffFits = (name, months, limit) =>
-  `${name} AS MATERIALIZED (SELECT ${months.map((m) => `(SELECT COUNT(*) FROM ${m}) <= ${limit}`).join(' AND ')} AS ok)`;
+// One-row size gate over the named month CTEs (each ≤ limit rows) and, when given, the pairs CTE (≤ pairsLimit rows;
+// counted only once the months fit — CASE is evaluated lazily, so a too-large month never builds the pairs).
+// Read only by CROSS JOIN (or as a scalar in a FROM-less one-row SELECT), never as a per-row subquery.
+const diffFits = (name, months, limit, pairs = null, pairsLimit = null) => {
+  const m = months.map((x) => `(SELECT COUNT(*) FROM ${x}) <= ${limit}`).join(' AND ');
+  return `${name} AS MATERIALIZED (SELECT ${pairs ? `CASE WHEN ${m} THEN (SELECT COUNT(*) FROM ${pairs}) <= ${pairsLimit} ELSE 0 END` : m} AS ok)`;
+};
 // Pairs (x from month X, y from month Y) matched by CUSIP when x's CUSIP is usable, else by name. `bad` lists the
 // CUSIP values that are not usable for the route (1d58e8f: changes treats '' as a CUSIP, overlap/compare do not).
-const diffPairs = (x, y, bad, extra = '') => `
+// `limit` (S-4) is DIFF_MAX_PAIRS + 1, bound: the compound stops there.
+const diffPairs = (x, y, bad, extra, limit) => `
   SELECT x.id AS xid, y.id AS yid, x.security_name, x.cusip, x.security_ticker, x.weight_pct AS xw, y.weight_pct AS yw,
          x.asset_cat, x.issuer_country
   FROM ${x} x JOIN ${y} y ON y.cusip = x.cusip
@@ -85,7 +98,8 @@ const diffPairs = (x, y, bad, extra = '') => `
   UNION ALL
   SELECT x.id, y.id, x.security_name, x.cusip, x.security_ticker, x.weight_pct, y.weight_pct, x.asset_cat, x.issuer_country
   FROM ${x} x JOIN ${y} y ON y.security_name = x.security_name
-  WHERE (x.cusip IS NULL OR x.cusip IN (${bad}))${extra}`;
+  WHERE (x.cusip IS NULL OR x.cusip IN (${bad}))${extra}
+  LIMIT ${limit}`;
 const DIFF_POS_W = ' AND x.weight_pct > 0 AND y.weight_pct > 0';
 // Rows of `x` with no row in `y` (1d58e8f: NOT EXISTS y.cusip = x.cusip OR (y.cusip IS NULL AND y.security_name = x.security_name)).
 // Key sets of y: its non-NULL CUSIPs, and the names of its NULL-CUSIP rows. A NULL key of x never matches, so it is kept.
@@ -95,19 +109,22 @@ const diffKeys = (y) => [
 const diffOnlyInFrom = (y) => `LEFT JOIN ${y}_c ON ${y}_c.k = x.cusip LEFT JOIN ${y}_n ON ${y}_n.k = x.security_name`;
 const diffOnlyInWhere = (y) => `${y}_c.k IS NULL AND ${y}_n.k IS NULL`;
 const diffTooLarge = (what, n) => `${what} has more than ${DIFF_MAX_ROWS.toLocaleString('en-US')} holdings in a month${n ? ` (${n})` : ''} — too many to compare here.`;
+// S-4: months within DIFF_MAX_ROWS, but more than DIFF_MAX_PAIRS matched holding pairs between them.
+const diffTooManyPairs = (what) => `${what} ${what.includes(' and ') ? 'have' : 'has'} too many matching holdings (more than ${DIFF_MAX_PAIRS.toLocaleString('en-US')} pairs) — too many to compare here.`;
 
-// /api/etf-changes: params ?1 series, ?2 current month, ?3 previous month, ?4 limit+1, ?5 limit.
-// Rows: k 'n' new / 'x' exited / 'w' weight change, o = rank; k 'z' a = rows(current), b = rows(previous) (capped).
+// /api/etf-changes: params ?1 series, ?2 current month, ?3 previous month, ?4 limit+1, ?5 limit, ?6 pairs limit+1,
+// ?7 pairs limit. Rows: k 'n' new / 'x' exited / 'w' weight change, o = rank; k 'z' a = rows(current),
+// b = rows(previous) (capped), d = fits.ok (0 with both months in the limit = too many pairs, S-4).
 const CHANGES_SQL = `
 WITH ${diffMonth('cur', '?1', '?2', '?4')},
      ${diffMonth('prv', '?1', '?3', '?4')},
      ${diffKeys('cur').join(',\n     ')},
      ${diffKeys('prv').join(',\n     ')},
-pairs AS MATERIALIZED (${diffPairs('cur', 'prv', "'000000000'")}),
+pairs AS MATERIALIZED (${diffPairs('cur', 'prv', "'000000000'", '', '?6')}),
 wc AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY security_name ORDER BY yw DESC, xid, yid) AS r,
               MAX(cusip) OVER g AS mc, MAX(xw) OVER g AS mxw, MAX(yw) OVER g AS myw
        FROM pairs WHERE ABS(xw - yw) > 0.01 WINDOW g AS (PARTITION BY security_name)),
-${diffFits('fits', ['cur', 'prv'], '?5')}
+${diffFits('fits', ['cur', 'prv'], '?5', 'pairs', '?7')}
 SELECT * FROM (SELECT 'n' AS k, ROW_NUMBER() OVER (ORDER BY x.weight_pct DESC, x.id) AS o, x.security_name, x.cusip,
                       x.security_ticker, x.weight_pct AS a, NULL AS b, NULL AS d, x.position_value, x.asset_cat
                FROM fits CROSS JOIN cur x ${diffOnlyInFrom('prv')}
@@ -122,7 +139,7 @@ SELECT * FROM (SELECT 'w', ROW_NUMBER() OVER (ORDER BY ABS(mxw - myw) DESC, secu
                       security_ticker, xw, yw, xw - yw, NULL, asset_cat
                FROM fits CROSS JOIN wc WHERE fits.ok AND r = 1) WHERE o <= 20
 UNION ALL
-SELECT 'z', 0, NULL, NULL, NULL, (SELECT COUNT(*) FROM cur), (SELECT COUNT(*) FROM prv), NULL, NULL, NULL`;
+SELECT 'z', 0, NULL, NULL, NULL, (SELECT COUNT(*) FROM cur), (SELECT COUNT(*) FROM prv), (SELECT ok FROM fits), NULL, NULL`;
 
 // Country overlap (1d58e8f): per country, SUM over every (a, b) pair of a.weight_pct — i.e. each a row's weight times
 // the number of b rows in that country. Done here without the pairs: Σ a.weight_pct × n(b). To keep 1d58e8f's numbers
@@ -138,18 +155,19 @@ const diffCountrySum = (h, n) => {
     GROUP BY c`;
 };
 
-// /api/etf-overlap: params ?1 series A, ?2 month A, ?3 series B, ?4 month B, ?5 limit+1, ?6 limit.
-// Rows: k 's' shared (o rank), 'c' country (o rank), 'z' a/b = SUM(weight_pct > 0) of A/B, d/e = rows(A)/rows(B).
+// /api/etf-overlap: params ?1 series A, ?2 month A, ?3 series B, ?4 month B, ?5 limit+1, ?6 limit, ?7 pairs limit+1,
+// ?8 pairs limit. Rows: k 's' shared (o rank), 'c' country (o rank), 'z' a/b = SUM(weight_pct > 0) of A/B,
+// d/e = rows(A)/rows(B), asset_cat = fits.ok (0 with both months in the limit = too many pairs, S-4).
 const OVERLAP_SQL = `
 WITH ${diffMonth('ha', '?1', '?2', '?5')},
      ${diffMonth('hb', '?3', '?4', '?5')},
-pairs AS MATERIALIZED (${diffPairs('ha', 'hb', "'000000000', ''", DIFF_POS_W)}),
+pairs AS MATERIALIZED (${diffPairs('ha', 'hb', "'000000000', ''", DIFF_POS_W, '?7')}),
 sh AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY security_name ORDER BY xid, yid) AS r FROM pairs),
 na AS (SELECT issuer_country AS c, COUNT(*) AS n FROM ha WHERE issuer_country IS NOT NULL GROUP BY issuer_country),
 nb AS (SELECT issuer_country AS c, COUNT(*) AS n FROM hb WHERE issuer_country IS NOT NULL GROUP BY issuer_country),
 ca AS (${diffCountrySum('ha', 'nb')}),
 cb AS (${diffCountrySum('hb', 'na')}),
-${diffFits('fits', ['ha', 'hb'], '?6')}
+${diffFits('fits', ['ha', 'hb'], '?6', 'pairs', '?8')}
 SELECT * FROM (SELECT 's' AS k, ROW_NUMBER() OVER (ORDER BY MIN(xw, yw) DESC, security_name DESC) AS o, security_name, cusip,
                       security_ticker, xw AS a, yw AS b, MIN(xw, yw) AS d, NULL AS e, asset_cat, issuer_country
                FROM fits CROSS JOIN sh WHERE fits.ok AND r = 1) WHERE o <= 100
@@ -158,13 +176,14 @@ SELECT * FROM (SELECT 'c', ROW_NUMBER() OVER (ORDER BY ca.w + cb.w DESC, ca.c DE
                FROM fits CROSS JOIN ca JOIN cb ON cb.c = ca.c WHERE fits.ok) WHERE o <= 10
 UNION ALL
 SELECT 'z', 0, NULL, NULL, NULL, (SELECT SUM(weight_pct) FROM ha WHERE weight_pct > 0), (SELECT SUM(weight_pct) FROM hb WHERE weight_pct > 0),
-       (SELECT COUNT(*) FROM ha), (SELECT COUNT(*) FROM hb), NULL, NULL`;
+       (SELECT COUNT(*) FROM ha), (SELECT COUNT(*) FROM hb), (SELECT ok FROM fits), NULL`;
 
 // /api/etf-compare: funds = [{ i, series, month }] (only funds with a served month). → [{ sql, params }], sent as ONE
 // db.batch(): one statement per fund (rows k 't' top10 / 'c' countries / 'k' concentration / 'z' rows for fund f —
 // 4 compound terms) and one per pair (row k 'p', overlap f×g — 1 term). Every statement reads its own months
 // (≤ DIFF_MAX_ROWS + 1 rows each); output rows have one shape (k, f, g, o, s1–s4, n1–n3).
-// Fund params: ?1 series, ?2 month, ?3 limit+1, ?4 limit. Pair params: ?1/?2 fund f, ?3/?4 fund g, ?5 limit+1, ?6 limit.
+// Fund params: ?1 series, ?2 month, ?3 limit+1, ?4 limit. Pair params: ?1/?2 fund f, ?3/?4 fund g, ?5 limit+1, ?6 limit,
+// ?7 pairs limit+1, ?8 pairs limit; the pair row's n2 = fits.ok (0 with both months in the limit = too many pairs, S-4).
 function compareSql(funds) {
   const out = [];
   for (const f of funds) {
@@ -191,44 +210,63 @@ SELECT 'z', ${f.i}, NULL, 0, NULL, NULL, NULL, NULL, (SELECT COUNT(*) FROM h), N
     out.push({ sql: `
 WITH ${diffMonth('ha', '?1', '?2', '?5')},
      ${diffMonth('hb', '?3', '?4', '?5')},
-${diffFits('fits', ['ha', 'hb'], '?6')},
-pr AS MATERIALIZED (${diffPairs('ha', 'hb', "'000000000', ''", DIFF_POS_W)})
+pr AS MATERIALIZED (${diffPairs('ha', 'hb', "'000000000', ''", DIFF_POS_W, '?7')}),
+${diffFits('fits', ['ha', 'hb'], '?6', 'pr', '?8')}
 SELECT 'p' AS k, ${fa.i} AS f, ${fb.i} AS g, 0 AS o, NULL AS s1, NULL AS s2, NULL AS s3, NULL AS s4,
        (SELECT s FROM (SELECT SUM(MIN(xw, yw)) OVER (ORDER BY xid, yid ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS s
-                       FROM fits CROSS JOIN pr WHERE fits.ok) LIMIT 1) AS n1, NULL AS n2, NULL AS n3`,
-      params: [fa.series, fa.month, fb.series, fb.month, DIFF_MAX_ROWS + 1, DIFF_MAX_ROWS] });
+                       FROM fits CROSS JOIN pr WHERE fits.ok) LIMIT 1) AS n1, (SELECT ok FROM fits) AS n2, NULL AS n3`,
+      params: [fa.series, fa.month, fb.series, fb.month, DIFF_MAX_ROWS + 1, DIFF_MAX_ROWS, DIFF_MAX_PAIRS + 1, DIFF_MAX_PAIRS] });
   }
   return out;
 }
 
 // ═══ MA-DEC-DIFF.BUILD — edge cache + shared daily meter for Changes, Overlap and Compare (EXPOSURE3 pattern) ═══
-//  • Cache: caches.default, key = DIFF_CACHE_GEN + route + normalised symbols (in request order) + the resolved served
-//    month(s) + meta (fc|plain). The months are resolved first (cheap header lookups), so a new month is a new key.
-//    TTL DIFF_TTL (24 h). Only complete answers are cached: errors, refusals (busy / exhausted / meter error),
-//    too_large and the switched-off 503 never are. A hit is served without any meter touch and is never charged.
+//  • Cache: caches.default, key = DIFF_CACHE_GEN + the caps (r<DIFF_MAX_ROWS>p<DIFF_MAX_PAIRS>) + route + normalised
+//    symbols (in request order) + the resolved served month(s) + meta (fc|plain). The months are resolved first (cheap
+//    header lookups), so a new month is a new key. TTL DIFF_TTL (24 h). Complete answers AND too_large answers are
+//    cached (S-5: too_large is deterministic for the key, and the caps are in the key, so a changed cap is a new key);
+//    errors, refusals (busy / exhausted / meter error) and the switched-off 503 never are. A hit is served without any
+//    meter touch and is never charged.
 //  • Meter: ONE row per UTC day for the three routes together, holdings_pipeline_state key diff_meter_YYYY-MM-DD (sorts
-//    before exposure_meter_, offset_ and writes_today_, so rollback R0 and the Ops write guard never see it), budget
-//    DIFF_DAILY_ROWS_BUDGET rows. Same SQL and rules as the exposure meter: an atomic claim of DIFF_CLAIM_RESERVE before
-//    compute (admitted only while committed + live claims < budget), reconcile to the heavy statements' summed
-//    meta.rows_read after compute (no meta → the reserve is kept). Refusals: 503 {ok:false, error:'exhausted', resumesAt}
-//    once committed ≥ budget; {ok:false, error:'busy', retryAfterSec} while only in-flight claims stand in the way.
+//    before exposure_meter_, offset_ and writes_today_, so rollback R0 and the Ops write guard never see it), value
+//    {"c": committed rows, "n": admitted calls, "f": {claim id: [reserve, expires_at_ms]}}, budget DIFF_DAILY_ROWS_BUDGET.
+//    MA-DEC-DIFF.HARDEN:
+//    – S-2 admission: a miss is admitted only if committed + every standing claim + DIFF_CLAIM_RESERVE ≤ budget (bound as
+//      ?6 = budget − reserve + 1 against the shared claim's "< ?6"), so admitted calls can never commit past the budget
+//      while each stays within its reserve.
+//    – S-1 calls: the claim also requires n < DIFF_DAILY_CALL_CAP and adds 1 to n; each reconcile charges at least
+//      DIFF_MIN_CHARGE rows. Meter writes per uncached call: ≤ 2 rows written (claim UPDATE 1 + reconcile UPDATE 1; the
+//      day's first claim is an INSERT ≈ 2 with the TEXT primary-key index), 0 for a refusal (the claim's WHERE is false).
+//      Daily worst case: 2 × DIFF_DAILY_CALL_CAP + 1 = 501 rows written (0.5 % of the 100k/day account write limit);
+//      these writes are not in writes_today_ (BUILD.REVIEW §4), the cap is what bounds them.
+//    – S-3 (shared with exposure): compute and reconcile run under ctx.waitUntil, so a client that goes away does not
+//      cancel the reconcile; a claim that still expires unreconciled (isolate killed) has its reserve CHARGED to c by
+//      the next claim, never released (meterClaimSql); a late reconcile of a charged claim adds only rows above it.
+//    Refusals: 503 {ok:false, error:'exhausted', resumesAt} when the call cap is reached or committed (+ expired
+//    claims) + reserve > budget; {ok:false, error:'busy', retryAfterSec} while only live claims stand in the way.
 //    Fail closed: a meter error → 503 before compute; a reconcile error → 503 and this isolate refuses misses until
-//    00:00 UTC. Manual reset: DELETE the day's diff_meter_ key. Meter writes count against the 100k/day write limit
-//    (≤ 2 per uncached call).
+//    00:00 UTC. Manual reset: DELETE the day's diff_meter_ key.
 // Bump DIFF_CACHE_GEN with every change to these routes' SQL or bodies, so no build serves another build's cache.
-const DIFF_CACHE_GEN = 'd1';
+const DIFF_CACHE_GEN = 'd2';               // d2: MA-DEC-DIFF.HARDEN (pairs guard S-4, too_large cached S-5, caps in key)
 const DIFF_TTL = 86400;                    // 24 h: holdings change at most 3× a week
 const DIFF_DAILY_ROWS_BUDGET = 500000;     // DML-1214-4: shared by Changes, Overlap and Compare, every UTC day
-// DIFF_CLAIM_RESERVE — PLACEHOLDER — set from MA-DEC-DIFF.MEASURE (the measured worst uncached call). Until then it
-// equals the whole day's budget, so at most ONE uncached call is in flight at a time; it is not a cost estimate.
-const DIFF_CLAIM_RESERVE = 500000;
-const DIFF_CLAIM_TTL_MS = 120000;          // longer than any compute; an unreconciled claim stops counting after this
+// DIFF_CLAIM_RESERVE — PLACEHOLDER — MA-DEC-DIFF.MEASURE sets it to 2 × the measured worst uncached call (M-4). Until
+// then 100,000 = budget ÷ 5: under the S-2 rule a reserve equal to the budget would admit one call a day. It is also
+// the charge when compute throws, when D1 returns no meta.rows_read, and for an expired claim. Not a cost estimate.
+const DIFF_CLAIM_RESERVE = 100000;
+// DIFF_DAILY_CALL_CAP — PLACEHOLDER (S-1) — uncached calls admitted per UTC day for the three routes together; it bounds
+// the meter's writes (≤ 2 per call). 250 = budget ÷ DIFF_MIN_CHARGE (BUILD.REVIEW §4's example). MEASURE may revise it.
+const DIFF_DAILY_CALL_CAP = 250;
+// DIFF_MIN_CHARGE — PLACEHOLDER (S-1) — rows charged at least, per uncached call. Not a cost figure.
+const DIFF_MIN_CHARGE = 2000;
+const DIFF_CLAIM_TTL_MS = 120000;          // longer than any compute; an unreconciled claim is charged after this
 const DIFF_BUSY_RETRY_SEC = 5;
 const DIFF_METER_ERROR = 'busy: this view is unavailable right now — try again later';
 let diffMeterDownUntil = 0;                // per isolate: set by a reconcile failure, cleared at 00:00 UTC
 
 function diffCacheKey(parts) {
-  return new Request(`${EXPOSURE_CACHE_ORIGIN}/etf-diff/${DIFF_CACHE_GEN}/${parts.map((x) => encodeURIComponent(String(x))).join('/')}`, { method: 'GET' });
+  return new Request(`${EXPOSURE_CACHE_ORIGIN}/etf-diff/${DIFF_CACHE_GEN}/r${DIFF_MAX_ROWS}p${DIFF_MAX_PAIRS}/` +
+    `${parts.map((x) => encodeURIComponent(String(x))).join('/')}`, { method: 'GET' });
 }
 function diffRefuse(corsHeaders, body, retryAfter, budgetHeader) {
   const headers = { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store',
@@ -246,6 +284,7 @@ function diffRowsRead(results) {
   }
   return sum;
 }
+// DIFF_CLAIM_SQL / DIFF_RECONCILE_SQL: defined after the shared meter SQL (meterClaimSql, below EXPOSURE_LIVE_CLAIMS).
 
 // Cache → meter → compute → reconcile → cache. compute() → { status, body, rows, cacheable }.
 async function diffServe(env, ctx, corsHeaders, keyParts, compute) {
@@ -267,46 +306,39 @@ async function diffServe(env, ctx, corsHeaders, keyParts, compute) {
   const claimId = exposureClaimId();
   let admitted;
   try {
-    admitted = await env.DB.prepare(EXPOSURE_CLAIM_SQL)
-      .bind(meterKey, claimId, DIFF_CLAIM_RESERVE, nowMs, nowMs + DIFF_CLAIM_TTL_MS, budget).first();
+    admitted = await env.DB.prepare(DIFF_CLAIM_SQL)   // S-2: ?6 = budget − reserve + 1; S-1: ?7 = call cap
+      .bind(meterKey, claimId, DIFF_CLAIM_RESERVE, nowMs, nowMs + DIFF_CLAIM_TTL_MS, budget - DIFF_CLAIM_RESERVE + 1,
+            DIFF_DAILY_CALL_CAP).first();
   } catch (_) {
     return diffRefuse(corsHeaders, { error: DIFF_METER_ERROR }, 60, null);
   }
   if (!admitted) {
-    let committed;
+    let m;
     try {
-      committed = exposureCommitted(await env.DB.prepare(EXPOSURE_METER_READ_SQL).bind(meterKey).first());
+      m = meterState(await env.DB.prepare(EXPOSURE_METER_READ_SQL).bind(meterKey).first(), nowMs, true);
     } catch (_) {
       return diffRefuse(corsHeaders, { error: DIFF_METER_ERROR }, 60, null);
     }
-    if (committed >= budget) {
+    const committed = m.c + m.expired;   // expired claims are charged by the next admitted claim (S-3)
+    if (m.n >= DIFF_DAILY_CALL_CAP || committed + DIFF_CLAIM_RESERVE > budget) {
       return diffRefuse(corsHeaders, { error: 'exhausted', resumesAt: new Date(exposureNextUtcMidnightMs(nowMs)).toISOString() },
                         toMidnight, `${committed}/${budget}`);
     }
     return diffRefuse(corsHeaders, { error: 'busy', retryAfterSec: DIFF_BUSY_RETRY_SEC }, DIFF_BUSY_RETRY_SEC, `${committed}/${budget}`);
   }
-  let out;
-  try {
-    out = await compute();
-  } catch (e) {
-    try { await exposureReconcile(env, meterKey, claimId, DIFF_CLAIM_RESERVE); } catch (_) { /* the 500 stands */ }
-    throw e;
-  }
-  let used;
-  try {
-    used = await exposureReconcile(env, meterKey, claimId, out.rows);
-  } catch (_) {
+  const r = await meteredCompute(ctx, corsHeaders, {
+    compute,
+    reconcile: (rows) => meterReconcile(env, true, meterKey, claimId, Math.max(rows, DIFF_MIN_CHARGE), DIFF_CLAIM_RESERVE),
+    failCharge: DIFF_CLAIM_RESERVE,
+    headersFor: (out) => ({ 'Cache-Control': out.cacheable ? `public, s-maxage=${DIFF_TTL}` : 'no-store', 'x-diff-cache': 'miss' }),
+    store: cache ? (out, text, headers) => (out.cacheable ? cache.put(key, new Response(text, { status: out.status, headers })) : null) : null,
+  });
+  if (r.error) throw r.error;
+  if (r.reconcileFailed) {
     diffMeterDownUntil = nowMs + toMidnight * 1000;
     return diffRefuse(corsHeaders, { error: DIFF_METER_ERROR }, toMidnight, null);
   }
-  const text = JSON.stringify(out.body);
-  const headers = { ...corsHeaders, 'Content-Type': 'application/json',
-                    'Cache-Control': out.cacheable ? `public, s-maxage=${DIFF_TTL}` : 'no-store', 'x-diff-cache': 'miss' };
-  if (cache && out.cacheable) {
-    const put = cache.put(key, new Response(text, { status: out.status, headers }));
-    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(put); else await put;
-  }
-  return new Response(text, { status: out.status, headers: { ...headers, 'x-diff-budget': `${used}/${budget}` } });
+  return new Response(r.text, { status: r.out.status, headers: { ...r.headers, 'x-diff-budget': `${r.used}/${budget}` } });
 }
 /**
  * Builds meta.freshness and meta.coverage for a single ETF.
@@ -382,8 +414,9 @@ function buildFcMeta(asOfDate, coverageStatus, coverageDepth) {
 //    interleave with another claim: admitted ≤ ⌈(budget − committed) / reserve⌉, total ≤ budget + one reserve.
 //  • Reconcile (one statement): removes the claim and adds the statement's actual meta.rows_read to "c" (no meta,
 //    or the compute threw → the reserve is kept).
-//  • Stale claims: a claim not reconciled within EXPOSURE_CLAIM_TTL_MS (an isolate died mid-compute) stops counting,
-//    so it cannot hold searches back beyond its expiry; its rows are then not metered (≤ one reserve per crash).
+//  • Stale claims: a claim not reconciled within EXPOSURE_CLAIM_TTL_MS (an isolate died mid-compute) stops holding
+//    searches back as "busy" after its expiry. MA-DEC-DIFF.HARDEN S-3: its reserve is then CHARGED to "c" by the next
+//    claim (was: dropped, so its rows were never metered), and compute + reconcile run under ctx.waitUntil.
 //  • Refusals (503, never cached): "exhausted" when committed ≥ budget (Retry-After and resumesAt = next 00:00 UTC);
 //    "busy" when only in-flight claims stand in the way (Retry-After = retryAfterSec ≤ 10; the ETF tab retries).
 //    A refusal writes 0 rows (the claim's WHERE is false) and reads the row once more to classify.
@@ -396,7 +429,7 @@ const EXPOSURE_CACHE_GEN = 'x4';   // x4: MA-DEC-DIFF.BUILD (tcn materialised + 
 const EXPOSURE_DAILY_ROWS_BUDGET_MON_SAT = 2500000;
 const EXPOSURE_DAILY_ROWS_BUDGET_SUN = 1000000;
 const EXPOSURE_CLAIM_RESERVE = 750000;        // ≥ the broad-term worst case (≈ 0.72M rows read); also the no-meta fallback
-const EXPOSURE_CLAIM_TTL_MS = 120000;         // longer than any compute; an unreconciled claim stops counting after this
+const EXPOSURE_CLAIM_TTL_MS = 120000;         // longer than any compute; an unreconciled claim is charged after this (S-3)
 const EXPOSURE_BUSY_RETRY_SEC = 5;            // ≤ 10: a claim normally reconciles within a few seconds
 const EXPOSURE_TREND_CUSIP_MAX_ROWS = 13000;  // = 13 months × EXPOSURE_TREND_MAX_HITS, the ticker/name branches' bound
 const EXPOSURE_METER_ERROR = 'busy: exposure search is unavailable right now — try a recent search or later';
@@ -407,7 +440,16 @@ const EXPOSURE_TREND_MAX_HITS = 1000;
 const EXPOSURE_MAX_LIMIT = 100;
 // Company names, tickers and aliases: letters (any script), digits, space and . , & ' ( ) / + ! : -
 // LIKE wildcards (% _), quotes other than ', backslash and control characters are refused.
-const EXPOSURE_STOCK_RE = /^[\p{L}\p{N} .,&'()\/+!:-]{1,64}$/u;
+// MA-DEC-DIFF.HARDEN F1 (BUILD.REVIEW §3.4): D1 refuses a LIKE or GLOB pattern over 50 bytes ("LIKE or GLOB pattern too
+// complex"), and the route binds '%' + term + '%'. So the term as bound (normalised, upper-cased) AND an alias's
+// canonical_name are capped at EXPOSURE_TERM_MAX_BYTES UTF-8 bytes; a longer one is a plain 400 before the meter is
+// claimed (the alias is resolved before the claim for that reason). '%' + 48 bytes + '%' = 50 bytes.
+const EXPOSURE_TERM_MAX_BYTES = 48;
+const D1_LIKE_PATTERN_MAX_BYTES = 50;   // Cloudflare D1 limits: "Maximum characters (bytes) in a LIKE or GLOB pattern"
+const exposureLikePattern = (term) => `%${term}%`;
+const utf8Bytes = (s) => new TextEncoder().encode(s).length;
+const EXPOSURE_TERM_TOO_LONG = `Invalid stock: at most ${EXPOSURE_TERM_MAX_BYTES} characters (fewer for accented or non-Latin letters)`;
+const EXPOSURE_STOCK_RE = /^[\p{L}\p{N} .,&'()\/+!:-]{1,48}$/u;
 const EXPOSURE_COUNTRY_RE = /^[A-Z]{2}$/;
 
 // Each series' newest served month and its newest served header filing date (one pass over the header index,
@@ -499,7 +541,8 @@ function exposureParams(params) {
   const stock = (params.get('stock') || '').replace(/[\u2018\u2019\u02BC]/g, "'")   // F2: smart apostrophes
     .trim().replace(/\s+/g, ' ').toUpperCase();
   if (stock) {
-    if (!EXPOSURE_STOCK_RE.test(stock)) return { error: 'Invalid stock: 1–64 letters, digits, spaces or . , & \' ( ) / + ! : -' };
+    if (utf8Bytes(stock) > EXPOSURE_TERM_MAX_BYTES) return { error: EXPOSURE_TERM_TOO_LONG };   // F1, before the pattern check
+    if (!EXPOSURE_STOCK_RE.test(stock)) return { error: 'Invalid stock: 1–48 letters, digits, spaces or . , & \' ( ) / + ! : -' };
     return { kind: 'stock', term: stock, topN, fc };
   }
   const country = (params.get('country') || '').trim().toUpperCase();
@@ -516,30 +559,37 @@ function exposureRowsRead(rs) {
   return Number.isFinite(n) && n >= 0 ? n : EXPOSURE_CLAIM_RESERVE;
 }
 
+// A3: alias lookup — resolve company-name aliases before searching holdings. MA-DEC-DIFF.HARDEN F1: done BEFORE the
+// meter claim (a small unmetered read, as it was), so a canonical_name over EXPOSURE_TERM_MAX_BYTES is refused with a
+// plain 400 without taking a claim. → { searchTerm, aliasUsed, resolvedTo } or { error }.
+async function exposureResolveAlias(env, q) {
+  if (q.kind !== 'stock') return { searchTerm: q.term, aliasUsed: false, resolvedTo: null };
+  let aliasRow = null;
+  try {
+    aliasRow = await env.DB.prepare(
+      `SELECT canonical_name FROM etf_aliases WHERE UPPER(TRIM(alias)) = UPPER(TRIM(?))`
+    ).bind(q.term).first();
+  } catch (_) { /* etf_aliases table may not exist yet — fall back to original */ }
+  if (!aliasRow) return { searchTerm: q.term, aliasUsed: false, resolvedTo: null };
+  if (utf8Bytes(String(aliasRow.canonical_name)) > EXPOSURE_TERM_MAX_BYTES) {
+    return { error: `Invalid stock: "${q.term}" resolves to a name longer than ${EXPOSURE_TERM_MAX_BYTES} bytes, which cannot be searched` };
+  }
+  return { searchTerm: aliasRow.canonical_name, aliasUsed: true, resolvedTo: aliasRow.canonical_name };
+}
+
 // → { status, body, ttl, rows } — ttl 0 = do not cache; rows = metered D1 rows read (the exposure statement).
-async function exposureBuild(env, q) {
+async function exposureBuild(env, q, alias) {
   // MA-DEC-HLD.COST: any served month at all ⇔ any header (rows never precede a header being servable).
   const anyHoldings = await env.DB.prepare(`SELECT 1 FROM fund_snapshot_monthly LIMIT 1`).first();
   if (!anyHoldings) return { status: 404, body: { error: 'No holdings data available yet' }, ttl: EXPOSURE_SHORT_TTL, rows: 1 };
 
   if (q.kind === 'stock') {
-    // A3: alias lookup — resolve company-name aliases before searching holdings
-    let searchTerm = q.term;
-    let aliasUsed = false;
-    let resolvedTo = null;
-    try {
-      const aliasRow = await env.DB.prepare(
-        `SELECT canonical_name FROM etf_aliases WHERE UPPER(TRIM(alias)) = UPPER(TRIM(?))`
-      ).bind(q.term).first();
-      if (aliasRow) {
-        searchTerm = aliasRow.canonical_name;
-        aliasUsed = true;
-        resolvedTo = aliasRow.canonical_name;
-      }
-    } catch (_) { /* etf_aliases table may not exist yet — fall back to original */ }
-
+    const { searchTerm, aliasUsed, resolvedTo } = alias;
+    const pattern = exposureLikePattern(searchTerm);
+    // F1: never bind a pattern D1 would refuse (both inputs are capped before the claim; this is the last guard).
+    if (utf8Bytes(pattern) > D1_LIKE_PATTERN_MAX_BYTES) throw new Error('exposure: LIKE pattern over the D1 limit');
     const rs = await env.DB.prepare(EXPOSURE_STOCK_SQL)
-      .bind(searchTerm, `%${searchTerm}%`, q.topN, EXPOSURE_TREND_MAX_HITS, EXPOSURE_TREND_CUSIP_MAX_ROWS).all();
+      .bind(searchTerm, pattern, q.topN, EXPOSURE_TREND_MAX_HITS, EXPOSURE_TREND_CUSIP_MAX_ROWS).all();
     const etfs = [], trend = [];
     let agg = null;
     for (const r of rs.results || []) {
@@ -610,53 +660,117 @@ function exposureRefuse(corsHeaders, body, retryAfter, budgetHeader) {
   return new Response(JSON.stringify({ ok: false, ...body }), { status: 503, headers });
 }
 
-// Live (unexpired) claims of the stored row, at time ?4.
+// Live (unexpired) claims of the stored row, at time ?4; expired ones (S-3: charged, not dropped); all of them.
 const EXPOSURE_LIVE_CLAIMS = `
   FROM json_each(holdings_pipeline_state.value, '$.f') j WHERE json_extract(j.value, '$[1]') > ?4`;
-// Claim: ?1 key, ?2 claim id, ?3 reserve, ?4 now (ms), ?5 expires (ms), ?6 budget. A row back = admitted; none = refused.
+const METER_EXPIRED_CLAIMS = `
+  FROM json_each(holdings_pipeline_state.value, '$.f') j WHERE json_extract(j.value, '$[1]') <= ?4`;
+const METER_ALL_CLAIMS = `
+  FROM json_each(holdings_pipeline_state.value, '$.f') j`;
+// Claim (shared by the exposure meter and, with calls = true, the diff meter): ?1 key, ?2 claim id, ?3 reserve,
+// ?4 now (ms), ?5 expires (ms), ?6 admission bound, [?7 daily call cap]. A row back = admitted; none = refused (0 written).
+//  • MA-DEC-DIFF.HARDEN S-3: an expired claim (never reconciled — isolate killed) is pruned AND its reserve is added to
+//    "c" in the same write; admission counts every standing claim, live or expired, since the expired ones are charged.
+//    So committed + all claims < ?6 (exposure: ?6 = budget, as before; diff: ?6 = budget − reserve + 1, S-2).
+//  • calls (S-1, diff only): "n" counts admitted calls; admitted only while n < ?7.
 // The json_type / >= 0 guards make a malformed meter refuse (→ the classify read throws → fail closed), never admit.
-const EXPOSURE_CLAIM_SQL = `
+function meterClaimSql(calls) {
+  const V = 'holdings_pipeline_state.value';
+  return `
 INSERT INTO holdings_pipeline_state (key, value, updated_at)
-VALUES (?1, json_object('c', 0, 'f', json_object(?2, json_array(CAST(?3 AS INTEGER), CAST(?5 AS INTEGER)))), datetime('now'))
+VALUES (?1, json_object('c', 0, ${calls ? "'n', 1, " : ''}'f', json_object(?2, json_array(CAST(?3 AS INTEGER), CAST(?5 AS INTEGER)))), datetime('now'))
 ON CONFLICT(key) DO UPDATE SET
-  value = json_object('c', json_extract(holdings_pipeline_state.value, '$.c'),
+  value = json_object('c', json_extract(${V}, '$.c')
+                           + (SELECT COALESCE(SUM(json_extract(j.value, '$[0]')), 0) ${METER_EXPIRED_CLAIMS}),${calls ? `
+                      'n', json_extract(${V}, '$.n') + 1,` : ''}
                       'f', json_set((SELECT json_group_object(j.key, json(j.value)) ${EXPOSURE_LIVE_CLAIMS}),
                                     '$.' || ?2, json_array(CAST(?3 AS INTEGER), CAST(?5 AS INTEGER)))),
   updated_at = excluded.updated_at
-WHERE json_type(holdings_pipeline_state.value, '$.c') = 'integer'
-  AND json_extract(holdings_pipeline_state.value, '$.c') >= 0
-  AND json_type(holdings_pipeline_state.value, '$.f') = 'object'
-  AND json_extract(holdings_pipeline_state.value, '$.c')
-      + (SELECT COALESCE(SUM(json_extract(j.value, '$[0]')), 0) ${EXPOSURE_LIVE_CLAIMS}) < ?6
+WHERE json_type(${V}, '$.c') = 'integer'
+  AND json_extract(${V}, '$.c') >= 0
+  AND json_type(${V}, '$.f') = 'object'${calls ? `
+  AND json_type(${V}, '$.n') = 'integer'
+  AND json_extract(${V}, '$.n') >= 0
+  AND json_extract(${V}, '$.n') < ?7` : ''}
+  AND json_extract(${V}, '$.c')
+      + (SELECT COALESCE(SUM(json_extract(j.value, '$[0]')), 0) ${METER_ALL_CLAIMS}) < ?6
 RETURNING key`;
-// Reconcile: ?1 key, ?2 claim id, ?3 rows to commit. Drops the claim, adds the rows; recreates the row if it was reset.
-const EXPOSURE_RECONCILE_SQL = `
+}
+// Reconcile: ?1 key, ?2 claim id, ?3 rows to commit, ?4 the claim's reserve. Drops the claim and adds the rows; if the
+// claim is no longer there (it expired and its reserve was charged, S-3), adds only the rows above that reserve.
+// Recreates the row if it was reset.
+function meterReconcileSql(calls) {
+  const V = 'holdings_pipeline_state.value';
+  return `
 INSERT INTO holdings_pipeline_state (key, value, updated_at)
-VALUES (?1, json_object('c', CAST(?3 AS INTEGER), 'f', json_object()), datetime('now'))
+VALUES (?1, json_object('c', CAST(?3 AS INTEGER), ${calls ? "'n', 1, " : ''}'f', json_object()), datetime('now'))
 ON CONFLICT(key) DO UPDATE SET
-  value = json_set(json_remove(holdings_pipeline_state.value, '$.f.' || ?2), '$.c',
-                   CAST(json_extract(holdings_pipeline_state.value, '$.c') AS INTEGER) + CAST(?3 AS INTEGER)),
+  value = json_set(json_remove(${V}, '$.f.' || ?2), '$.c',
+                   CAST(json_extract(${V}, '$.c') AS INTEGER)
+                   + CASE WHEN json_type(${V}, '$.f.' || ?2) IS NULL THEN MAX(CAST(?3 AS INTEGER) - CAST(?4 AS INTEGER), 0)
+                          ELSE CAST(?3 AS INTEGER) END),
   updated_at = excluded.updated_at
 RETURNING json_extract(value, '$.c') AS c`;
+}
+const EXPOSURE_CLAIM_SQL = meterClaimSql(false);
+const EXPOSURE_RECONCILE_SQL = meterReconcileSql(false);
+const DIFF_CLAIM_SQL = meterClaimSql(true);
+const DIFF_RECONCILE_SQL = meterReconcileSql(true);
 const EXPOSURE_METER_READ_SQL = `SELECT value FROM holdings_pipeline_state WHERE key = ?`;
 
 function exposureClaimId() {
   return 'q' + [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
-// Committed rows of a stored meter value (0 when no row); throws on anything malformed (→ fail closed).
-function exposureCommitted(row) {
-  if (!row) return 0;
+// A stored meter value at time nowMs (zeros when no row) → { c: committed, expired: reserves of expired claims (to be
+// charged), live: reserves of live claims, n: admitted calls (calls meters) }. Throws on anything malformed (→ fail closed).
+function meterState(row, nowMs, calls) {
+  if (!row) return { c: 0, expired: 0, live: 0, n: 0 };
   const v = JSON.parse(row.value);
   const ok = v && typeof v === 'object' && Number.isInteger(v.c) && v.c >= 0 &&
-             v.f && typeof v.f === 'object' && !Array.isArray(v.f);
-  if (!ok) throw new Error(`exposure meter: bad value ${row.value}`);
-  return v.c;
+             v.f && typeof v.f === 'object' && !Array.isArray(v.f) && (!calls || (Number.isInteger(v.n) && v.n >= 0));
+  if (!ok) throw new Error(`meter: bad value ${row.value}`);
+  let expired = 0, live = 0;
+  for (const claim of Object.values(v.f)) {
+    if (!Array.isArray(claim) || !Number.isFinite(claim[0]) || !Number.isFinite(claim[1])) throw new Error(`meter: bad claim in ${row.value}`);
+    if (claim[1] > nowMs) live += claim[0]; else expired += claim[0];
+  }
+  return { c: v.c, expired, live, n: calls ? v.n : 0 };
 }
-async function exposureReconcile(env, meterKey, claimId, rows) {
-  const r = await env.DB.prepare(EXPOSURE_RECONCILE_SQL).bind(meterKey, claimId, Math.round(rows)).first();
+async function meterReconcile(env, calls, meterKey, claimId, rows, reserve) {
+  const st = calls ? env.DB.prepare(DIFF_RECONCILE_SQL) : env.DB.prepare(EXPOSURE_RECONCILE_SQL);
+  const r = await st.bind(meterKey, claimId, Math.round(rows), Math.round(reserve)).first();
   const c = r ? Number(r.c) : NaN;
-  if (!r || r.c === null || !Number.isFinite(c)) throw new Error('exposure meter: reconcile returned no committed total');
+  if (!r || r.c === null || !Number.isFinite(c)) throw new Error('meter: reconcile returned no committed total');
   return c;
+}
+// MA-DEC-DIFF.HARDEN S-3 (shared by both meters): compute → reconcile → cache put run as ONE promise handed to
+// ctx.waitUntil, so a client that disconnects (the runtime may cancel the request) does not stop the reconcile. The
+// response awaits the same promise. → { error } (compute threw; the failCharge was reconciled, best effort) |
+// { out, reconcileFailed: true } | { out, used, text, headers }.
+function meteredCompute(ctx, corsHeaders, { compute, reconcile, failCharge, headersFor, store }) {
+  const work = (async () => {
+    let out;
+    try {
+      out = await compute();
+    } catch (e) {
+      // A failed statement may still have read rows: charge failCharge (best effort), then the route's 500.
+      try { await reconcile(failCharge); } catch (_) { /* the 500 stands */ }
+      return { error: e };
+    }
+    let used;
+    try {
+      used = await reconcile(out.rows);
+    } catch (_) {
+      return { out, reconcileFailed: true };
+    }
+    const text = JSON.stringify(out.body);
+    const headers = { ...corsHeaders, 'Content-Type': 'application/json', ...headersFor(out) };
+    const put = store ? store(out, text, headers) : null;
+    if (put) { if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(put); else await put; }
+    return { out, used, text, headers };
+  })();
+  if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(work);
+  return work;
 }
 
 async function handleEtfExposure(env, params, corsHeaders, ctx) {
@@ -681,6 +795,13 @@ async function handleEtfExposure(env, params, corsHeaders, ctx) {
   const nowMs = Date.now();
   const toMidnight = exposureSecondsToUtcMidnight(nowMs);
   if (nowMs < exposureMeterDownUntil) return exposureRefuse(corsHeaders, { error: EXPOSURE_METER_ERROR }, toMidnight, null);
+  // F1: the alias is resolved before the claim, so an over-long canonical_name is refused without one (400, not cached).
+  const alias = await exposureResolveAlias(env, q);
+  if (alias.error) {
+    return new Response(JSON.stringify({ error: alias.error }), {
+      status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }
+    });
+  }
   const meterKey = `exposure_meter_${new Date(nowMs).toISOString().slice(0, 10)}`;
   const budget = exposureDailyRowsBudget(nowMs);
   const claimId = exposureClaimId();
@@ -692,10 +813,12 @@ async function handleEtfExposure(env, params, corsHeaders, ctx) {
     return exposureRefuse(corsHeaders, { error: EXPOSURE_METER_ERROR }, 60, null);
   }
   if (!admitted) {
-    // Refused (0 rows written). Classify with one PK read: committed ≥ budget → exhausted; else in-flight → busy.
+    // Refused (0 rows written). Classify with one PK read: committed (+ expired claims, charged by the next claim —
+    // S-3) ≥ budget → exhausted; else live claims stand in the way → busy.
     let committed;
     try {
-      committed = exposureCommitted(await env.DB.prepare(EXPOSURE_METER_READ_SQL).bind(meterKey).first());
+      const m = meterState(await env.DB.prepare(EXPOSURE_METER_READ_SQL).bind(meterKey).first(), nowMs, false);
+      committed = m.c + m.expired;
     } catch (_) {
       return exposureRefuse(corsHeaders, { error: EXPOSURE_METER_ERROR }, 60, null);
     }
@@ -707,31 +830,22 @@ async function handleEtfExposure(env, params, corsHeaders, ctx) {
                           EXPOSURE_BUSY_RETRY_SEC, `${committed}/${budget}`);
   }
 
-  let out;
-  try {
-    out = await exposureBuild(env, q);
-  } catch (e) {
-    // A failed statement may still have read rows: keep the reserve (best effort), then the route's 500.
-    try { await exposureReconcile(env, meterKey, claimId, EXPOSURE_CLAIM_RESERVE); } catch (_) { /* the 500 stands */ }
-    throw e;
-  }
-  let used;
-  try {
-    used = await exposureReconcile(env, meterKey, claimId, out.rows);
-  } catch (_) {
+  // S-3: compute + reconcile (+ cache put) under ctx.waitUntil.
+  const r = await meteredCompute(ctx, corsHeaders, {
+    compute: () => exposureBuild(env, q, alias),
+    reconcile: (rows) => meterReconcile(env, false, meterKey, claimId, rows, EXPOSURE_CLAIM_RESERVE),
+    failCharge: EXPOSURE_CLAIM_RESERVE,
+    headersFor: (out) => ({ 'Cache-Control': `public, s-maxage=${out.ttl}`, 'x-exposure-cache': 'miss' }),
+    store: cache ? (out, text, headers) => (out.ttl ? cache.put(key, new Response(text, { status: out.status, headers })) : null) : null,
+  });
+  if (r.error) throw r.error;
+  if (r.reconcileFailed) {
     exposureMeterDownUntil = nowMs + toMidnight * 1000;   // unmetered: refuse further misses here until 00:00 UTC
     return exposureRefuse(corsHeaders, { error: EXPOSURE_METER_ERROR }, toMidnight, null);
   }
-  const text = JSON.stringify(out.body);
-  const headers = { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': `public, s-maxage=${out.ttl}`,
-                    'x-exposure-cache': 'miss' };
-  if (cache && out.ttl) {
-    const put = cache.put(key, new Response(text, { status: out.status, headers }));
-    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(put); else await put;
-  }
   // The meter reading belongs to this miss only: it is not stored with the cached copy.
-  return new Response(text, { status: out.status, headers: {
-    ...headers, 'x-exposure-budget': `${used}/${budget}` } });
+  return new Response(r.text, { status: r.out.status, headers: {
+    ...r.headers, 'x-exposure-budget': `${r.used}/${budget}` } });
 }
 
 export default {
@@ -1002,10 +1116,11 @@ export default {
         return await diffServe(env, ctx, corsHeaders, ['changes', sym, currentMonth, previousMonth, params.get('meta') === 'fc' ? 'fc' : 'plain'], async () => {
         // MA-DEC-ETF.CHANGES: one bounded statement (CHANGES_SQL) — each month read once, at most DIFF_MAX_ROWS + 1 rows.
         const diff = await env.DB.prepare(CHANGES_SQL)
-          .bind(etfRow.series_id, currentMonth, previousMonth, DIFF_MAX_ROWS + 1, DIFF_MAX_ROWS).all();
+          .bind(etfRow.series_id, currentMonth, previousMonth, DIFF_MAX_ROWS + 1, DIFF_MAX_ROWS, DIFF_MAX_PAIRS + 1, DIFF_MAX_PAIRS).all();
         const rowsOfKind = (k) => (diff.results || []).filter((r) => r.k === k).sort((x, y) => x.o - y.o);
         const sizes = rowsOfKind('z')[0] || {};
         const tooLarge = sizes.a > DIFF_MAX_ROWS || sizes.b > DIFF_MAX_ROWS;
+        const tooManyPairs = !tooLarge && sizes.d === 0;   // S-4: months fit, the pairs do not (d = fits.ok)
 
         const changesResponseBody = {
           ticker: sym,
@@ -1021,6 +1136,8 @@ export default {
         };
         if (tooLarge) {   // nothing was compared; the lists above are empty
           Object.assign(changesResponseBody, { too_large: true, limit: DIFF_MAX_ROWS, reason: diffTooLarge(sym) });
+        } else if (tooManyPairs) {   // S-4: nothing was compared; the lists above are empty
+          Object.assign(changesResponseBody, { too_large: true, pairs_limit: DIFF_MAX_PAIRS, reason: diffTooManyPairs(sym) });
         }
 
         if (params.get('meta') === 'fc') {
@@ -1035,7 +1152,7 @@ export default {
           );
         }
 
-        return { status: 200, body: changesResponseBody, rows: diffRowsRead([diff]), cacheable: !tooLarge };
+        return { status: 200, body: changesResponseBody, rows: diffRowsRead([diff]), cacheable: true };   // S-5: too_large cached too
         });
       }
 
@@ -1077,14 +1194,17 @@ export default {
                                                       params.get('meta') === 'fc' ? 'fc' : 'plain'], async () => {
         // MA-DEC-ETF.CHANGES: one bounded statement (OVERLAP_SQL) — each fund-month read once, at most DIFF_MAX_ROWS + 1 rows.
         const diff = await env.DB.prepare(OVERLAP_SQL)
-          .bind(etfA.series_id, monthA.report_month, etfB.series_id, monthB.report_month, DIFF_MAX_ROWS + 1, DIFF_MAX_ROWS).all();
+          .bind(etfA.series_id, monthA.report_month, etfB.series_id, monthB.report_month, DIFF_MAX_ROWS + 1, DIFF_MAX_ROWS,
+                DIFF_MAX_PAIRS + 1, DIFF_MAX_PAIRS).all();
         const rowsOfKind = (k) => (diff.results || []).filter((r) => r.k === k).sort((x, y) => x.o - y.o);
         const sums = rowsOfKind('z')[0] || {};
         const tooLargeA = sums.d > DIFF_MAX_ROWS, tooLargeB = sums.e > DIFF_MAX_ROWS;
+        const tooManyPairs = !(tooLargeA || tooLargeB) && sums.asset_cat === 0;   // S-4: z row's asset_cat = fits.ok
+        const notCompared = tooLargeA || tooLargeB || tooManyPairs;
         const sharedRows = rowsOfKind('s').map((r) => ({ security_name: r.security_name, cusip: r.cusip, security_ticker: r.security_ticker,
           weight_a: r.a, weight_b: r.b, overlap_weight: r.d, asset_cat: r.asset_cat, issuer_country: r.issuer_country }));
         const overlapPct = sharedRows.reduce((s, r) => s + (r.overlap_weight || 0), 0);
-        const totalA = { total: tooLargeA || tooLargeB ? 0 : sums.a }, totalB = { total: tooLargeA || tooLargeB ? 0 : sums.b };
+        const totalA = { total: notCompared ? 0 : sums.a }, totalB = { total: notCompared ? 0 : sums.b };
         const countryOverlap = { results: rowsOfKind('c').map((r) => ({ issuer_country: r.security_name, weight_a: r.a, weight_b: r.b })) };
 
         const wantFcMetaOverlap = params.get('meta') === 'fc';
@@ -1103,7 +1223,7 @@ export default {
           etfBOut.meta = buildFcMeta(snapB?.filing_date ?? null, etfB.coverage_status, etfB.coverage_depth ?? null);
         }
 
-        return { status: 200, rows: diffRowsRead([diff]), cacheable: !(tooLargeA || tooLargeB), body: {
+        return { status: 200, rows: diffRowsRead([diff]), cacheable: true, body: {   // S-5: too_large cached too
           etf_a: etfAOut,
           etf_b: etfBOut,
           overlap_pct:     parseFloat(overlapPct.toFixed(2)),
@@ -1115,6 +1235,9 @@ export default {
           ...((tooLargeA || tooLargeB) ? (() => {   // nothing was compared; error carries the reason to the page (ma-etf.js shows data.error)
             const reason = diffTooLarge(tooLargeA ? symA : symB);
             return { too_large: true, limit: DIFF_MAX_ROWS, reason, error: reason };
+          })() : tooManyPairs ? (() => {            // S-4: months fit, too many matched pairs
+            const reason = diffTooManyPairs(`${symA} and ${symB}`);
+            return { too_large: true, pairs_limit: DIFF_MAX_PAIRS, reason, error: reason };
           })() : {})
         } };
         });
@@ -1182,14 +1305,14 @@ export default {
         // concentration, rows) and one per pair (overlap); each reads its fund-months (≤ DIFF_MAX_ROWS + 1 rows each).
         const withMonth = results.map((e, i) => ({ e, i })).filter(({ e }) => !e.error && servedMonth[e.ticker]);
         const buildCompare = async () => {
-        const fundRows = {}, pairOverlap = {}, tooLargeFund = {};
+        const fundRows = {}, pairOverlap = {}, tooLargeFund = {}, tooManyPairs = {};
         let batch = [];
         if (withMonth.length) {
           const funds = withMonth.map(({ e, i }) => ({ i, series: servedSeries[e.ticker], month: servedMonth[e.ticker] }));
           const stmts = compareSql(funds);
           batch = await env.DB.batch(stmts.map((q) => env.DB.prepare(q.sql).bind(...q.params)));
           for (const r of batch.flatMap((d) => d.results || [])) {
-            if (r.k === 'p') { pairOverlap[`${r.f},${r.g}`] = r.n1; continue; }
+            if (r.k === 'p') { pairOverlap[`${r.f},${r.g}`] = r.n1; if (r.n2 === 0) tooManyPairs[`${r.f},${r.g}`] = true; continue; }
             if (r.k === 'z') { if (r.n1 > DIFF_MAX_ROWS) tooLargeFund[r.f] = true; continue; }
             ((fundRows[r.f] ||= {})[r.k] ||= []).push(r);
           }
@@ -1208,6 +1331,7 @@ export default {
 
         // Compute pairwise overlap scores
         const overlapScores = [];
+        const pairsTooLarge = [];   // S-4: pairs whose months fit but whose matched pairs exceed DIFF_MAX_PAIRS
         for (let i = 0; i < symbols.length; i++) {
           for (let j = i + 1; j < symbols.length; j++) {
             const a = results[i];
@@ -1224,6 +1348,7 @@ export default {
             if (!monthA || !monthB) continue;
 
             if (tooLargeFund[i] || tooLargeFund[j]) continue;   // not compared (too_large on the fund)
+            if (tooManyPairs[`${i},${j}`]) { pairsTooLarge.push(`${a.ticker} and ${b.ticker}`); continue; }   // S-4: not compared
             const overlap = { overlap_pct: pairOverlap[`${i},${j}`] ?? null };
 
             overlapScores.push({
@@ -1234,11 +1359,11 @@ export default {
           }
         }
 
-        return { status: 200, rows: withMonth.length ? diffRowsRead(batch) : 0, cacheable: !Object.keys(tooLargeFund).length, body: {
-          symbols,
-          etfs:           results,
-          overlap_scores: overlapScores
-        } };
+        const compareBody = { symbols, etfs: results, overlap_scores: overlapScores };
+        if (pairsTooLarge.length) {   // S-4: the call is refused with a plain reason (the page shows it instead of the grid)
+          Object.assign(compareBody, { too_large: true, pairs_limit: DIFF_MAX_PAIRS, reason: diffTooManyPairs(pairsTooLarge.join(', ')) });
+        }
+        return { status: 200, rows: withMonth.length ? diffRowsRead(batch) : 0, cacheable: true, body: compareBody };   // S-5
         };
         if (!withMonth.length) {   // no served month at all: no holdings statement, nothing to meter or cache
           const out = await buildCompare();

@@ -150,7 +150,7 @@ test('TTL: results 12 h; empty results and no-data 404 5 min; 400s and errors ne
 test('abuse guard: invalid input is refused before any D1 call and never keyed; real names pass', async () => {
   store.clear();
   const db = makeDb();
-  const bad = ['stock=%25', 'stock=NV_IDIA', 'stock=%22NVIDIA%22', 'stock=NV%5CIDIA', `stock=${'A'.repeat(65)}`, 'stock=NV%01IDIA', 'stock=NV%7FIDIA',
+  const bad = ['stock=%25', 'stock=NV_IDIA', 'stock=%22NVIDIA%22', 'stock=NV%5CIDIA', `stock=${'A'.repeat(65)}`, `stock=${'A'.repeat(49)}`, 'stock=NV%01IDIA', 'stock=NV%7FIDIA',
                'stock=%3Cscript%3E', 'stock=NVIDIA%3B', 'country=USA', 'country=U', 'country=1A', 'country=U%25', 'country=%20%20'];
   for (const p of bad) {
     const r = await get(db, `/api/etf-exposure?${p}`);
@@ -159,12 +159,69 @@ test('abuse guard: invalid input is refused before any D1 call and never keyed; 
     assert.ok(typeof body(r).error === 'string');
   }
   assert.equal(store.size, 0);
-  for (const s of ['AT%26T', "L'OREAL", 'BRK.B', 'NESTL%C3%89', '3M', 'C', 'S%26P%20500', 'A'.repeat(64)]) {
+  for (const s of ['AT%26T', "L'OREAL", 'BRK.B', 'NESTL%C3%89', '3M', 'C', 'S%26P%20500', 'A'.repeat(48)]) {
     const r = await get(db, `/api/etf-exposure?stock=${s}`);
     assert.equal(r.res.status, 200, s);
   }
   // limit: a negative value no longer means "no LIMIT"; the cap is 100.
   assert.deepEqual(body(await get(db, '/api/etf-exposure?stock=C&limit=-5')).etfs, []);
+});
+
+// MA-DEC-DIFF.HARDEN F1 (BUILD.REVIEW §3.4): D1 refuses a LIKE/GLOB pattern over 50 bytes and the route binds '%term%',
+// so the term AS BOUND (normalised, upper-cased) and an alias's canonical_name are capped at 48 UTF-8 bytes. Over → plain
+// 400 before the meter is claimed (no claim, nothing cached).
+const meterCalls = (calls) => calls.filter((c) => /holdings_pipeline_state/.test(c.sql));
+const likeParam = (calls) => calls.filter((c) => /LIKE \?2/.test(c.sql)).map((c) => c.params[1]);
+test('F1: the stock term is capped at 48 UTF-8 bytes as bound — ASCII, 2-, 3- and 4-byte letters, and upper-casing that grows', async () => {
+  const cases = [
+    ['A'.repeat(48), 200], ['A'.repeat(49), 400],
+    ['É'.repeat(24), 200], ['É'.repeat(25), 400], ['é'.repeat(25), 400],      // 2 bytes each (é → É)
+    ['日'.repeat(16), 200], ['日'.repeat(17), 400],                            // 3 bytes each
+    ['𝐀'.repeat(12), 200], ['𝐀'.repeat(13), 400],                            // 4 bytes each (U+1D400, a letter)
+    ['ß'.repeat(24), 200], ['ß'.repeat(25), 400],                              // ß → SS: 25 → 50 bytes once upper-cased
+    [`${'A'.repeat(46)} É`, 400], [`${'A'.repeat(45)} É`, 200],                // 45 + 1 + 2 = 48
+  ];
+  for (const [term, want] of cases) {
+    store.clear();
+    const db = makeDb();
+    const calls = [];
+    const r = await get(null, `/api/etf-exposure?stock=${encodeURIComponent(term)}`, { env: { DB: d1(db, calls) } });
+    assert.equal(r.res.status, want, `${term} (${Buffer.byteLength(term.toUpperCase())} bytes upper-cased)`);
+    if (want === 400) {
+      assert.equal(calls.length, 0, `${term}: refused before any D1 call — no claim`);
+      assert.match(body(r).error, /^Invalid stock: at most 48 characters/);
+      assert.equal(store.size, 0);
+      assert.equal(meterRow(db, todayKey()), null, 'no meter row');
+    } else {
+      const pats = likeParam(calls);
+      assert.equal(pats.length, 1);
+      assert.ok(Buffer.byteLength(pats[0]) <= 50, `${term}: bound pattern ${Buffer.byteLength(pats[0])} bytes`);
+    }
+  }
+});
+
+test('F1: an alias whose canonical_name is over 48 bytes is a plain 400 with no claim; at 48 bytes it binds a 50-byte pattern', async () => {
+  store.clear();
+  const db = makeDb();
+  db.prepare(`INSERT INTO etf_aliases (alias, canonical_name) VALUES (?, ?), (?, ?), (?, ?)`)
+    .run('LONGCO', 'A'.repeat(49), 'EDGECO', 'B'.repeat(48), 'WIDECO', 'É'.repeat(25));
+  for (const [alias, want] of [['LONGCO', 400], ['WIDECO', 400], ['EDGECO', 200]]) {
+    store.clear();
+    const calls = [];
+    const r = await get(null, `/api/etf-exposure?stock=${alias}`, { env: { DB: d1(db, calls) } });
+    assert.equal(r.res.status, want, alias);
+    if (want === 400) {
+      assert.deepEqual(meterCalls(calls), [], `${alias}: the meter is never claimed`);
+      assert.deepEqual(calls.map((c) => /FROM etf_aliases/.test(c.sql)), [true], `${alias}: only the alias look-up ran`);
+      assert.match(body(r).error, /resolves to a name longer than 48 bytes/);
+      assert.equal(store.size, 0, 'a 400 is never cached');
+    } else {
+      assert.equal(body(r).resolved_to, 'B'.repeat(48));
+      assert.deepEqual(likeParam(calls).map((x) => Buffer.byteLength(x)), [50]);
+    }
+  }
+  assert.equal(meterRow(db, todayKey())?.c ?? 0, meter(db, todayKey()) ?? 0);
+  assert.ok(!Object.keys(meterRow(db, todayKey())?.f || {}).length, 'no claim left behind');
 });
 
 test('bounded: no statement of any variant scans fund_holdings_monthly or its indexes (local plan, live index set)', async () => {
@@ -273,7 +330,11 @@ test('meter: under budget, claim then reconcile to meta.rows_read; one row per d
     assert.equal(used1, db.prepare(ex.sql).all(...ex.params).length, 'committed = the statement\'s rows_read');
     assert.deepEqual(meterRow(db, key).f, {}, 'the claim is reconciled away');
     assert.equal(r.res.headers.get('x-exposure-budget'), `${used1}/2500000`);
-    assert.ok(isClaim(r.calls[0].sql), 'the claim is the first D1 call of a miss');
+    // MA-DEC-DIFF.HARDEN F1: the alias look-up (one index seek) runs before the claim, so an over-long alias is refused
+    // without a claim; it is the only statement before it.
+    const firstMeter = r.calls.findIndex((c) => /holdings_pipeline_state/.test(c.sql));
+    assert.ok(isClaim(r.calls[firstMeter].sql), 'the claim is the first meter call of a miss');
+    assert.deepEqual(r.calls.slice(0, firstMeter).map((c) => /FROM etf_aliases/.test(c.sql)), [true], 'only the alias look-up precedes the claim');
     assert.ok(isReconcile(r.calls.at(-1).sql), 'the reconcile is the last');
     const r2 = await get(db, '/api/etf-exposure?country=US');
     const used2 = meter(db, key);
@@ -331,8 +392,8 @@ test('exhausted: committed ≥ budget → 503 {error:"exhausted", resumesAt} + R
       assert.equal(r.res.headers.get('cache-control'), 'no-store');
       assert.equal(r.res.headers.get('x-exposure-budget'), `${v}/2500000`);
       assert.equal(r.res.headers.get('access-control-allow-origin'), '*');
-      assert.equal(r.calls.length, 2, 'the claim (refused) + one PK read to classify — no compute');
-      assert.ok(isClaim(r.calls[0].sql));
+      assert.equal(r.calls.length, 3, 'alias look-up (F1) + the claim (refused) + one PK read to classify — no compute');
+      assert.ok(isClaim(r.calls[1].sql));
       assert.equal(totalChanges(db), before, 'a refusal writes 0 rows');
       assert.deepEqual(meterRow(db, todayKey()), { c: v, f: {} }, 'meter unchanged');
       assert.equal(store.size, 0, 'the 503 is not cached');
@@ -365,7 +426,7 @@ test('busy: only in-flight claims stand in the way → 503 {error:"busy", retryA
     assert.ok(Number(r.res.headers.get('retry-after')) <= 10);
     assert.equal(r.res.headers.get('cache-control'), 'no-store');
     assert.equal(r.res.headers.get('x-exposure-budget'), '2000000/2500000');
-    assert.equal(r.calls.length, 2, 'claim + classify read, no compute');
+    assert.equal(r.calls.length, 3, 'alias look-up (F1) + claim + classify read, no compute');
     assert.equal(totalChanges(db), before, 'a refusal writes 0 rows');
     assert.equal(store.size, 0);
     // The other search reconciles (say 200k): the retry is admitted.
@@ -472,31 +533,88 @@ test('concurrency: admitted ≤ ⌈(budget − committed)/reserve⌉ and total �
   });
 });
 
-test('stale claims expire: a claim never reconciled (isolate died) stops counting after 120 s', async () => {
+// MA-DEC-DIFF.HARDEN S-3 (BUILD.REVIEW §4 "unreconciled claims are never charged"): a claim that expires unreconciled
+// is CHARGED (its reserve added to committed by the next claim), never dropped; a late reconcile adds only rows above it.
+test('S-3 stale claims are charged: live for 120 s (busy), then its reserve is committed by the next claim, not released', async () => {
   store.clear();
   const db = makeDb();
   const T = Date.parse(MON);
-  setMeter(db, `exposure_meter_2026-12-07`, 1800000);
-  // A miss at T whose compute never returns (the isolate "dies" holding its claim).
+  // (a) 1.8M + a dead 750k claim: busy while live; once expired the reserve counts as committed → exhausted, not admitted.
+  setMeter(db, 'exposure_meter_2026-12-07', 1800000, { qdead: [750000, T + 120000] });
+  for (const [dt, want] of [[60000, 'busy'], [119999, 'busy'], [120000, 'exhausted'], [120001, 'exhausted']]) {
+    store.clear();
+    await atTime(new Date(T + dt).toISOString(), async () => {
+      const r = await get(db, `/api/etf-exposure?stock=AFTER${dt}`);
+      assert.equal(r.res.status, 503, `+${dt} ms`);
+      assert.equal(body(r).error, want, `+${dt} ms`);
+      assert.equal(r.res.headers.get('x-exposure-budget'), `${dt < 120000 ? 1800000 : 2550000}/2500000`, `+${dt} ms`);
+    });
+  }
+  assert.deepEqual(meterRow(db, 'exposure_meter_2026-12-07'), { c: 1800000, f: { qdead: [750000, T + 120000] } }, 'refusals write nothing');
+  // (b) 1.0M + the dead claim: the next miss after expiry is admitted and charges the dead reserve in the same write.
+  setMeter(db, 'exposure_meter_2026-12-07', 1000000, { qdead: [750000, T + 120000] });
+  store.clear();
+  await atTime(new Date(T + 120000).toISOString(), async () => {
+    const r = await get(null, '/api/etf-exposure?stock=NVIDIA', { env: envWith(db, { rows: 1234 }) });
+    assert.equal(r.res.status, 200);
+    assert.deepEqual(meterRow(db, 'exposure_meter_2026-12-07'), { c: 1000000 + 750000 + 1234, f: {} }, 'dead reserve charged, not released');
+  });
+});
+
+test('S-3 a crashed compute is charged: the claim of a compute that never returns is committed once it expires', async () => {
+  store.clear();
+  const db = makeDb();
+  const T = Date.parse(MON);
+  setMeter(db, 'exposure_meter_2026-12-07', 1000000);
   await atTime(MON, async () => {
     get(null, '/api/etf-exposure?stock=CRASHED', { env: envWith(db, { gate: () => new Promise(() => {}) }) });
     await new Promise((r) => setTimeout(r, 5));
   });
   assert.equal(Object.keys(meterRow(db, 'exposure_meter_2026-12-07').f).length, 1, 'the dead claim is held');
-  for (const [dt, want] of [[60000, 'busy'], [119999, 'busy'], [120000, 200], [120001, 200]]) {
+  await atTime(new Date(T + 130000).toISOString(), async () => {
+    assert.equal((await get(null, '/api/etf-exposure?stock=LATER', { env: envWith(db, { rows: 10 }) })).res.status, 200);
+  });
+  assert.deepEqual(meterRow(db, 'exposure_meter_2026-12-07'), { c: 1000000 + 750000 + 10, f: {} });
+});
+
+test('S-3 a late reconcile of a charged claim adds only the rows above its reserve (no double charge)', async () => {
+  for (const [actual, add] of [[100000, 0], [900000, 150000]]) {
     store.clear();
-    await atTime(new Date(T + dt).toISOString(), async () => {
-      const r = await get(db, `/api/etf-exposure?stock=AFTER${dt}`);
-      if (want === 200) {
-        assert.equal(r.res.status, 200, `+${dt} ms: admitted once the claim has expired`);
-        assert.ok(!Object.values(meterRow(db, 'exposure_meter_2026-12-07').f).some((c) => c[1] <= T + 120000), 'the expired claim is pruned');
-        setMeter(db, 'exposure_meter_2026-12-07', 1800000, { qdead: [750000, T + 120000] });   // restore for the next step
-      } else {
-        assert.equal(r.res.status, 503, `+${dt} ms`);
-        assert.equal(body(r).error, 'busy', `+${dt} ms: still live`);
-      }
+    const db = makeDb();
+    const T = Date.parse(MON);
+    setMeter(db, 'exposure_meter_2026-12-07', 0);
+    let release;
+    const held = new Promise((r) => { release = r; });
+    let slow;
+    await atTime(MON, async () => {
+      slow = get(null, '/api/etf-exposure?stock=SLOW', { env: envWith(db, { rows: actual, gate: () => held }) });
+      await new Promise((r) => setTimeout(r, 5));
     });
+    await atTime(new Date(T + 121000).toISOString(), async () => {
+      assert.equal((await get(null, '/api/etf-exposure?stock=OTHER', { env: envWith(db, { rows: 5 }) })).res.status, 200);
+    });
+    assert.deepEqual(meterRow(db, 'exposure_meter_2026-12-07'), { c: 750000 + 5, f: {} }, 'the expired claim was charged its reserve');
+    release();
+    assert.equal((await slow).res.status, 200);
+    assert.deepEqual(meterRow(db, 'exposure_meter_2026-12-07'), { c: 750000 + 5 + add, f: {} }, `actual ${actual}: adds ${add}`);
   }
+});
+
+test('S-3 compute + reconcile are handed to ctx.waitUntil before the compute finishes (a client that leaves cannot stop the reconcile)', async () => {
+  store.clear();
+  const db = makeDb();
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const waits = [];
+  const p = worker.fetch(new Request('https://proxy.test/api/etf-exposure?stock=NVIDIA'), envWith(db, { rows: 77, gate: () => held }),
+                         { waitUntil(x) { waits.push(x); } });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(waits.length, 1, 'the work promise is registered while the compute is still running');
+  assert.equal(Object.keys(meterRow(db, todayKey()).f).length, 1, 'claim held');
+  release();
+  await Promise.all(waits);   // the runtime keeps this alive even if the response is never read
+  assert.deepEqual(meterRow(db, todayKey()), { c: 77, f: {} }, 'reconciled inside the waitUntil promise');
+  assert.equal((await p).status, 200);
 });
 
 test('fail closed: claim error, classify error and malformed meter values → 503 before any compute', async () => {
@@ -509,14 +627,14 @@ test('fail closed: claim error, classify error and malformed meter values → 50
     assert.equal(r.res.status, 503);
     assert.match(body(r).error, /^busy: exposure search is unavailable/);
     assert.equal(r.res.headers.get('retry-after'), '60');
-    assert.equal(calls.length, 0, 'nothing computed');
+    assert.deepEqual(calls.map((c) => /FROM etf_aliases/.test(c.sql)), [true], 'nothing computed (only the F1 alias look-up ran)');
     // Claim refused, classify read throws.
     setMeter(db, todayKey(), 2600000);
     calls = [];
     r = await get(null, '/api/etf-exposure?stock=NVIDIA', { env: { DB: failing(db, /^SELECT value FROM holdings_pipeline_state/, calls) } });
     assert.equal(r.res.status, 503);
     assert.match(body(r).error, /^busy: exposure search is unavailable/);
-    assert.equal(calls.length, 1, 'only the (refused) claim ran');
+    assert.equal(calls.length, 2, 'only the alias look-up (F1) and the (refused) claim ran');
     // Malformed stored values.
     for (const bad of ['abc', '', '123', 'null', '[]', '{"c":"x","f":{}}', '{"c":-5,"f":{}}', '{"c":1.5e7}', '{"f":{}}', '{"c":0,"f":"x"}', '{"c":0,"f":[1]}']) {
       db.prepare(`INSERT OR REPLACE INTO holdings_pipeline_state (key, value) VALUES (?, ?)`).run(todayKey(), bad);
@@ -551,7 +669,7 @@ test('a cache hit is served even when over budget or when the meter cannot be re
   assert.equal(body(d).ok, false);
   assert.match(body(d).error, /^busy: /);
   assert.equal(d.res.headers.get('retry-after'), '60');
-  assert.equal(calls.length, 0, 'nothing computed');
+  assert.deepEqual(calls.map((c) => /FROM etf_aliases/.test(c.sql)), [true], 'nothing computed (only the F1 alias look-up ran)');
   assert.equal(store.size, 1, 'only the earlier 200 is cached');
 });
 

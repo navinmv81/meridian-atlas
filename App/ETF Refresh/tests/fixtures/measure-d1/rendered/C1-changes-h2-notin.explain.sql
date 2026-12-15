@@ -12,11 +12,12 @@ pairs AS MATERIALIZED (
   UNION ALL
   SELECT x.id, y.id, x.security_name, x.cusip, x.security_ticker, x.weight_pct, y.weight_pct, x.asset_cat, x.issuer_country
   FROM cur x JOIN prv y ON y.security_name = x.security_name
-  WHERE (x.cusip IS NULL OR x.cusip IN ('000000000'))),
+  WHERE (x.cusip IS NULL OR x.cusip IN ('000000000'))
+  LIMIT 40001),
 wc AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY security_name ORDER BY yw DESC, xid, yid) AS r,
               MAX(cusip) OVER g AS mc, MAX(xw) OVER g AS mxw, MAX(yw) OVER g AS myw
        FROM pairs WHERE ABS(xw - yw) > 0.01 WINDOW g AS (PARTITION BY security_name)),
-fits AS MATERIALIZED (SELECT (SELECT COUNT(*) FROM cur) <= 20000 AND (SELECT COUNT(*) FROM prv) <= 20000 AS ok)
+fits AS MATERIALIZED (SELECT CASE WHEN (SELECT COUNT(*) FROM cur) <= 20000 AND (SELECT COUNT(*) FROM prv) <= 20000 THEN (SELECT COUNT(*) FROM pairs) <= 40000 ELSE 0 END AS ok)
 SELECT * FROM (SELECT 'n' AS k, ROW_NUMBER() OVER (ORDER BY x.weight_pct DESC, x.id) AS o, x.security_name, x.cusip,
                       x.security_ticker, x.weight_pct AS a, NULL AS b, NULL AS d, x.position_value, x.asset_cat
                FROM fits CROSS JOIN cur x
@@ -33,4 +34,4 @@ SELECT * FROM (SELECT 'w', ROW_NUMBER() OVER (ORDER BY ABS(mxw - myw) DESC, secu
                       security_ticker, xw, yw, xw - yw, NULL, asset_cat
                FROM fits CROSS JOIN wc WHERE fits.ok AND r = 1) WHERE o <= 20
 UNION ALL
-SELECT 'z', 0, NULL, NULL, NULL, (SELECT COUNT(*) FROM cur), (SELECT COUNT(*) FROM prv), NULL, NULL, NULL;
+SELECT 'z', 0, NULL, NULL, NULL, (SELECT COUNT(*) FROM cur), (SELECT COUNT(*) FROM prv), (SELECT ok FROM fits), NULL, NULL;

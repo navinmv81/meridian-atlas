@@ -1,5 +1,6 @@
 // MA-DEC-DIFF.BUILD — D1-limits harness. Every SQL statement the release proxy (src/index.js) can send is checked against
-// D1's published limits (≤ 5 compound SELECT terms, ≤ 100,000 bytes, ≤ 100 bound parameters) and the per-row-subquery
+// D1's published limits (≤ 5 compound SELECT terms, ≤ 100,000 bytes, ≤ 100 bound parameters, LIKE/GLOB patterns ≤ 50
+// bytes — the last added by MA-DEC-DIFF.HARDEN S-6) and the per-row-subquery
 // lint; see d1-limits.mjs for the limits, their source and the lint's exact scope. Statements come from every
 // env.DB.prepare(…) site of the source (literal SQL, named constants, and compareSql for every fund combination), and a
 // recorded run of the Changes / Overlap / Compare / Exposure fixtures proves the route calls send nothing else.
@@ -13,7 +14,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadProxy } from './load-proxy.mjs';
-import { prepareSites, compoundTerms, boundParams, lint, check, compileUnderD1Limits, D1_LIMITS } from './d1-limits.mjs';
+import { execFileSync } from 'node:child_process';
+import { prepareSites, compoundTerms, boundParams, lint, check, compileUnderD1Limits, likePatterns, likeViolations, D1_LIMITS } from './d1-limits.mjs';
 import { buildFixture, d1 as changesD1, ROUTE_CALLS, LIVE_SCHEMA } from './fixtures/etf-changes/fixture.mjs';
 import { makeDb as exposureDb, d1 as exposureD1, GOLDEN_QUERIES } from './fixtures/etf-exposure/fixture.mjs';
 
@@ -36,12 +38,20 @@ const KNOWN_FAILURES = new Set([]);
 const sites = prepareSites(TEXT);
 const idents = [...new Set(sites.filter((s) => s.kind === 'ident').map((s) => s.arg))];
 const builders = [...new Set(EXPR_SITES.map((e) => e.builder))];
-const { worker, internals } = await loadProxy(SRC, { expose: [...idents, ...builders] });
+const { worker, internals } = await loadProxy(SRC, { expose: [...idents, ...builders, 'EXPOSURE_TERM_MAX_BYTES', 'exposureLikePattern'] });
+
+// S-6: every bound LIKE/GLOB pattern a route can build, with the largest it can bind (bytes). Exposure binds
+// exposureLikePattern(term) as ?2, term (and alias canonical_name) ≤ EXPOSURE_TERM_MAX_BYTES (F1). A source with no
+// such cap (e.g. 126d9e6) declares nothing, so its LIKE ?2 fails "no declared maximum".
+const LIKE_BOUNDS = {};
+if (Number.isInteger(internals.EXPOSURE_TERM_MAX_BYTES) && typeof internals.exposureLikePattern === 'function') {
+  LIKE_BOUNDS.EXPOSURE_STOCK_SQL = { 2: Buffer.byteLength(internals.exposureLikePattern('x'.repeat(internals.EXPOSURE_TERM_MAX_BYTES))) };
+}
 
 const subsets = [[0], [1], [2], [0, 1], [0, 2], [1, 2], [0, 1, 2]];
 const asList = (out) => (Array.isArray(out) ? out : out && Array.isArray(out.statements) ? out.statements : [out]);
 const STATEMENTS = [];
-const add = (label, sql, origin) => { if (!STATEMENTS.some((s) => s.label === label)) STATEMENTS.push({ label, sql, origin }); };
+const add = (label, sql, origin) => { if (!STATEMENTS.some((s) => s.label === label)) STATEMENTS.push({ label, sql, origin, likeBounds: LIKE_BOUNDS[label] }); };
 for (const s of sites) {
   if (s.kind === 'literal') add(`index.js:${s.line} ${s.sql.trim().replace(/\s+/g, ' ').slice(0, 48)}`, s.sql, `prepare literal, line ${s.line}`);
   else if (s.kind === 'ident' && typeof internals[s.arg] === 'string') add(s.arg, internals[s.arg], `constant, line ${s.line}`);
@@ -110,6 +120,11 @@ test('the sqlite3 shell enforces the same limits (compound_select 5, sql_length 
   assert.equal(probe.get('p100'), null);
   assert.match(probe.get('p101'), /variable number must be between/);
   assert.match(probe.get('len'), /statement too long|too big/);
+  // S-6: LIKE/GLOB pattern bytes are checked when the statement RUNS (not at prepare): 50 bytes run, 51 fail.
+  const runLike = (pat) => { try { execFileSync('sqlite3', ['-bail', ':memory:'], { input: `.limit like_pattern_length ${D1_LIMITS.likePatternBytes}\nSELECT 'x' LIKE '${pat}';\n`, stdio: ['pipe', 'ignore', 'pipe'] }); return null; } catch (e) { return String(e.stderr); } };
+  assert.equal(runLike('%'.padEnd(50, 'A')), null, '50-byte pattern runs');
+  assert.match(runLike('%'.padEnd(51, 'A')), /LIKE or GLOB pattern too complex/, '51-byte pattern fails');
+  assert.match(runLike(`%${'É'.repeat(25)}`), /LIKE or GLOB pattern too complex/, '1 + 25 × 2 = 51 bytes fails (bytes, not characters)');
 });
 
 test('static counters agree with SQLite on hand-made cases; lint flags the H1/H2 shapes and passes the fixed ones', () => {
@@ -120,7 +135,31 @@ test('static counters agree with SQLite on hand-made cases; lint flags the H1/H2
   assert.equal(lint('SELECT x FROM t WHERE t.c NOT IN (SELECT c FROM u)').filter((x) => !x.exempt).length, 1, 'H2: NOT IN list');
   assert.equal(lint('SELECT x FROM t JOIN u ON u.k IN (SELECT k FROM v)').filter((x) => !x.exempt).length, 1, 'ON clause');
   assert.equal(lint('SELECT x FROM t WHERE (t.a = 1 OR t.b IN (SELECT b FROM u))').filter((x) => !x.exempt).length, 1, 'inside an expression paren');
-  assert.equal(lint('SELECT (SELECT COUNT(*) FROM t) FROM u').length, 0, 'select-list subquery is out of scope');
+  // S-6 (BUILD.REVIEW §2.2 gaps): IN <table>, list-level subqueries of a multi-row SELECT, window aggregates.
+  const bad = (q) => lint(q).filter((x) => !x.exempt).map((x) => `${x.kind}@${x.clause}`);
+  assert.deepEqual(bad('SELECT x FROM t WHERE t.c NOT IN k'), ['NOT IN <table>@WHERE'], 'IN with a table/CTE name');
+  assert.deepEqual(bad('SELECT x FROM t JOIN u ON u.k IN v'), ['IN <table>@ON']);
+  assert.deepEqual(bad("SELECT x FROM t WHERE t.c IN ('a', 'b')"), [], 'literal IN list');
+  assert.deepEqual(bad('SELECT (SELECT COUNT(*) FROM t) FROM u'), ['scalar subquery@SELECT'], 'multi-row SELECT list');
+  assert.deepEqual(bad('SELECT x FROM u ORDER BY (SELECT COUNT(*) FROM t)'), ['scalar subquery@ORDER']);
+  assert.deepEqual(bad('SELECT x, COUNT(*) FROM u GROUP BY x HAVING COUNT(*) > (SELECT 1 FROM t)'), ['scalar subquery@HAVING']);
+  assert.deepEqual(bad('SELECT x, x IN (SELECT k FROM t) FROM u'), ['IN (SELECT …)@SELECT']);
+  assert.deepEqual(bad('SELECT 1, (SELECT COUNT(*) FROM t)'), [], 'FROM-less: one row');
+  assert.deepEqual(bad('SELECT COUNT(*), (SELECT MAX(a) FROM t) FROM u'), [], 'plain aggregate, no GROUP BY: one row');
+  assert.deepEqual(bad('SELECT COUNT(*) OVER (), (SELECT MAX(a) FROM t) FROM u'), ['scalar subquery@SELECT'], 'window aggregate is per row');
+  assert.deepEqual(bad('WITH f AS MATERIALIZED (SELECT 1 AS ok) SELECT x, (SELECT ok FROM f) FROM u CROSS JOIN f'), [], 'reads a joined one-row CTE');
+  assert.deepEqual(bad('WITH f AS MATERIALIZED (SELECT 1 AS ok) SELECT (SELECT COUNT(*) FROM t) FROM f'), [], 'FROM only one-row CTEs: one row');
+  assert.deepEqual(bad('WITH w AS MATERIALIZED (SELECT MAX(v) OVER () AS m FROM t) SELECT x FROM u CROSS JOIN w WHERE (SELECT m FROM w) > 1'),
+    ['scalar subquery@WHERE'], 'a MAX() OVER () CTE is not one row');
+  assert.deepEqual(bad('WITH w AS MATERIALIZED (SELECT MAX(v) AS m FROM t) SELECT x FROM u CROSS JOIN w WHERE (SELECT m FROM w) > 1'), [], 'plain MAX(): one row');
+  // S-6: LIKE / GLOB pattern operands.
+  assert.deepEqual(likePatterns("SELECT 1 WHERE a LIKE ?2 AND b NOT GLOB '*[^0-9]*' AND c LIKE d").map((p) => p.kind), ['param', 'literal', 'other']);
+  assert.deepEqual(likeViolations("SELECT 1 WHERE a LIKE ?2", { 2: 50 }), []);
+  assert.equal(likeViolations("SELECT 1 WHERE a LIKE ?2", { 2: 51 }).length, 1);
+  assert.equal(likeViolations("SELECT 1 WHERE a LIKE ?2", {}).length, 1, 'no declared maximum');
+  assert.equal(likeViolations(`SELECT 1 WHERE a GLOB '${'x'.repeat(51)}'`).length, 1);
+  assert.equal(likeViolations(`SELECT 1 WHERE a GLOB '${'x'.repeat(50)}'`).length, 0);
+  assert.equal(likeViolations('SELECT 1 WHERE a LIKE b').length, 1, 'a column as the pattern is refused');
   assert.equal(lint('WITH f AS MATERIALIZED (SELECT 1 AS ok) SELECT x FROM t CROSS JOIN f WHERE f.ok').length, 0, 'joined gate');
   assert.equal(lint('WITH f AS MATERIALIZED (SELECT 1 AS ok) SELECT x FROM t CROSS JOIN f WHERE (SELECT ok FROM f)').filter((x) => !x.exempt).length, 0, 'reads a joined MATERIALIZED CTE');
   assert.equal(lint('WITH f AS MATERIALIZED (SELECT 1 AS ok) SELECT x FROM t WHERE (SELECT ok FROM f)').filter((x) => !x.exempt).length, 1, 'MATERIALIZED but not joined');
@@ -132,7 +171,7 @@ test('static counters agree with SQLite on hand-made cases; lint flags the H1/H2
 });
 
 for (const r of RESULTS) {
-  const rules = ['terms', 'length', 'params', 'lint', 'sqlite'];
+  const rules = ['terms', 'length', 'params', 'lint', 'like', 'sqlite'];
   for (const rule of rules) {
     const v = r.violations.find((x) => x.rule === rule);
     const key = `${r.label} :: ${rule}`;
@@ -149,6 +188,22 @@ for (const r of RESULTS) {
     test(`${r.label} — within D1 limits, lint clean (${r.origin})`, () => {});
   }
 }
+
+test('S-6 every LIKE/GLOB pattern the recorded route calls bound is ≤ 50 bytes, and every bound pattern has a declared maximum', () => {
+  let n = 0;
+  for (const c of SENT) {
+    for (const p of likePatterns(c.sql)) {
+      if (p.kind !== 'param') continue;
+      const v = c.params[p.param - 1];
+      assert.ok(Buffer.byteLength(String(v)) <= D1_LIMITS.likePatternBytes, `${p.op} ${p.text} bound ${Buffer.byteLength(String(v))} bytes`);
+      n++;
+    }
+  }
+  assert.ok(n > 0, 'the exposure golden queries bind LIKE ?2');
+  const withParam = STATEMENTS.filter((s) => likePatterns(s.sql).some((p) => p.kind === 'param')).map((s) => s.label);
+  assert.deepEqual(withParam, ['EXPOSURE_STOCK_SQL'], 'only the exposure stock statement binds a pattern');
+  assert.deepEqual(LIKE_BOUNDS, { EXPOSURE_STOCK_SQL: { 2: 50 } }, "'%' + 48 bytes + '%'");
+});
 
 test('known-failure list is exact: every listed failure still fails, nothing else fails', () => {
   const actual = new Set(RESULTS.flatMap((r) => r.violations.map((v) => `${r.label} :: ${v.rule}`)));

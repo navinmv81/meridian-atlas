@@ -2,7 +2,7 @@
 // Files only; no D1. Checks: the kit on disk is exactly what build-kit.mjs writes from the current src/index.js; every
 // statement and rendered rung compiles under D1's limits (sqlite3 shell); the H1 / H2 variants differ from the shipped
 // Changes statement only in the construct under test and return the same rows on the fixture; the README indexes
-// every rendered file.
+// every rendered file. MA-DEC-DIFF.HARDEN: regenerated from the HARDEN statements; G2 / G4 / G5 / R0 checked below.
 //   node --test --no-warnings "App/ETF Refresh/tests/measure-kit.test.mjs"
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,11 +12,13 @@ import { fileURLToPath } from 'node:url';
 import { kitFiles, buildKit, render } from './fixtures/measure-d1/build-kit.mjs';
 import { compileUnderD1Limits, lintViolations, compoundTerms } from './d1-limits.mjs';
 import { buildFixture, LIVE_SCHEMA } from './fixtures/etf-changes/fixture.mjs';
+import { makeDb as exposureDb } from './fixtures/etf-exposure/fixture.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const KIT = path.join(HERE, 'fixtures/measure-d1');
 const files = await kitFiles();
 const { statements, ladder } = await buildKit();
+const LADDER_JSON = JSON.parse(files['ladder.json']);
 
 test('kit is current: every generated file is on disk byte for byte, and nothing else is in statements/ or rendered/', () => {
   for (const [rel, body] of Object.entries(files)) {
@@ -37,7 +39,7 @@ test('every statement and every rendered rung compiles under D1\'s limits (EXPLA
 });
 
 test('lint: the shipped statements are clean; the H1 and H2 variants carry exactly the construct they test', () => {
-  for (const n of ['changes', 'overlap', 'compare-fund', 'compare-pair', 'exposure-stock', 'exposure-sizing']) {
+  for (const n of ['changes', 'overlap', 'compare-fund', 'compare-pair', 'exposure-stock', 'exposure-one-series', 'exposure-e0-ticker', 'exposure-e0-name', 'r0-pick', 'resolve-months']) {
     assert.deepEqual(lintViolations(statements[n]), [], n);
   }
   const h1 = lintViolations(statements['changes-h1-inlined']);
@@ -51,7 +53,7 @@ test('lint: the shipped statements are clean; the H1 and H2 variants carry exact
 test('H1 / H2 variants return the shipped statement\'s rows on the fixture (they differ only in cost)', () => {
   const db = buildFixture(':memory:', { scale: 0.05 });
   for (const ser of ['S000002564', 'S000099999']) {
-    const p = [ser, '2026-06', '2026-05', 20001, 20000];
+    const p = [ser, '2026-06', '2026-05', 20001, 20000, 40001, 40000];
     const run = (n) => JSON.stringify(db.prepare(render(statements[n], p)).all());
     const base = run('changes');
     assert.ok(base.length > 100);
@@ -75,9 +77,65 @@ test('ladder: smallest first per statement; plan-C budgets; every unconfirmed ca
 test('README indexes every rendered file and every statement', () => {
   const readme = fs.readFileSync(path.join(KIT, 'README.md'), 'utf8');
   for (const rel of Object.keys(files)) {
-    if (rel.endsWith('.explain.sql')) continue;
+    if (rel.endsWith('.explain.sql') || rel === 'README.md') continue;
     assert.ok(readme.includes(path.basename(rel)), `README lists ${rel}`);
   }
   assert.match(readme, /PLACEHOLDER/);
   assert.match(readme, /no D1 call/i);
+});
+
+// ── MA-DEC-DIFF.HARDEN item 8: BUILD.REVIEW §6 gaps ─────────────────────────────────────────────────────────────────
+test('HARDEN kit: the diff rungs bind the pairs cap (S-4) — Changes / Overlap / Compare pair end in 40001, 40000', () => {
+  for (const r of ladder.filter((x) => ['changes', 'changes-h1-inlined', 'changes-h2-notin', 'overlap', 'compare-pair'].includes(x.statement))) {
+    assert.deepEqual(r.params.slice(-4), [20001, 20000, 40001, 40000], r.step);
+  }
+  for (const r of ladder.filter((x) => x.statement === 'compare-fund')) assert.deepEqual(r.params.slice(-2), [20001, 20000], r.step);
+  assert.equal(LADDER_JSON.pairs_cap, 40000);
+});
+
+test('G2: no AVEM / BNDX C4 rung is rendered (their 1a-list months may be stranded) — months come from step R', () => {
+  for (const step of ['C4-changes', 'C4-overlap', 'C4-compare-fund', 'C4-compare-pair']) {
+    const r = ladder.find((x) => x.step === step);
+    assert.equal(r.unresolved, true, step);
+    assert.ok(!files[`rendered/${step}.sql`] && !files[`rendered/${step}.explain.sql`], `${step} not rendered`);
+  }
+  assert.ok(!Object.values(files).some((body) => /'2026-05'/.test(body) && /S000066454/.test(body) && !/fund_snapshot_monthly s/.test(body)), 'no rendered rung uses AVEM 2026-05');
+  assert.ok(files['rendered/R-AVEM.sql'] && files['rendered/R-BNDX.sql'], 'their R- look-ups are rendered');
+});
+
+test('G4: ladder.json carries the 1.0M day cap; the plain C1–C3 + E0/E1′ budgets fit under it', () => {
+  assert.equal(LADDER_JSON.day_cap_rows, 1000000);
+  assert.match(LADDER_JSON.day_cap_rule, /≤ day_cap_rows/);
+  const day1 = ladder.filter((r) => /^(R0|C1|C3)/.test(r.step) || /^E0|^E1p/.test(r.step)).reduce((s, r) => s + (r.budget_rows || 0), 0);
+  assert.ok(day1 <= 1000000, `${day1}`);
+});
+
+test('G5: E0 (index-seek sizing) and E1′ (one series) are the first exposure rungs; the hit-set sizing statement is gone', () => {
+  const ex = ladder.filter((r) => /^E/.test(r.step)).map((r) => r.step);
+  assert.deepEqual(ex, ['E0-ticker', 'E0-name', 'E1p-exposure-one-series', 'E1-exposure', 'E2-exposure', 'E3-exposure']);
+  assert.ok(!statements['exposure-sizing']);
+  for (const r of ladder.filter((x) => /^E0|^E1p/.test(x.step))) assert.equal(r.budget_rows, 20000, r.step);
+  assert.equal(ladder.find((r) => r.step === 'E1-exposure').budget_rows, 750000);
+  // E1′ differs from the shipped statement only by the one-series line, and binds the series as ?6.
+  const [a, b] = [statements['exposure-stock'].split('\n'), statements['exposure-one-series'].split('\n')];
+  assert.deepEqual(b.filter((l) => !a.includes(l)), ['      AND s.series_id = ?6']);
+  assert.equal(b.length, a.length + 1);
+  // Local plans (live index set): E0 seeks its index; E1′ seeks the one series' headers.
+  const db = buildFixture(':memory:', { only: [] });
+  const plan = (sql, p) => db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...p).map((x) => x.detail).join(' | ');
+  assert.match(plan(statements['exposure-e0-ticker'], ['NVDA']), /SEARCH fund_holdings_monthly USING INDEX idx_holdings_security \(security_ticker=\?\)/);
+  assert.match(plan(statements['exposure-e0-name'], ['APPLE INC']), /SEARCH fund_holdings_monthly USING INDEX idx_holdings_security_name \(<expr>=\?\)/);
+  assert.match(plan(statements['exposure-one-series'], ['NVDA', '%NVDA%', 50, 1000, 13000, 'S000004310']), /SEARCH s USING (COVERING )?INDEX idx_snapshot_series \(series_id=\?\)/);
+  // On the exposure fixture, E1′ returns rows only from that series' fund.
+  const edb = exposureDb();
+  const series = edb.prepare(`SELECT series_id FROM fund_snapshot_monthly GROUP BY series_id ORDER BY series_id LIMIT 1`).get().series_id;
+  const tick = edb.prepare(`SELECT DISTINCT ticker FROM fund_holdings_monthly WHERE series_id = ?`).all(series).map((x) => x.ticker);
+  const rows = edb.prepare(render(statements['exposure-one-series'], ['NVIDIA', '%NVIDIA%', 50, 1000, 13000, series])).all();
+  assert.ok(rows.filter((r) => r.k === 'r').every((r) => tick.includes(r.c1)), 'only the one series');
+});
+
+test('R0: rendered, header rows only, ≤ 40 rows', () => {
+  assert.ok(files['rendered/R0.sql'] && files['rendered/R0.explain.sql']);
+  assert.match(statements['r0-pick'], /FROM fund_snapshot_monthly\s+WHERE holdings_count BETWEEN 150 AND 350 OR holdings_count BETWEEN 3500 AND 6000\s+ORDER BY holdings_count LIMIT 40/);
+  assert.equal(ladder.find((r) => r.step === 'R0').budget_rows, 1600);
 });

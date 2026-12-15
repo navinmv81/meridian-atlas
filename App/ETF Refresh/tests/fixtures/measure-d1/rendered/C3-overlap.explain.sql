@@ -8,7 +8,8 @@ pairs AS MATERIALIZED (
   UNION ALL
   SELECT x.id, y.id, x.security_name, x.cusip, x.security_ticker, x.weight_pct, y.weight_pct, x.asset_cat, x.issuer_country
   FROM ha x JOIN hb y ON y.security_name = x.security_name
-  WHERE (x.cusip IS NULL OR x.cusip IN ('000000000', '')) AND x.weight_pct > 0 AND y.weight_pct > 0),
+  WHERE (x.cusip IS NULL OR x.cusip IN ('000000000', '')) AND x.weight_pct > 0 AND y.weight_pct > 0
+  LIMIT 40001),
 sh AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY security_name ORDER BY xid, yid) AS r FROM pairs),
 na AS (SELECT issuer_country AS c, COUNT(*) AS n FROM ha WHERE issuer_country IS NOT NULL GROUP BY issuer_country),
 nb AS (SELECT issuer_country AS c, COUNT(*) AS n FROM hb WHERE issuer_country IS NOT NULL GROUP BY issuer_country),
@@ -22,7 +23,7 @@ cb AS (SELECT c, SUM(v) AS w FROM (
       UNION ALL
       SELECT x.issuer_country, (x.weight_pct - (x.weight_pct * 32769.0 - (x.weight_pct * 32769.0 - x.weight_pct))) * na.n FROM hb x JOIN na ON na.c = x.issuer_country)
     GROUP BY c),
-fits AS MATERIALIZED (SELECT (SELECT COUNT(*) FROM ha) <= 20000 AND (SELECT COUNT(*) FROM hb) <= 20000 AS ok)
+fits AS MATERIALIZED (SELECT CASE WHEN (SELECT COUNT(*) FROM ha) <= 20000 AND (SELECT COUNT(*) FROM hb) <= 20000 THEN (SELECT COUNT(*) FROM pairs) <= 40000 ELSE 0 END AS ok)
 SELECT * FROM (SELECT 's' AS k, ROW_NUMBER() OVER (ORDER BY MIN(xw, yw) DESC, security_name DESC) AS o, security_name, cusip,
                       security_ticker, xw AS a, yw AS b, MIN(xw, yw) AS d, NULL AS e, asset_cat, issuer_country
                FROM fits CROSS JOIN sh WHERE fits.ok AND r = 1) WHERE o <= 100
@@ -31,4 +32,4 @@ SELECT * FROM (SELECT 'c', ROW_NUMBER() OVER (ORDER BY ca.w + cb.w DESC, ca.c DE
                FROM fits CROSS JOIN ca JOIN cb ON cb.c = ca.c WHERE fits.ok) WHERE o <= 10
 UNION ALL
 SELECT 'z', 0, NULL, NULL, NULL, (SELECT SUM(weight_pct) FROM ha WHERE weight_pct > 0), (SELECT SUM(weight_pct) FROM hb WHERE weight_pct > 0),
-       (SELECT COUNT(*) FROM ha), (SELECT COUNT(*) FROM hb), NULL, NULL;
+       (SELECT COUNT(*) FROM ha), (SELECT COUNT(*) FROM hb), (SELECT ok FROM fits), NULL;

@@ -1,6 +1,9 @@
 {
   "generated_from": "App/ETF Refresh/src/index.js",
   "cap": 20000,
+  "pairs_cap": 40000,
+  "day_cap_rows": 1000000,
+  "day_cap_rule": "before each step: run it only if measured rows so far + its budget ≤ day_cap_rows (G4; BUILD.REVIEW §6 Gate)",
   "candidates": {
     "XLE": {
       "series": "S000006410",
@@ -55,25 +58,27 @@
     "AVEM": {
       "series": "S000066454",
       "months": [
-        "2026-05",
-        "<previous served month>"
+        "<served month 1 (step R)>",
+        "<served month 2 (step R)>"
       ],
       "rows": [
         3921,
         null
       ],
-      "status": "UNCONFIRMED — 2026-05 is from the HLD.COST 1a list (may be a stranded month, deleted by the COST migration); previous month unknown",
+      "hint_month": "2026-05",
+      "status": "UNCONFIRMED — 2026-05 is from the HLD.COST 1a list (may be a stranded month, deleted by the COST migration); months from step R",
       "source": "MA-DEC-HLD.COST.FIX.REVIEW_Report.md:132"
     },
     "BNDX": {
       "series": "S000035729",
       "months": [
-        "2026-07"
+        "<served month 1 (step R)>"
       ],
       "rows": [
         7380
       ],
-      "status": "UNCONFIRMED — 1a list month (may be stranded)",
+      "hint_month": "2026-07",
+      "status": "UNCONFIRMED — 1a list month (may be stranded); month from step R",
       "source": "MA-DEC-HLD.COST.FIX.REVIEW_Report.md:134"
     },
     "AGG": {
@@ -124,7 +129,35 @@
       "source": "fixtures/etf-exposure GOLDEN_QUERIES"
     }
   ],
+  "e0_terms": [
+    {
+      "step": "E0-ticker",
+      "statement": "exposure-e0-ticker",
+      "term": "NVDA",
+      "status": "UNCONFIRMED (one ticker; idx_holdings_security seek)",
+      "source": "BUILD.REVIEW §6 E0"
+    },
+    {
+      "step": "E0-name",
+      "statement": "exposure-e0-name",
+      "term": "APPLE INC",
+      "status": "UNCONFIRMED (one name; idx_holdings_security_name seek)",
+      "source": "BUILD.REVIEW §6 E0"
+    }
+  ],
   "ladder": [
+    {
+      "step": "R0",
+      "statement": "r0-pick",
+      "params": [],
+      "budget_rows": 1600,
+      "note": "pick a ≈ 250-row fund (C2, fixes G1) and a ≈ 5k-row fund (C4, fixes G2) from the headers; then run their R- look-ups",
+      "candidate": {
+        "status": "n/a — header rows only",
+        "source": "BUILD.REVIEW §6 R0"
+      },
+      "unresolved": false
+    },
     {
       "step": "C1-changes",
       "statement": "changes",
@@ -133,7 +166,9 @@
         "2026-06",
         "2026-03",
         20001,
-        20000
+        20000,
+        40001,
+        40000
       ],
       "budget_rows": 3000,
       "note": "XLE 2026-06 vs 2026-03 (25/26)",
@@ -152,7 +187,9 @@
         "2026-06",
         "2026-03",
         20001,
-        20000
+        20000,
+        40001,
+        40000
       ],
       "budget_rows": 3000,
       "note": "H1 test: same as C1 with the size gate as a plain CTE read by (SELECT ok FROM fits) per row",
@@ -171,7 +208,9 @@
         "2026-06",
         "2026-03",
         20001,
-        20000
+        20000,
+        40001,
+        40000
       ],
       "budget_rows": 3000,
       "note": "H2 test: same as C1 with the anti-joins put back as NOT IN (SELECT …) lists",
@@ -190,7 +229,9 @@
         "<served month 1>",
         "<served month 2>",
         20001,
-        20000
+        20000,
+        40001,
+        40000
       ],
       "budget_rows": 30000,
       "note": "IVV (≈ 500/side; UNCONFIRMED months — resolve first)",
@@ -209,7 +250,9 @@
         "2026-02",
         "2025-11",
         20001,
-        20000
+        20000,
+        40001,
+        40000
       ],
       "budget_rows": 150000,
       "note": "EEM 2026-02 vs 2025-11 (1,231/1,244)",
@@ -225,16 +268,18 @@
       "statement": "changes",
       "params": [
         "S000066454",
-        "2026-05",
-        "<previous served month>",
+        "<served month 1 (step R)>",
+        "<served month 2 (step R)>",
         20001,
-        20000
+        20000,
+        40001,
+        40000
       ],
       "budget_rows": 600000,
-      "note": "AVEM (≈ 3.9k/side; UNCONFIRMED months — resolve first)",
+      "note": "AVEM (≈ 3.9k/side) or the R0 ≈ 5k pick; months from step R (G2); budget 1.5 × (C3 ratio × rows in)",
       "candidate": {
         "series": "S000066454",
-        "status": "UNCONFIRMED — 2026-05 is from the HLD.COST 1a list (may be a stranded month, deleted by the COST migration); previous month unknown",
+        "status": "UNCONFIRMED — 2026-05 is from the HLD.COST 1a list (may be a stranded month, deleted by the COST migration); months from step R",
         "source": "MA-DEC-HLD.COST.FIX.REVIEW_Report.md:132"
       },
       "unresolved": true
@@ -247,7 +292,9 @@
         "2026-03",
         "2025-12",
         20001,
-        20000
+        20000,
+        40001,
+        40000
       ],
       "budget_rows": null,
       "note": "BND 2026-03 vs 2025-12 (17,368/17,489) — only if C2–C4 hold the ratio and the projection ≤ the per-call cap",
@@ -267,7 +314,9 @@
         "S000006410",
         "2026-03",
         20001,
-        20000
+        20000,
+        40001,
+        40000
       ],
       "budget_rows": 3000,
       "note": "statement-level: XLE vs its previous month (the route refuses a = b; the SQL does not)",
@@ -292,7 +341,9 @@
         "S000002839",
         "<served month 1>",
         20001,
-        20000
+        20000,
+        40001,
+        40000
       ],
       "budget_rows": 30000,
       "note": "IVV vs VOO (≈ 507/519; UNCONFIRMED months)",
@@ -317,7 +368,9 @@
         "S000004266",
         "2025-11",
         20001,
-        20000
+        20000,
+        40001,
+        40000
       ],
       "budget_rows": 150000,
       "note": "EEM vs its previous month (1,231/1,244)",
@@ -338,25 +391,27 @@
       "statement": "overlap",
       "params": [
         "S000066454",
-        "2026-05",
+        "<served month 1 (step R)>",
         "S000035729",
-        "2026-07",
+        "<served month 1 (step R)>",
         20001,
-        20000
+        20000,
+        40001,
+        40000
       ],
       "budget_rows": 600000,
-      "note": "AVEM vs BNDX (3,921/7,380; UNCONFIRMED months)",
+      "note": "AVEM vs BNDX (3,921/7,380); months from step R (G2: the 1a months may be stranded)",
       "candidate": {
         "series": "S000066454",
-        "status": "UNCONFIRMED — 2026-05 is from the HLD.COST 1a list (may be a stranded month, deleted by the COST migration); previous month unknown",
+        "status": "UNCONFIRMED — 2026-05 is from the HLD.COST 1a list (may be a stranded month, deleted by the COST migration); months from step R",
         "source": "MA-DEC-HLD.COST.FIX.REVIEW_Report.md:132"
       },
       "other": {
         "series": "S000035729",
-        "status": "UNCONFIRMED — 1a list month (may be stranded)",
+        "status": "UNCONFIRMED — 1a list month (may be stranded); month from step R",
         "source": "MA-DEC-HLD.COST.FIX.REVIEW_Report.md:134"
       },
-      "unresolved": false
+      "unresolved": true
     },
     {
       "step": "C5-overlap",
@@ -367,7 +422,9 @@
         "S000004362",
         "2026-05",
         20001,
-        20000
+        20000,
+        40001,
+        40000
       ],
       "budget_rows": null,
       "note": "BND vs AGG (17,368/13,269) — only if C2–C4 hold",
@@ -442,7 +499,7 @@
       "statement": "compare-fund",
       "params": [
         "S000066454",
-        "2026-05",
+        "<served month 1 (step R)>",
         20001,
         20000
       ],
@@ -450,10 +507,10 @@
       "note": null,
       "candidate": {
         "series": "S000066454",
-        "status": "UNCONFIRMED — 2026-05 is from the HLD.COST 1a list (may be a stranded month, deleted by the COST migration); previous month unknown",
+        "status": "UNCONFIRMED — 2026-05 is from the HLD.COST 1a list (may be a stranded month, deleted by the COST migration); months from step R",
         "source": "MA-DEC-HLD.COST.FIX.REVIEW_Report.md:132"
       },
-      "unresolved": false
+      "unresolved": true
     },
     {
       "step": "C5-compare-fund",
@@ -482,7 +539,9 @@
         "S000006410",
         "2026-03",
         20001,
-        20000
+        20000,
+        40001,
+        40000
       ],
       "budget_rows": 3000,
       "note": null,
@@ -507,7 +566,9 @@
         "S000002839",
         "<served month 1>",
         20001,
-        20000
+        20000,
+        40001,
+        40000
       ],
       "budget_rows": 30000,
       "note": null,
@@ -532,7 +593,9 @@
         "S000004266",
         "2025-11",
         20001,
-        20000
+        20000,
+        40001,
+        40000
       ],
       "budget_rows": 150000,
       "note": null,
@@ -553,25 +616,27 @@
       "statement": "compare-pair",
       "params": [
         "S000066454",
-        "2026-05",
+        "<served month 1 (step R)>",
         "S000035729",
-        "2026-07",
+        "<served month 1 (step R)>",
         20001,
-        20000
+        20000,
+        40001,
+        40000
       ],
       "budget_rows": 600000,
       "note": null,
       "candidate": {
         "series": "S000066454",
-        "status": "UNCONFIRMED — 2026-05 is from the HLD.COST 1a list (may be a stranded month, deleted by the COST migration); previous month unknown",
+        "status": "UNCONFIRMED — 2026-05 is from the HLD.COST 1a list (may be a stranded month, deleted by the COST migration); months from step R",
         "source": "MA-DEC-HLD.COST.FIX.REVIEW_Report.md:132"
       },
       "other": {
         "series": "S000035729",
-        "status": "UNCONFIRMED — 1a list month (may be stranded)",
+        "status": "UNCONFIRMED — 1a list month (may be stranded); month from step R",
         "source": "MA-DEC-HLD.COST.FIX.REVIEW_Report.md:134"
       },
-      "unresolved": false
+      "unresolved": true
     },
     {
       "step": "C5-compare-pair",
@@ -582,7 +647,9 @@
         "S000004362",
         "2026-05",
         20001,
-        20000
+        20000,
+        40001,
+        40000
       ],
       "budget_rows": null,
       "note": null,
@@ -599,15 +666,48 @@
       "unresolved": false
     },
     {
-      "step": "E1-exposure-sizing",
-      "statement": "exposure-sizing",
+      "step": "E0-ticker",
+      "statement": "exposure-e0-ticker",
+      "params": [
+        "NVDA"
+      ],
+      "budget_rows": 20000,
+      "note": "index seeks only (all months): COUNT(*) and COUNT(DISTINCT cusip) — a lower bound of |tc|; replaces the old sizing statement (G5)",
+      "candidate": {
+        "term": "NVDA",
+        "status": "UNCONFIRMED (one ticker; idx_holdings_security seek)",
+        "source": "BUILD.REVIEW §6 E0"
+      },
+      "unresolved": false
+    },
+    {
+      "step": "E0-name",
+      "statement": "exposure-e0-name",
+      "params": [
+        "APPLE INC"
+      ],
+      "budget_rows": 20000,
+      "note": "index seeks only (all months): COUNT(*) and COUNT(DISTINCT cusip) — a lower bound of |tc|; replaces the old sizing statement (G5)",
+      "candidate": {
+        "term": "APPLE INC",
+        "status": "UNCONFIRMED (one name; idx_holdings_security_name seek)",
+        "source": "BUILD.REVIEW §6 E0"
+      },
+      "unresolved": false
+    },
+    {
+      "step": "E1p-exposure-one-series",
+      "statement": "exposure-one-series",
       "params": [
         "NVDA",
         "%NVDA%",
-        1000
+        50,
+        1000,
+        13000,
+        "S000004310"
       ],
-      "budget_rows": null,
-      "note": "|tc| ≈ 1: returns agg.n and |tc| for the term (reads the newest served month of every series once, as the hit set does)",
+      "budget_rows": 20000,
+      "note": "E1′: the shipped exposure statement with lm limited to ONE series (S000004310, IVV) — isolates tcn / cand / tr at low cost",
       "candidate": {
         "term": "NVDA",
         "status": "UNCONFIRMED (ticker branch; one CUSIP expected)",
@@ -625,29 +725,12 @@
         1000,
         13000
       ],
-      "budget_rows": null,
-      "note": "|tc| ≈ 1: stop if rows_read ÷ |tc| grows from the rung before",
+      "budget_rows": 750000,
+      "note": "|tc| ≈ 1: once, only if d1-today < 2.0M; stop if rows_read ÷ |tc| grows from the rung before",
       "candidate": {
         "term": "NVDA",
         "status": "UNCONFIRMED (ticker branch; one CUSIP expected)",
         "source": "fixtures/etf-exposure GOLDEN_QUERIES; EXPOSURE3 report step 1 (NVIDIA)"
-      },
-      "unresolved": false
-    },
-    {
-      "step": "E2-exposure-sizing",
-      "statement": "exposure-sizing",
-      "params": [
-        "APPLE",
-        "%APPLE%",
-        1000
-      ],
-      "budget_rows": null,
-      "note": "|tc| ≈ 10: returns agg.n and |tc| for the term (reads the newest served month of every series once, as the hit set does)",
-      "candidate": {
-        "term": "APPLE",
-        "status": "UNCONFIRMED (bond funds hold several Apple bonds; count unknown)",
-        "source": "fixtures/etf-exposure GOLDEN_QUERIES"
       },
       "unresolved": false
     },
@@ -662,27 +745,10 @@
         13000
       ],
       "budget_rows": null,
-      "note": "|tc| ≈ 10: stop if rows_read ÷ |tc| grows from the rung before",
+      "note": "|tc| ≈ 10: only if E1 ≤ 1.2 × its scan share; stop if rows_read ÷ |tc| grows from the rung before",
       "candidate": {
         "term": "APPLE",
         "status": "UNCONFIRMED (bond funds hold several Apple bonds; count unknown)",
-        "source": "fixtures/etf-exposure GOLDEN_QUERIES"
-      },
-      "unresolved": false
-    },
-    {
-      "step": "E3-exposure-sizing",
-      "statement": "exposure-sizing",
-      "params": [
-        "CORP",
-        "%CORP%",
-        1000
-      ],
-      "budget_rows": null,
-      "note": "|tc| ≈ 100: returns agg.n and |tc| for the term (reads the newest served month of every series once, as the hit set does)",
-      "candidate": {
-        "term": "CORP",
-        "status": "UNCONFIRMED (broad; may exceed the 1,000-hit gate, then the trend branch is skipped — pick another term)",
         "source": "fixtures/etf-exposure GOLDEN_QUERIES"
       },
       "unresolved": false
@@ -698,7 +764,7 @@
         13000
       ],
       "budget_rows": null,
-      "note": "|tc| ≈ 100: stop if rows_read ÷ |tc| grows from the rung before",
+      "note": "|tc| ≈ 100: only if E1 ≤ 1.2 × its scan share; stop if rows_read ÷ |tc| grows from the rung before",
       "candidate": {
         "term": "CORP",
         "status": "UNCONFIRMED (broad; may exceed the 1,000-hit gate, then the trend branch is skipped — pick another term)",
