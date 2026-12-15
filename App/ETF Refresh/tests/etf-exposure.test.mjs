@@ -1,6 +1,6 @@
 // MA-DEC-ETF.EXPOSURE (COST.CR X1) — /api/etf-exposure cached and bounded. MA-DEC-ETF.EXPOSURE2: metered miss
 // budget (b′), CUSIP trend bound (F1), smart apostrophes (F2). MA-DEC-ETF.EXPOSURE3: reserve-before-compute meter
-// (atomic claim, reconcile, busy/exhausted, stale-claim expiry, Sunday budget), cache generation x3. Runs the real src/index.js handler over
+// (atomic claim, reconcile, busy/exhausted, stale-claim expiry, Sunday budget), cache generation x3 (x4 since MA-DEC-DIFF.BUILD). Runs the real src/index.js handler over
 // node:sqlite (live index set) with an in-memory caches.default. No network, no D1.
 //   node --test --no-warnings "App/ETF Refresh/tests/etf-exposure.test.mjs"
 //   PROXY_SRC=<another index.js> runs the same checks against that copy (mutation check: daae367 must fail).
@@ -102,7 +102,7 @@ test('cache key is normalised: case, outer and repeated whitespace, unknown para
     assert.equal((await get(db, p)).res.headers.get('x-exposure-cache'), 'miss', p);
   }
   assert.equal(store.size, 5);
-  assert.ok([...store.keys()].every((k) => k.startsWith('https://meridian-cache/etf-exposure/x3/')), 'generation-scoped keys');
+  assert.ok([...store.keys()].every((k) => k.startsWith('https://meridian-cache/etf-exposure/x4/')), 'generation-scoped keys');
   // limit is clamped before keying: limit=1000 and limit=100 are one entry; garbage → the default 50.
   await get(db, '/api/etf-exposure?country=US&limit=1000');
   assert.equal((await get(db, '/api/etf-exposure?country=US&limit=100')).res.headers.get('x-exposure-cache'), 'hit');
@@ -650,7 +650,7 @@ test('F2: smart apostrophes (U+2018, U+2019, U+02BC) are accepted and keyed as \
   const a = await get(db, `/api/etf-exposure?stock=${encodeURIComponent('L’OREAL')}`);
   assert.equal(a.res.status, 200);
   assert.equal(body(a).query, "L'OREAL");
-  assert.deepEqual([...store.keys()], ["https://meridian-cache/etf-exposure/x3/stock/L'OREAL/50/plain"]);
+  assert.deepEqual([...store.keys()], ["https://meridian-cache/etf-exposure/x4/stock/L'OREAL/50/plain"]);
   for (const s of ["L'OREAL", 'l‘oreal', 'LʼOREAL']) {
     const r = await get(db, `/api/etf-exposure?stock=${encodeURIComponent(s)}`);
     assert.equal(r.res.headers.get('x-exposure-cache'), 'hit', s);
@@ -658,7 +658,7 @@ test('F2: smart apostrophes (U+2018, U+2019, U+02BC) are accepted and keyed as \
   const o = await get(db, `/api/etf-exposure?stock=${encodeURIComponent('O’REILLY')}`);
   assert.equal(o.res.status, 200);
   assert.equal(body(o).query, "O'REILLY");
-  assert.ok(store.has("https://meridian-cache/etf-exposure/x3/stock/O'REILLY/50/plain"));
+  assert.ok(store.has("https://meridian-cache/etf-exposure/x4/stock/O'REILLY/50/plain"));
   assert.equal(store.size, 2);
   // Other typographic quotes stay refused.
   assert.equal((await get(db, `/api/etf-exposure?stock=${encodeURIComponent('“NVIDIA”')}`)).res.status, 400);

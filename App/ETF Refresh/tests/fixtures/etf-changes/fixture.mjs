@@ -123,7 +123,14 @@ export function d1(db, calls = []) {
     async first() { return run('first', sql, params, () => db.prepare(sql).get(...params) ?? null); },
     async run() { return run('run', sql, params, () => { const r = db.prepare(sql).run(...params); return { meta: { changes: Number(r.changes) } }; }); },
   });
-  return { prepare: (sql) => stmt(sql), batch: async (list) => Promise.all(list.map((s) => s.all())) };
+  // batch (MA-DEC-DIFF.BUILD): each statement is recorded with the batch's number, so a test can see one D1 call.
+  let batches = 0;
+  return { prepare: (sql) => stmt(sql), batch: async (list) => {
+    const b = ++batches, from = calls.length;
+    const out = await Promise.all(list.map((s) => s.all()));
+    for (let i = from; i < calls.length; i++) calls[i].batch = b;
+    return out;
+  } };
 }
 
 export async function call(worker, db, p) {

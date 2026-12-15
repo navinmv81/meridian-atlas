@@ -58,12 +58,23 @@ const COMPLETE_MONTHS_SQL = `
 // takes them from the first row reaching the group's MAX(p.weight_pct) (its last min/max aggregate). The fixture
 // test proves byte-identical JSON against 1d58e8f (tests/etf-changes.test.mjs).
 // Guard: each month CTE stops at DIFF_MAX_ROWS + 1 rows, so one call never reads more than that per month; a month
-// over DIFF_MAX_ROWS is not compared (too_large + plain reason, existing fields kept). 20,000 is above the largest
-// fund served (BND ≈ 17.4k) and measured on the fixture (report §3).
+// over DIFF_MAX_ROWS is not compared (too_large + plain reason, existing fields kept).
+// MA-DEC-DIFF.BUILD (design (c), DIFF.EST §2): D1-safe form. No subquery is tested per row any more:
+//  • the size gate `fits` is a MATERIALIZED one-row CTE that is JOINED (FROM fits CROSS JOIN … WHERE fits.ok), as
+//    exposure's `agg` — it was a plain CTE read as (SELECT ok FROM fits) in each list's WHERE (H1);
+//  • "rows of x with no row in y" is an anti-join on MATERIALIZED key CTEs (LEFT JOIN … WHERE key IS NULL) — it was
+//    NOT IN (SELECT … FROM y) in the WHERE (H2);
+//  • Compare is one statement per fund plus one per pair (each ≤ 5 compound terms), sent as ONE db.batch().
+// Answers are unchanged (tests/etf-changes.test.mjs: byte-identical to 1d58e8f on the full fixture).
+// DIFF_MAX_ROWS — PLACEHOLDER — set from MA-DEC-DIFF.MEASURE. 20,000 is carried from a4a9087 (above the largest
+// served fund, BND ≈ 17.5k); it is not a D1 cost figure. Measurement may lower it (DIFF.EST §2(c), plan C).
 const DIFF_MAX_ROWS = 20000;
 const DIFF_COLS = 'id, security_name, cusip, security_ticker, weight_pct, position_value, asset_cat, issuer_country';
 const diffMonth = (name, series, month, limit) =>
   `${name} AS MATERIALIZED (SELECT ${DIFF_COLS} FROM fund_holdings_monthly WHERE series_id = ${series} AND report_month = ${month} LIMIT ${limit})`;
+// One-row size gate over the named month CTEs (each ≤ limit rows). Read only by CROSS JOIN, never as a subquery.
+const diffFits = (name, months, limit) =>
+  `${name} AS MATERIALIZED (SELECT ${months.map((m) => `(SELECT COUNT(*) FROM ${m}) <= ${limit}`).join(' AND ')} AS ok)`;
 // Pairs (x from month X, y from month Y) matched by CUSIP when x's CUSIP is usable, else by name. `bad` lists the
 // CUSIP values that are not usable for the route (1d58e8f: changes treats '' as a CUSIP, overlap/compare do not).
 const diffPairs = (x, y, bad, extra = '') => `
@@ -77,9 +88,12 @@ const diffPairs = (x, y, bad, extra = '') => `
   WHERE (x.cusip IS NULL OR x.cusip IN (${bad}))${extra}`;
 const DIFF_POS_W = ' AND x.weight_pct > 0 AND y.weight_pct > 0';
 // Rows of `x` with no row in `y` (1d58e8f: NOT EXISTS y.cusip = x.cusip OR (y.cusip IS NULL AND y.security_name = x.security_name)).
-const diffOnlyIn = (x, y) => `
-  (x.cusip IS NULL OR x.cusip NOT IN (SELECT cusip FROM ${y} WHERE cusip IS NOT NULL))
-  AND (x.security_name IS NULL OR x.security_name NOT IN (SELECT security_name FROM ${y} WHERE cusip IS NULL AND security_name IS NOT NULL))`;
+// Key sets of y: its non-NULL CUSIPs, and the names of its NULL-CUSIP rows. A NULL key of x never matches, so it is kept.
+const diffKeys = (y) => [
+  `${y}_c AS MATERIALIZED (SELECT DISTINCT cusip AS k FROM ${y} WHERE cusip IS NOT NULL)`,
+  `${y}_n AS MATERIALIZED (SELECT DISTINCT security_name AS k FROM ${y} WHERE cusip IS NULL AND security_name IS NOT NULL)`];
+const diffOnlyInFrom = (y) => `LEFT JOIN ${y}_c ON ${y}_c.k = x.cusip LEFT JOIN ${y}_n ON ${y}_n.k = x.security_name`;
+const diffOnlyInWhere = (y) => `${y}_c.k IS NULL AND ${y}_n.k IS NULL`;
 const diffTooLarge = (what, n) => `${what} has more than ${DIFF_MAX_ROWS.toLocaleString('en-US')} holdings in a month${n ? ` (${n})` : ''} — too many to compare here.`;
 
 // /api/etf-changes: params ?1 series, ?2 current month, ?3 previous month, ?4 limit+1, ?5 limit.
@@ -87,22 +101,26 @@ const diffTooLarge = (what, n) => `${what} has more than ${DIFF_MAX_ROWS.toLocal
 const CHANGES_SQL = `
 WITH ${diffMonth('cur', '?1', '?2', '?4')},
      ${diffMonth('prv', '?1', '?3', '?4')},
+     ${diffKeys('cur').join(',\n     ')},
+     ${diffKeys('prv').join(',\n     ')},
 pairs AS MATERIALIZED (${diffPairs('cur', 'prv', "'000000000'")}),
 wc AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY security_name ORDER BY yw DESC, xid, yid) AS r,
               MAX(cusip) OVER g AS mc, MAX(xw) OVER g AS mxw, MAX(yw) OVER g AS myw
        FROM pairs WHERE ABS(xw - yw) > 0.01 WINDOW g AS (PARTITION BY security_name)),
-fits AS (SELECT (SELECT COUNT(*) FROM cur) <= ?5 AND (SELECT COUNT(*) FROM prv) <= ?5 AS ok)
+${diffFits('fits', ['cur', 'prv'], '?5')}
 SELECT * FROM (SELECT 'n' AS k, ROW_NUMBER() OVER (ORDER BY x.weight_pct DESC, x.id) AS o, x.security_name, x.cusip,
                       x.security_ticker, x.weight_pct AS a, NULL AS b, NULL AS d, x.position_value, x.asset_cat
-               FROM cur x WHERE (SELECT ok FROM fits) AND ${diffOnlyIn('cur', 'prv')}) WHERE o <= 50
+               FROM fits CROSS JOIN cur x ${diffOnlyInFrom('prv')}
+               WHERE fits.ok AND ${diffOnlyInWhere('prv')}) WHERE o <= 50
 UNION ALL
 SELECT * FROM (SELECT 'x', ROW_NUMBER() OVER (ORDER BY x.weight_pct DESC, x.id) AS o, x.security_name, x.cusip,
                       x.security_ticker, x.weight_pct, NULL, NULL, x.position_value, x.asset_cat
-               FROM prv x WHERE (SELECT ok FROM fits) AND ${diffOnlyIn('prv', 'cur')}) WHERE o <= 50
+               FROM fits CROSS JOIN prv x ${diffOnlyInFrom('cur')}
+               WHERE fits.ok AND ${diffOnlyInWhere('cur')}) WHERE o <= 50
 UNION ALL
 SELECT * FROM (SELECT 'w', ROW_NUMBER() OVER (ORDER BY ABS(mxw - myw) DESC, security_name DESC) AS o, security_name, mc,
                       security_ticker, xw, yw, xw - yw, NULL, asset_cat
-               FROM wc WHERE r = 1 AND (SELECT ok FROM fits)) WHERE o <= 20
+               FROM fits CROSS JOIN wc WHERE fits.ok AND r = 1) WHERE o <= 20
 UNION ALL
 SELECT 'z', 0, NULL, NULL, NULL, (SELECT COUNT(*) FROM cur), (SELECT COUNT(*) FROM prv), NULL, NULL, NULL`;
 
@@ -131,46 +149,164 @@ na AS (SELECT issuer_country AS c, COUNT(*) AS n FROM ha WHERE issuer_country IS
 nb AS (SELECT issuer_country AS c, COUNT(*) AS n FROM hb WHERE issuer_country IS NOT NULL GROUP BY issuer_country),
 ca AS (${diffCountrySum('ha', 'nb')}),
 cb AS (${diffCountrySum('hb', 'na')}),
-fits AS (SELECT (SELECT COUNT(*) FROM ha) <= ?6 AND (SELECT COUNT(*) FROM hb) <= ?6 AS ok)
+${diffFits('fits', ['ha', 'hb'], '?6')}
 SELECT * FROM (SELECT 's' AS k, ROW_NUMBER() OVER (ORDER BY MIN(xw, yw) DESC, security_name DESC) AS o, security_name, cusip,
                       security_ticker, xw AS a, yw AS b, MIN(xw, yw) AS d, NULL AS e, asset_cat, issuer_country
-               FROM sh WHERE r = 1 AND (SELECT ok FROM fits)) WHERE o <= 100
+               FROM fits CROSS JOIN sh WHERE fits.ok AND r = 1) WHERE o <= 100
 UNION ALL
 SELECT * FROM (SELECT 'c', ROW_NUMBER() OVER (ORDER BY ca.w + cb.w DESC, ca.c DESC) AS o, ca.c, NULL, NULL, ca.w, cb.w, NULL, NULL, NULL, NULL
-               FROM ca JOIN cb ON cb.c = ca.c WHERE (SELECT ok FROM fits)) WHERE o <= 10
+               FROM fits CROSS JOIN ca JOIN cb ON cb.c = ca.c WHERE fits.ok) WHERE o <= 10
 UNION ALL
 SELECT 'z', 0, NULL, NULL, NULL, (SELECT SUM(weight_pct) FROM ha WHERE weight_pct > 0), (SELECT SUM(weight_pct) FROM hb WHERE weight_pct > 0),
        (SELECT COUNT(*) FROM ha), (SELECT COUNT(*) FROM hb), NULL, NULL`;
 
-// /api/etf-compare: funds = [{ i, series, month }] (only funds with a served month). Params: per fund series, month;
-// then limit+1, limit. Rows: k 't' top10 / 'c' countries / 'k' concentration / 'z' rows for fund f; 'p' overlap f×g.
+// /api/etf-compare: funds = [{ i, series, month }] (only funds with a served month). → [{ sql, params }], sent as ONE
+// db.batch(): one statement per fund (rows k 't' top10 / 'c' countries / 'k' concentration / 'z' rows for fund f —
+// 4 compound terms) and one per pair (row k 'p', overlap f×g — 1 term). Every statement reads its own months
+// (≤ DIFF_MAX_ROWS + 1 rows each); output rows have one shape (k, f, g, o, s1–s4, n1–n3).
+// Fund params: ?1 series, ?2 month, ?3 limit+1, ?4 limit. Pair params: ?1/?2 fund f, ?3/?4 fund g, ?5 limit+1, ?6 limit.
 function compareSql(funds) {
-  const P = (n) => `?${n}`;
-  const lim1 = P(2 * funds.length + 1), lim = P(2 * funds.length + 2);
-  const h = (f) => `h${f.i}`;
-  const fits = (f) => `(SELECT COUNT(*) FROM ${h(f)}) <= ${lim}`;
-  const ctes = funds.map((f, j) => diffMonth(h(f), P(2 * j + 1), P(2 * j + 2), lim1));
-  const parts = [];
+  const out = [];
   for (const f of funds) {
-    parts.push(`SELECT * FROM (SELECT 't' AS k, ${f.i} AS f, NULL AS g, ROW_NUMBER() OVER (ORDER BY weight_pct DESC, id) AS o,
+    out.push({ sql: `
+WITH ${diffMonth('h', '?1', '?2', '?3')},
+${diffFits('fits', ['h'], '?4')}
+SELECT * FROM (SELECT 't' AS k, ${f.i} AS f, NULL AS g, ROW_NUMBER() OVER (ORDER BY weight_pct DESC, id) AS o,
         security_name AS s1, security_ticker AS s2, cusip AS s3, asset_cat AS s4, weight_pct AS n1, NULL AS n2, NULL AS n3
-        FROM ${h(f)} WHERE ${fits(f)}) WHERE o <= 10`);
-    parts.push(`SELECT * FROM (SELECT 'c', ${f.i}, NULL, ROW_NUMBER() OVER (ORDER BY SUM(weight_pct) DESC, issuer_country DESC) AS o,
+        FROM fits CROSS JOIN h WHERE fits.ok) WHERE o <= 10
+UNION ALL
+SELECT * FROM (SELECT 'c', ${f.i}, NULL, ROW_NUMBER() OVER (ORDER BY SUM(weight_pct) DESC, issuer_country DESC) AS o,
         issuer_country, NULL, NULL, NULL, SUM(weight_pct), NULL, NULL
-        FROM ${h(f)} WHERE issuer_country IS NOT NULL AND ${fits(f)} GROUP BY issuer_country) WHERE o <= 5`);
-    parts.push(`SELECT 'k', ${f.i}, NULL, 0, NULL, NULL, NULL, NULL, SUM(CASE WHEN rn <= 10 THEN weight_pct ELSE 0 END), MAX(weight_pct), COUNT(*)
-        FROM (SELECT weight_pct, ROW_NUMBER() OVER (ORDER BY weight_pct DESC) AS rn FROM ${h(f)} WHERE weight_pct > 0 AND ${fits(f)})`);
-    parts.push(`SELECT 'z', ${f.i}, NULL, 0, NULL, NULL, NULL, NULL, (SELECT COUNT(*) FROM ${h(f)}), NULL, NULL`);
+        FROM fits CROSS JOIN h WHERE issuer_country IS NOT NULL AND fits.ok GROUP BY issuer_country) WHERE o <= 5
+UNION ALL
+SELECT 'k', ${f.i}, NULL, 0, NULL, NULL, NULL, NULL, SUM(CASE WHEN rn <= 10 THEN weight_pct ELSE 0 END), MAX(weight_pct), COUNT(*)
+        FROM (SELECT weight_pct, ROW_NUMBER() OVER (ORDER BY weight_pct DESC) AS rn FROM fits CROSS JOIN h WHERE weight_pct > 0 AND fits.ok)
+UNION ALL
+SELECT 'z', ${f.i}, NULL, 0, NULL, NULL, NULL, NULL, (SELECT COUNT(*) FROM h), NULL, NULL`,
+      params: [f.series, f.month, DIFF_MAX_ROWS + 1, DIFF_MAX_ROWS] });
   }
   for (let a = 0; a < funds.length; a++) for (let b = a + 1; b < funds.length; b++) {
-    const fa = funds[a], fb = funds[b], pr = `p${fa.i}${fb.i}`;
-    ctes.push(`${pr} AS MATERIALIZED (${diffPairs(h(fa), h(fb), "'000000000', ''", DIFF_POS_W)})`);
+    const fa = funds[a], fb = funds[b];
     // SUM in 1d58e8f's pair order (a.id, b.id): a window SUM over that order adds the same terms in the same order.
-    parts.push(`SELECT 'p', ${fa.i}, ${fb.i}, 0, NULL, NULL, NULL, NULL,
-        (SELECT s FROM (SELECT SUM(MIN(xw, yw)) OVER (ORDER BY xid, yid ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS s
-                        FROM ${pr} WHERE ${fits(fa)} AND ${fits(fb)}) LIMIT 1), NULL, NULL`);
+    out.push({ sql: `
+WITH ${diffMonth('ha', '?1', '?2', '?5')},
+     ${diffMonth('hb', '?3', '?4', '?5')},
+${diffFits('fits', ['ha', 'hb'], '?6')},
+pr AS MATERIALIZED (${diffPairs('ha', 'hb', "'000000000', ''", DIFF_POS_W)})
+SELECT 'p' AS k, ${fa.i} AS f, ${fb.i} AS g, 0 AS o, NULL AS s1, NULL AS s2, NULL AS s3, NULL AS s4,
+       (SELECT s FROM (SELECT SUM(MIN(xw, yw)) OVER (ORDER BY xid, yid ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS s
+                       FROM fits CROSS JOIN pr WHERE fits.ok) LIMIT 1) AS n1, NULL AS n2, NULL AS n3`,
+      params: [fa.series, fa.month, fb.series, fb.month, DIFF_MAX_ROWS + 1, DIFF_MAX_ROWS] });
   }
-  return { sql: `WITH ${ctes.join(',\n     ')}\n${parts.join('\nUNION ALL\n')}`, params: [...funds.flatMap((f) => [f.series, f.month]), DIFF_MAX_ROWS + 1, DIFF_MAX_ROWS] };
+  return out;
+}
+
+// ═══ MA-DEC-DIFF.BUILD — edge cache + shared daily meter for Changes, Overlap and Compare (EXPOSURE3 pattern) ═══
+//  • Cache: caches.default, key = DIFF_CACHE_GEN + route + normalised symbols (in request order) + the resolved served
+//    month(s) + meta (fc|plain). The months are resolved first (cheap header lookups), so a new month is a new key.
+//    TTL DIFF_TTL (24 h). Only complete answers are cached: errors, refusals (busy / exhausted / meter error),
+//    too_large and the switched-off 503 never are. A hit is served without any meter touch and is never charged.
+//  • Meter: ONE row per UTC day for the three routes together, holdings_pipeline_state key diff_meter_YYYY-MM-DD (sorts
+//    before exposure_meter_, offset_ and writes_today_, so rollback R0 and the Ops write guard never see it), budget
+//    DIFF_DAILY_ROWS_BUDGET rows. Same SQL and rules as the exposure meter: an atomic claim of DIFF_CLAIM_RESERVE before
+//    compute (admitted only while committed + live claims < budget), reconcile to the heavy statements' summed
+//    meta.rows_read after compute (no meta → the reserve is kept). Refusals: 503 {ok:false, error:'exhausted', resumesAt}
+//    once committed ≥ budget; {ok:false, error:'busy', retryAfterSec} while only in-flight claims stand in the way.
+//    Fail closed: a meter error → 503 before compute; a reconcile error → 503 and this isolate refuses misses until
+//    00:00 UTC. Manual reset: DELETE the day's diff_meter_ key. Meter writes count against the 100k/day write limit
+//    (≤ 2 per uncached call).
+// Bump DIFF_CACHE_GEN with every change to these routes' SQL or bodies, so no build serves another build's cache.
+const DIFF_CACHE_GEN = 'd1';
+const DIFF_TTL = 86400;                    // 24 h: holdings change at most 3× a week
+const DIFF_DAILY_ROWS_BUDGET = 500000;     // DML-1214-4: shared by Changes, Overlap and Compare, every UTC day
+// DIFF_CLAIM_RESERVE — PLACEHOLDER — set from MA-DEC-DIFF.MEASURE (the measured worst uncached call). Until then it
+// equals the whole day's budget, so at most ONE uncached call is in flight at a time; it is not a cost estimate.
+const DIFF_CLAIM_RESERVE = 500000;
+const DIFF_CLAIM_TTL_MS = 120000;          // longer than any compute; an unreconciled claim stops counting after this
+const DIFF_BUSY_RETRY_SEC = 5;
+const DIFF_METER_ERROR = 'busy: this view is unavailable right now — try again later';
+let diffMeterDownUntil = 0;                // per isolate: set by a reconcile failure, cleared at 00:00 UTC
+
+function diffCacheKey(parts) {
+  return new Request(`${EXPOSURE_CACHE_ORIGIN}/etf-diff/${DIFF_CACHE_GEN}/${parts.map((x) => encodeURIComponent(String(x))).join('/')}`, { method: 'GET' });
+}
+function diffRefuse(corsHeaders, body, retryAfter, budgetHeader) {
+  const headers = { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store',
+                    'Retry-After': String(retryAfter), 'x-diff-cache': 'miss' };
+  if (budgetHeader !== null) headers['x-diff-budget'] = budgetHeader;
+  return new Response(JSON.stringify({ ok: false, ...body }), { status: 503, headers });
+}
+// Summed D1 meta.rows_read of the heavy statement results, or the reserve when any result has none.
+function diffRowsRead(results) {
+  let sum = 0;
+  for (const rs of results) {
+    const n = rs && rs.meta && rs.meta.rows_read;
+    if (!(Number.isFinite(n) && n >= 0)) return DIFF_CLAIM_RESERVE;
+    sum += n;
+  }
+  return sum;
+}
+
+// Cache → meter → compute → reconcile → cache. compute() → { status, body, rows, cacheable }.
+async function diffServe(env, ctx, corsHeaders, keyParts, compute) {
+  const cache = exposureCache();
+  const key = diffCacheKey(keyParts);
+  if (cache) {
+    const hit = await cache.match(key);
+    if (hit) {
+      const h = new Headers(hit.headers);
+      h.set('x-diff-cache', 'hit');
+      return new Response(hit.body, { status: hit.status, headers: h });
+    }
+  }
+  const nowMs = Date.now();
+  const toMidnight = exposureSecondsToUtcMidnight(nowMs);
+  if (nowMs < diffMeterDownUntil) return diffRefuse(corsHeaders, { error: DIFF_METER_ERROR }, toMidnight, null);
+  const meterKey = `diff_meter_${new Date(nowMs).toISOString().slice(0, 10)}`;
+  const budget = DIFF_DAILY_ROWS_BUDGET;
+  const claimId = exposureClaimId();
+  let admitted;
+  try {
+    admitted = await env.DB.prepare(EXPOSURE_CLAIM_SQL)
+      .bind(meterKey, claimId, DIFF_CLAIM_RESERVE, nowMs, nowMs + DIFF_CLAIM_TTL_MS, budget).first();
+  } catch (_) {
+    return diffRefuse(corsHeaders, { error: DIFF_METER_ERROR }, 60, null);
+  }
+  if (!admitted) {
+    let committed;
+    try {
+      committed = exposureCommitted(await env.DB.prepare(EXPOSURE_METER_READ_SQL).bind(meterKey).first());
+    } catch (_) {
+      return diffRefuse(corsHeaders, { error: DIFF_METER_ERROR }, 60, null);
+    }
+    if (committed >= budget) {
+      return diffRefuse(corsHeaders, { error: 'exhausted', resumesAt: new Date(exposureNextUtcMidnightMs(nowMs)).toISOString() },
+                        toMidnight, `${committed}/${budget}`);
+    }
+    return diffRefuse(corsHeaders, { error: 'busy', retryAfterSec: DIFF_BUSY_RETRY_SEC }, DIFF_BUSY_RETRY_SEC, `${committed}/${budget}`);
+  }
+  let out;
+  try {
+    out = await compute();
+  } catch (e) {
+    try { await exposureReconcile(env, meterKey, claimId, DIFF_CLAIM_RESERVE); } catch (_) { /* the 500 stands */ }
+    throw e;
+  }
+  let used;
+  try {
+    used = await exposureReconcile(env, meterKey, claimId, out.rows);
+  } catch (_) {
+    diffMeterDownUntil = nowMs + toMidnight * 1000;
+    return diffRefuse(corsHeaders, { error: DIFF_METER_ERROR }, toMidnight, null);
+  }
+  const text = JSON.stringify(out.body);
+  const headers = { ...corsHeaders, 'Content-Type': 'application/json',
+                    'Cache-Control': out.cacheable ? `public, s-maxage=${DIFF_TTL}` : 'no-store', 'x-diff-cache': 'miss' };
+  if (cache && out.cacheable) {
+    const put = cache.put(key, new Response(text, { status: out.status, headers }));
+    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(put); else await put;
+  }
+  return new Response(text, { status: out.status, headers: { ...headers, 'x-diff-budget': `${used}/${budget}` } });
 }
 /**
  * Builds meta.freshness and meta.coverage for a single ETF.
@@ -231,6 +367,10 @@ function buildFcMeta(asOfDate, coverageStatus, coverageDepth) {
 //    character outside 0-9A-Za-z) and runs only when ALL its CUSIPs together hold ≤ EXPOSURE_TREND_CUSIP_MAX_ROWS rows
 //    (counted with a LIMIT, so the check itself reads ≤ cap + 1 index entries).
 //  • (F2) ‘ ’ ʼ (U+2018, U+2019, U+02BC) → ' before validation and keying.
+// MA-DEC-DIFF.BUILD (gen x4): no subquery is tested per row (DIFF.EST §6): `tcn` (the CUSIP-branch row count, ≤ ?5 + 1
+// joined rows) is a MATERIALIZED one-row CTE read by CROSS JOIN — it was (SELECT n FROM tcn) <= ?5 inside the
+// branch's IN list, the H1 shape; and `cand`'s three branches join tk / tn / tc instead of IN (SELECT k …). Same ids,
+// so the same answers (golden daae367 tests). Unmeasured on D1: MA-DEC-DIFF.MEASURE ladders on |tc| (1, ≈10, ≈100).
 // MA-DEC-ETF.EXPOSURE3 (gen x3): reserve before compute (EXPOSURE2.REVIEW R1; Founder DML-1204-8). Replaces (b′)'s
 // read-then-check, which let N concurrent misses all pass one under-budget reading (10 broad misses → 8.7M rows).
 //  • State: ONE row per UTC day, holdings_pipeline_state key exposure_meter_YYYY-MM-DD (sorts before offset_ and
@@ -250,7 +390,7 @@ function buildFcMeta(asOfDate, coverageStatus, coverageDepth) {
 //  • Fail closed (as 1e966fe): any meter error → 503 before compute; a reconcile error → 503 and this isolate
 //    refuses misses until 00:00 UTC. Manual reset: DELETE the day's exposure_meter_ key.
 const EXPOSURE_CACHE_ORIGIN = 'https://meridian-cache';
-const EXPOSURE_CACHE_GEN = 'x3';
+const EXPOSURE_CACHE_GEN = 'x4';   // x4: MA-DEC-DIFF.BUILD (tcn materialised + joined; cand by joins)
 // Daily exposure rows budget by UTC weekday (DML-1204-8; ASSESS.OPS F6: FIRDS getCounts() may read 1.5–3M rows on
 // Sundays, unmeasured). Account-wide D1 hard limit is 5M rows read/day; this meter counts uncached exposure searches only.
 const EXPOSURE_DAILY_ROWS_BUDGET_MON_SAT = 2500000;
@@ -305,14 +445,14 @@ tc AS (SELECT DISTINCT hit.cusip AS k FROM agg CROSS JOIN hit
        WHERE agg.n <= ?4 AND length(hit.cusip) = 9
          AND hit.cusip NOT GLOB '*[^0-9A-Za-z]*'
          AND replace(hit.cusip, substr(hit.cusip, 1, 1), '') <> ''),
-tcn AS (SELECT COUNT(*) AS n FROM (SELECT 1 FROM tc CROSS JOIN fund_holdings_monthly c ON c.cusip = tc.k LIMIT ?5 + 1)),
+tcn AS MATERIALIZED (SELECT COUNT(*) AS n FROM (SELECT 1 FROM tc CROSS JOIN fund_holdings_monthly c ON c.cusip = tc.k LIMIT ?5 + 1)),
 cand AS (
-  SELECT x.id FROM fund_holdings_monthly x WHERE x.security_ticker IN (SELECT k FROM tk)
-  UNION SELECT y.id FROM fund_holdings_monthly y WHERE UPPER(TRIM(y.security_name)) IN (SELECT k FROM tn)
-  UNION SELECT z.id FROM fund_holdings_monthly z WHERE z.cusip IN (SELECT k FROM tc WHERE (SELECT n FROM tcn) <= ?5)),
+  SELECT x.id FROM tk CROSS JOIN fund_holdings_monthly x ON x.security_ticker = tk.k
+  UNION SELECT y.id FROM tn CROSS JOIN fund_holdings_monthly y ON UPPER(TRIM(y.security_name)) = tn.k
+  UNION SELECT z.id FROM tcn CROSS JOIN tc CROSS JOIN fund_holdings_monthly z ON z.cusip = tc.k WHERE tcn.n <= ?5),
 tr AS (
   SELECT t.report_month, COUNT(DISTINCT t.ticker) AS fund_count, AVG(t.weight_pct) AS avg_weight
-  FROM cand JOIN fund_holdings_monthly t ON t.id = cand.id
+  FROM cand CROSS JOIN fund_holdings_monthly t ON t.id = cand.id   -- CROSS JOIN: cand stays the outer loop (id seeks)
   WHERE (UPPER(t.security_ticker) = ?1 OR UPPER(t.security_name) LIKE ?2)
     AND t.weight_pct > 0
   GROUP BY t.report_month
@@ -858,6 +998,8 @@ export default {
         const currentMonth  = monthList[0];
         const previousMonth = monthList[1];
 
+        // MA-DEC-DIFF.BUILD: cached at the edge and metered (diffServe); the key carries the two resolved months.
+        return await diffServe(env, ctx, corsHeaders, ['changes', sym, currentMonth, previousMonth, params.get('meta') === 'fc' ? 'fc' : 'plain'], async () => {
         // MA-DEC-ETF.CHANGES: one bounded statement (CHANGES_SQL) — each month read once, at most DIFF_MAX_ROWS + 1 rows.
         const diff = await env.DB.prepare(CHANGES_SQL)
           .bind(etfRow.series_id, currentMonth, previousMonth, DIFF_MAX_ROWS + 1, DIFF_MAX_ROWS).all();
@@ -893,7 +1035,8 @@ export default {
           );
         }
 
-        return new Response(JSON.stringify(changesResponseBody), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+        return { status: 200, body: changesResponseBody, rows: diffRowsRead([diff]), cacheable: !tooLarge };
+        });
       }
 
       if (url.pathname === '/api/etf-overlap') {
@@ -929,6 +1072,9 @@ export default {
         if (!monthA) return json({ error: `No stored holdings for ${symA} yet` }, 404, corsHeaders);
         if (!monthB) return json({ error: `No stored holdings for ${symB} yet` }, 404, corsHeaders);
 
+        // MA-DEC-DIFF.BUILD: cached at the edge and metered (diffServe); the key carries both resolved months.
+        return await diffServe(env, ctx, corsHeaders, ['overlap', symA, symB, monthA.report_month, monthB.report_month,
+                                                      params.get('meta') === 'fc' ? 'fc' : 'plain'], async () => {
         // MA-DEC-ETF.CHANGES: one bounded statement (OVERLAP_SQL) — each fund-month read once, at most DIFF_MAX_ROWS + 1 rows.
         const diff = await env.DB.prepare(OVERLAP_SQL)
           .bind(etfA.series_id, monthA.report_month, etfB.series_id, monthB.report_month, DIFF_MAX_ROWS + 1, DIFF_MAX_ROWS).all();
@@ -957,7 +1103,7 @@ export default {
           etfBOut.meta = buildFcMeta(snapB?.filing_date ?? null, etfB.coverage_status, etfB.coverage_depth ?? null);
         }
 
-        return new Response(JSON.stringify({
+        return { status: 200, rows: diffRowsRead([diff]), cacheable: !(tooLargeA || tooLargeB), body: {
           etf_a: etfAOut,
           etf_b: etfBOut,
           overlap_pct:     parseFloat(overlapPct.toFixed(2)),
@@ -970,7 +1116,8 @@ export default {
             const reason = diffTooLarge(tooLargeA ? symA : symB);
             return { too_large: true, limit: DIFF_MAX_ROWS, reason, error: reason };
           })() : {})
-        }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+        } };
+        });
       }
 
       if (url.pathname === '/api/etf-compare') {
@@ -1031,15 +1178,17 @@ export default {
           return etfOut;
         }));
 
-        // MA-DEC-ETF.CHANGES: one bounded statement (compareSql) — each served fund-month read once (≤ DIFF_MAX_ROWS + 1
-        // rows); top10, countries, concentration and the pairwise overlaps are all ranked from those reads.
+        // MA-DEC-DIFF.BUILD: one db.batch() of bounded statements (compareSql) — one per fund (top10, countries,
+        // concentration, rows) and one per pair (overlap); each reads its fund-months (≤ DIFF_MAX_ROWS + 1 rows each).
         const withMonth = results.map((e, i) => ({ e, i })).filter(({ e }) => !e.error && servedMonth[e.ticker]);
+        const buildCompare = async () => {
         const fundRows = {}, pairOverlap = {}, tooLargeFund = {};
+        let batch = [];
         if (withMonth.length) {
           const funds = withMonth.map(({ e, i }) => ({ i, series: servedSeries[e.ticker], month: servedMonth[e.ticker] }));
-          const q = compareSql(funds);
-          const diff = await env.DB.prepare(q.sql).bind(...q.params).all();
-          for (const r of diff.results || []) {
+          const stmts = compareSql(funds);
+          batch = await env.DB.batch(stmts.map((q) => env.DB.prepare(q.sql).bind(...q.params)));
+          for (const r of batch.flatMap((d) => d.results || [])) {
             if (r.k === 'p') { pairOverlap[`${r.f},${r.g}`] = r.n1; continue; }
             if (r.k === 'z') { if (r.n1 > DIFF_MAX_ROWS) tooLargeFund[r.f] = true; continue; }
             ((fundRows[r.f] ||= {})[r.k] ||= []).push(r);
@@ -1085,11 +1234,21 @@ export default {
           }
         }
 
-        return new Response(JSON.stringify({
+        return { status: 200, rows: withMonth.length ? diffRowsRead(batch) : 0, cacheable: !Object.keys(tooLargeFund).length, body: {
           symbols,
           etfs:           results,
           overlap_scores: overlapScores
-        }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+        } };
+        };
+        if (!withMonth.length) {   // no served month at all: no holdings statement, nothing to meter or cache
+          const out = await buildCompare();
+          return new Response(JSON.stringify(out.body), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+        }
+        // MA-DEC-DIFF.BUILD: cached at the edge and metered (diffServe); the key carries each symbol's served month
+        // and newest header month ('nf' = not found).
+        return await diffServe(env, ctx, corsHeaders, ['compare', symbols.join(','),
+          results.map((e) => (e.error ? 'nf' : `${servedMonth[e.ticker] || 'none'}~${e.snapshot?.report_month || 'none'}`)).join(','),
+          params.get('meta') === 'fc' ? 'fc' : 'plain'], buildCompare);
       }
 
       if (url.pathname === '/api/etf-exposure') {

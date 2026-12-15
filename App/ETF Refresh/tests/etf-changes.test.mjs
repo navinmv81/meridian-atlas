@@ -21,7 +21,7 @@ const CAP = 20000;
 const BIG = { ticker: 'BIG', series: 'S000088888', size: CAP + 400, unscaled: true };   // both months > CAP
 const DB = buildFixture(':memory:', { scale: 0.1, extra: [BIG] });
 const N = Object.fromEntries(monthCounts(DB).map((r) => [`${r.ticker} ${r.report_month}`, r.n]));
-const DIFF_RE = /\bWITH (cur|ha|h\d) AS MATERIALIZED\b/;
+const DIFF_RE = /\bWITH (cur|ha|h) AS MATERIALIZED\b/;   // MA-DEC-DIFF.BUILD: Compare's per-fund statement reads month h
 
 test('fixture: the edge cases are present (scaled 0.1; BIG over the cap)', () => {
   const q = (sql) => DB.prepare(sql).get();
@@ -64,26 +64,41 @@ test('old vs new: tie order (equal weights, equal weight changes, equal country 
   assert.ok(r.body.weight_changes.length > 3 && new Set(r.body.weight_changes.map((w) => w.weight_change)).size === 1, 'all weight changes tie');
 });
 
-test('one holdings statement per call: each month read once from idx_holdings_series_month, no scan, no correlated subquery', async () => {
+// MA-DEC-DIFF.BUILD: Changes and Overlap send one bounded statement; Compare sends one per fund plus one per pair, all in
+// ONE db.batch() (D1's 5-term compound limit), so each Compare month is read once per statement that uses it.
+const funds = (p) => new URL(`https://x${p}`).searchParams.get('symbols')?.split(',').length || 0;
+test('bounded statements per call (Compare: one batch, one per fund + one per pair): months read from idx_holdings_series_month, no scan, no correlated subquery', async () => {
   for (const p of ROUTE_CALLS) {
     const r = await call(worker, DB, p);
     const diffs = r.calls.filter((c) => DIFF_RE.test(c.sql));
-    assert.equal(diffs.length, 1, `${p}: one bounded statement`);
+    const k = funds(p);
+    assert.equal(diffs.length, k ? k + (k * (k - 1)) / 2 : 1, `${p}: bounded statements`);
+    if (k) assert.ok(diffs.every((c) => c.batch === diffs[0].batch && c.batch > 0), `${p}: one db.batch()`);
     const holdingsReads = r.calls.filter((c) => /fund_holdings_monthly/.test(c.sql) && !DIFF_RE.test(c.sql) && !/fund_snapshot_monthly s\b/.test(c.sql));
     assert.deepEqual(holdingsReads.map((c) => c.sql.slice(0, 80)), [], `${p}: no other statement reads holdings rows`);
-    const plan = DB.prepare(`EXPLAIN QUERY PLAN ${diffs[0].sql}`).all(...diffs[0].params).map((x) => x.detail);
-    const fhm = plan.filter((d) => /fund_holdings_monthly/.test(d));
-    assert.ok(fhm.length > 0 && fhm.every((d) => /^SEARCH fund_holdings_monthly USING INDEX idx_holdings_series_month \(series_id=\? AND report_month=\?\)$/.test(d)), `${p}: ${fhm.join(' | ')}`);
-    assert.ok(!plan.some((d) => /^SCAN fund_holdings_monthly|CORRELATED/.test(d)), `${p}: ${plan.join(' | ')}`);
-    assert.ok(!plan.some((d) => /idx_holdings_cusip/.test(d)), `${p}: idx_holdings_cusip (January drop list) not used`);
-    const ys = plan.filter((d) => /\by\b/.test(d) && /^(SCAN|SEARCH) y\b/.test(d));   // the matched month in every pair join
-    assert.ok(ys.length >= 2 && ys.every((d) => /^SEARCH y USING AUTOMATIC (PARTIAL )?COVERING INDEX \((cusip|security_name)=\?\)$/.test(d)), `${p}: pair joins by lookup, never a nested scan — ${ys.join(' | ')}`);
+    let pairStatements = 0;
+    for (const d of diffs) {
+      const plan = DB.prepare(`EXPLAIN QUERY PLAN ${d.sql}`).all(...d.params).map((x) => x.detail);
+      const fhm = plan.filter((x) => /fund_holdings_monthly/.test(x));
+      assert.ok(fhm.length > 0 && fhm.every((x) => /^SEARCH fund_holdings_monthly USING INDEX idx_holdings_series_month \(series_id=\? AND report_month=\?\)$/.test(x)), `${p}: ${fhm.join(' | ')}`);
+      assert.ok(!plan.some((x) => /^SCAN fund_holdings_monthly|CORRELATED/.test(x)), `${p}: ${plan.join(' | ')}`);
+      assert.ok(!plan.some((x) => /idx_holdings_cusip/.test(x)), `${p}: idx_holdings_cusip (January drop list) not used`);
+      if (!/ y ON y\./.test(d.sql)) continue;   // statements with pair joins (all but Compare's per-fund ones)
+      pairStatements++;
+      const ys = plan.filter((x) => /^(SCAN|SEARCH) y\b/.test(x));   // the matched month in every pair join
+      assert.ok(ys.length >= 2 && ys.every((x) => /^SEARCH y USING AUTOMATIC (PARTIAL )?COVERING INDEX \((cusip|security_name)=\?\)$/.test(x)), `${p}: pair joins by lookup, never a nested scan — ${ys.join(' | ')}`);
+      // anti-joins (Changes): key lookups on the materialised key sets, never a scan per row
+      const keys = plan.filter((x) => /^(SCAN|SEARCH) (cur|prv)_[cn]\b/.test(x));
+      assert.ok(keys.every((x) => /^SEARCH (cur|prv)_[cn] USING AUTOMATIC COVERING INDEX \(k=\?\)/.test(x)), `${p}: anti-joins by lookup — ${keys.join(' | ')}`);
+      if (/etf-changes/.test(p)) assert.equal(keys.length, 4, `${p}: four anti-join lookups`);
+    }
+    assert.equal(pairStatements, k ? (k * (k - 1)) / 2 : 1, `${p}: pair statements`);
   }
 });
 
 // Rows visited per call, measured with the sqlite3 shell's .scanstats (same method as measure.mjs).
 const hasCli = (() => { try { execFileSync('sqlite3', ['-version']); return true; } catch { return false; } })();
-test('rows read per call ≤ 2 × (rows of the months involved) + 100 (persistent b-tree rows, .scanstats)', { skip: !hasCli && 'sqlite3 shell not found' }, async () => {
+test('rows read per call ≤ 2 × (rows of the months read; Compare: k × its months) + 100 (persistent b-tree rows, .scanstats; local, unmeasured on D1)', { skip: !hasCli && 'sqlite3 shell not found' }, async () => {
   const fs = await import('node:fs'); const os = await import('node:os');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'etf-changes-')), file = path.join(dir, 'f.db');
   const fdb = buildFixture(file, { scale: 0.1 });
@@ -95,7 +110,8 @@ test('rows read per call ≤ 2 × (rows of the months involved) + 100 (persisten
   for (const p of ROUTE_CALLS) {
     const u = new URL(`https://x${p}`);
     const months = u.pathname === '/api/etf-changes' ? n[`${u.searchParams.get('symbol')} 2026-05`] + n[`${u.searchParams.get('symbol')} 2026-06`]
-      : (u.searchParams.get('symbols')?.split(',') || [u.searchParams.get('a'), u.searchParams.get('b')]).reduce((s, t) => s + n[`${t} 2026-06`], 0);
+      : (u.searchParams.get('symbols')?.split(',') || [u.searchParams.get('a'), u.searchParams.get('b')]).reduce((s, t) => s + n[`${t} 2026-06`], 0)
+        * Math.max(1, funds(p));   // MA-DEC-DIFF.BUILD: Compare reads each month in its fund statement and in each of its k − 1 pairs
     const r = await call(worker, fdb, p);
     const rows = r.calls.reduce((s, c) => s + persistent(c.sql, c.params), 0);
     assert.ok(rows >= months, `${p}: ${rows} rows counted for ${months} month rows — the counter must see each month read`);

@@ -26,16 +26,11 @@ const EXPR_SITES = [
   { re: /^q\.sql$/, builder: 'compareSql' },
 ];
 
-// KNOWN FAILURES — statements that fail a rule today and are fixed by a later commit. Format: '<label> :: <rule>'.
-// Commit 1 of MA-DEC-DIFF.BUILD (a4a9087's diff SQL): Compare on terms (and SQLite's own compound limit); Changes,
-// Overlap, Compare and Exposure (stock) on the lint. Commit 2 rewrites them and empties this list.
-const KNOWN_FAILURES = new Set([
-  'CHANGES_SQL :: lint',
-  'OVERLAP_SQL :: lint',
-  'EXPOSURE_STOCK_SQL :: lint',
-  ...['0', '1', '2'].map((i) => `compareSql(i=${i}) :: lint`),
-  ...['0,1', '0,2', '1,2', '0,1,2'].flatMap((i) => [`compareSql(i=${i}) :: terms`, `compareSql(i=${i}) :: lint`, `compareSql(i=${i}) :: sqlite`]),
-]);
+// KNOWN FAILURES — statements that fail a rule and are fixed by a later commit. Format: '<label> :: <rule>'.
+// MA-DEC-DIFF.BUILD commit 1 listed 18 (a4a9087's diff SQL): Compare on terms (and SQLite's own compound limit) and the
+// lint, for every fund combination; Changes, Overlap and Exposure (stock) on the lint. Commit 2 fixed all of them, so
+// the list is empty and any failure is a real one. (PROXY_SRC=<a4a9087 copy> still reports those 18 as unknown fails.)
+const KNOWN_FAILURES = new Set([]);
 
 // ── collect ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 const sites = prepareSites(TEXT);

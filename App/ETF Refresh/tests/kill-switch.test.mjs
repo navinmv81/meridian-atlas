@@ -2,7 +2,7 @@
 // The shipped source has all four off. Off = HTTP 503 { unavailable: true, reason: 'temporarily unavailable' } with the
 // route's existing fields (empty), before any D1 call, cache read or meter touch: env.DB and caches.default here throw
 // on ANY access. Each switch is independent: turning one on leaves the other three off.
-//   node --test --no-warnings "App/ETF Refresh/tests/kill-switch.test.mjs"
+//   node --test --no-warnings "App/ETF Refresh/tests/kill-switch.test.mjs"   (PROXY_SRC=<another index.js> checks that copy)
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -12,7 +12,7 @@ import { loadProxy, SWITCHES } from './load-proxy.mjs';
 import { buildFixture, d1 } from './fixtures/etf-changes/fixture.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const SRC = path.join(HERE, '../src/index.js');
+const SRC = process.env.PROXY_SRC || path.join(HERE, '../src/index.js');   // PROXY_SRC: mutation check (a4a9087 must fail)
 const TEXT = fs.readFileSync(SRC, 'utf8');
 
 // Anything touched → throws (and is counted).
