@@ -1,0 +1,320 @@
+{
+  "plan": "day2",
+  "description": "DRAFT — MA-DEC-DIFF.MEASURE day 2 (Mon 21, HARDEN.REVIEW §6 \"Later days\"): C4 on the R0 ≈ 5k pick, then C5 last (BND; BND vs AGG), each statement only after its ratio held on two rungs in a row. Not runnable until every input is filled and runnable is set true by its Control.",
+  "note": "Same ledger directory as day 1, so each statement's projection uses its C3 ratio. Overlap and compare-pair at C4 compare the pick with its previous month (as C2 did).",
+  "kit": "App/ETF Refresh/tests/fixtures/measure-d1",
+  "runnable": false,
+  "inputs": {
+    "c4_series": {
+      "value": null,
+      "description": "≈ 5k-row series for C4 (both newest months 3,500–6,000 rows)",
+      "from": "day 1 out/R0.json, or a new pick if R0 returned no ≈ 5k rows"
+    },
+    "c4_months": {
+      "value": null,
+      "description": "[newer, older] served months of c4_series",
+      "from": "day 1 R0 rows for c4_series; checked again by R-C4 below"
+    },
+    "c4_month_new": {
+      "value": null,
+      "description": "c4_months[0]",
+      "from": "day 1 R0"
+    },
+    "c4_month_old": {
+      "value": null,
+      "description": "c4_months[1]",
+      "from": "day 1 R0"
+    },
+    "c4_rows_in": {
+      "value": null,
+      "description": "a + b holdings of c4_series (≤ 10 × C3 rows_in 2,475 = 24,750)",
+      "from": "day 1 R0"
+    },
+    "c4_rows_new": {
+      "value": null,
+      "description": "a = holdings of c4_month_new (≤ 10 × 1,231)",
+      "from": "day 1 R0"
+    },
+    "c4_budget_changes": {
+      "value": null,
+      "description": "1.5 × C3 changes ratio × c4_rows_in",
+      "from": "day 1 summary ratios"
+    },
+    "c4_budget_overlap": {
+      "value": null,
+      "description": "1.5 × C3 overlap ratio × c4_rows_in",
+      "from": "day 1 summary ratios"
+    },
+    "c4_budget_compare_fund": {
+      "value": null,
+      "description": "1.5 × C3 compare-fund ratio × c4_rows_new",
+      "from": "day 1 summary ratios"
+    },
+    "c4_budget_compare_pair": {
+      "value": null,
+      "description": "1.5 × C3 compare-pair ratio × c4_rows_in",
+      "from": "day 1 summary ratios"
+    },
+    "c5_budget": {
+      "value": null,
+      "description": "per-call cap for C5 (kit budget: only if the projection ≤ the per-call cap)",
+      "from": "day 1 report MC-4 proposal / Main Lane"
+    }
+  },
+  "day_cap_rows": 1000000,
+  "d1_today_max_rows_read": 2500000,
+  "m_s1": {
+    "forbid": [
+      "SCAN fund_holdings_monthly",
+      "CORRELATED"
+    ],
+    "inner_scan_allow": [
+      "fits -> x",
+      "fits -> sh",
+      "fits -> ca",
+      "fits -> h",
+      "fits -> pr"
+    ]
+  },
+  "steps": [
+    {
+      "id": "R-C4",
+      "kind": "query",
+      "statement": "resolve-months",
+      "params": [
+        {
+          "$": "input.c4_series"
+        },
+        2
+      ],
+      "budget": 50,
+      "months_as": "C4",
+      "expect_months": {
+        "$": "input.c4_months"
+      }
+    },
+    {
+      "id": "R-BND",
+      "kind": "query",
+      "statement": "resolve-months",
+      "params": [
+        "S000002564",
+        2
+      ],
+      "budget": 50,
+      "months_as": "BND",
+      "expect_months": [
+        "2026-03",
+        "2025-12"
+      ]
+    },
+    {
+      "id": "R-AGG",
+      "kind": "query",
+      "statement": "resolve-months",
+      "params": [
+        "S000004362",
+        1
+      ],
+      "budget": 50,
+      "months_as": "AGG",
+      "expect_months": [
+        "2026-05"
+      ]
+    },
+    {
+      "id": "C4-changes",
+      "kind": "query",
+      "statement": "changes",
+      "params": [
+        {
+          "$": "input.c4_series"
+        },
+        {
+          "$": "C4.months.0"
+        },
+        {
+          "$": "C4.months.1"
+        },
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": {
+        "$": "input.c4_budget_changes"
+      },
+      "rows_in": {
+        "$": "input.c4_rows_in"
+      }
+    },
+    {
+      "id": "C4-overlap",
+      "kind": "query",
+      "statement": "overlap",
+      "params": [
+        {
+          "$": "input.c4_series"
+        },
+        {
+          "$": "C4.months.0"
+        },
+        {
+          "$": "input.c4_series"
+        },
+        {
+          "$": "C4.months.1"
+        },
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": {
+        "$": "input.c4_budget_overlap"
+      },
+      "rows_in": {
+        "$": "input.c4_rows_in"
+      }
+    },
+    {
+      "id": "C4-compare-fund",
+      "kind": "query",
+      "statement": "compare-fund",
+      "params": [
+        {
+          "$": "input.c4_series"
+        },
+        {
+          "$": "C4.months.0"
+        },
+        20001,
+        20000
+      ],
+      "budget": {
+        "$": "input.c4_budget_compare_fund"
+      },
+      "rows_in": {
+        "$": "input.c4_rows_new"
+      }
+    },
+    {
+      "id": "C4-compare-pair",
+      "kind": "query",
+      "statement": "compare-pair",
+      "params": [
+        {
+          "$": "input.c4_series"
+        },
+        {
+          "$": "C4.months.0"
+        },
+        {
+          "$": "input.c4_series"
+        },
+        {
+          "$": "C4.months.1"
+        },
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": {
+        "$": "input.c4_budget_compare_pair"
+      },
+      "rows_in": {
+        "$": "input.c4_rows_in"
+      }
+    },
+    {
+      "id": "C5-changes",
+      "kind": "query",
+      "statement": "changes",
+      "params": [
+        "S000002564",
+        {
+          "$": "BND.months.0"
+        },
+        {
+          "$": "BND.months.1"
+        },
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": {
+        "$": "input.c5_budget"
+      },
+      "rows_in": 34857,
+      "largest": true
+    },
+    {
+      "id": "C5-overlap",
+      "kind": "query",
+      "statement": "overlap",
+      "params": [
+        "S000002564",
+        {
+          "$": "BND.months.0"
+        },
+        "S000004362",
+        {
+          "$": "AGG.months.0"
+        },
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": {
+        "$": "input.c5_budget"
+      },
+      "rows_in": 30637,
+      "largest": true
+    },
+    {
+      "id": "C5-compare-fund",
+      "kind": "query",
+      "statement": "compare-fund",
+      "params": [
+        "S000002564",
+        {
+          "$": "BND.months.0"
+        },
+        20001,
+        20000
+      ],
+      "budget": {
+        "$": "input.c5_budget"
+      },
+      "rows_in": 17368,
+      "largest": true
+    },
+    {
+      "id": "C5-compare-pair",
+      "kind": "query",
+      "statement": "compare-pair",
+      "params": [
+        "S000002564",
+        {
+          "$": "BND.months.0"
+        },
+        "S000004362",
+        {
+          "$": "AGG.months.0"
+        },
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": {
+        "$": "input.c5_budget"
+      },
+      "rows_in": 30637,
+      "largest": true
+    }
+  ]
+}

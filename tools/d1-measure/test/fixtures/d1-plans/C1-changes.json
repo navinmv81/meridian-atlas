@@ -1,0 +1,528 @@
+[
+  {
+    "results": [
+      {
+        "id": 1,
+        "parent": 0,
+        "notused": 0,
+        "detail": "COMPOUND QUERY"
+      },
+      {
+        "id": 2,
+        "parent": 1,
+        "notused": 0,
+        "detail": "LEFT-MOST SUBQUERY"
+      },
+      {
+        "id": 4,
+        "parent": 2,
+        "notused": 0,
+        "detail": "CO-ROUTINE (subquery-14)"
+      },
+      {
+        "id": 7,
+        "parent": 4,
+        "notused": 0,
+        "detail": "CO-ROUTINE (subquery-24)"
+      },
+      {
+        "id": 10,
+        "parent": 7,
+        "notused": 0,
+        "detail": "MATERIALIZE fits"
+      },
+      {
+        "id": 12,
+        "parent": 10,
+        "notused": 0,
+        "detail": "SCAN CONSTANT ROW"
+      },
+      {
+        "id": 15,
+        "parent": 10,
+        "notused": 0,
+        "detail": "SCALAR SUBQUERY 10"
+      },
+      {
+        "id": 19,
+        "parent": 15,
+        "notused": 0,
+        "detail": "MATERIALIZE cur"
+      },
+      {
+        "id": 24,
+        "parent": 19,
+        "notused": 61,
+        "detail": "SEARCH fund_holdings_monthly USING INDEX idx_holdings_series_month (series_id=? AND report_month=?)"
+      },
+      {
+        "id": 50,
+        "parent": 15,
+        "notused": 48,
+        "detail": "SCAN cur"
+      },
+      {
+        "id": 61,
+        "parent": 10,
+        "notused": 0,
+        "detail": "SCALAR SUBQUERY 11"
+      },
+      {
+        "id": 65,
+        "parent": 61,
+        "notused": 0,
+        "detail": "MATERIALIZE prv"
+      },
+      {
+        "id": 70,
+        "parent": 65,
+        "notused": 61,
+        "detail": "SEARCH fund_holdings_monthly USING INDEX idx_holdings_series_month (series_id=? AND report_month=?)"
+      },
+      {
+        "id": 96,
+        "parent": 61,
+        "notused": 48,
+        "detail": "SCAN prv"
+      },
+      {
+        "id": 107,
+        "parent": 10,
+        "notused": 0,
+        "detail": "SCALAR SUBQUERY 12"
+      },
+      {
+        "id": 111,
+        "parent": 107,
+        "notused": 0,
+        "detail": "MATERIALIZE pairs"
+      },
+      {
+        "id": 113,
+        "parent": 111,
+        "notused": 0,
+        "detail": "COMPOUND QUERY"
+      },
+      {
+        "id": 114,
+        "parent": 113,
+        "notused": 0,
+        "detail": "LEFT-MOST SUBQUERY"
+      },
+      {
+        "id": 120,
+        "parent": 114,
+        "notused": 216,
+        "detail": "SCAN x"
+      },
+      {
+        "id": 128,
+        "parent": 114,
+        "notused": 0,
+        "detail": "BLOOM FILTER ON y (cusip=?)"
+      },
+      {
+        "id": 140,
+        "parent": 114,
+        "notused": 53,
+        "detail": "SEARCH y USING AUTOMATIC COVERING INDEX (cusip=?)"
+      },
+      {
+        "id": 164,
+        "parent": 113,
+        "notused": 0,
+        "detail": "UNION ALL"
+      },
+      {
+        "id": 169,
+        "parent": 164,
+        "notused": 216,
+        "detail": "SCAN x"
+      },
+      {
+        "id": 177,
+        "parent": 164,
+        "notused": 0,
+        "detail": "BLOOM FILTER ON y (security_name=?)"
+      },
+      {
+        "id": 189,
+        "parent": 164,
+        "notused": 53,
+        "detail": "SEARCH y USING AUTOMATIC COVERING INDEX (security_name=?)"
+      },
+      {
+        "id": 217,
+        "parent": 107,
+        "notused": 168,
+        "detail": "SCAN pairs"
+      },
+      {
+        "id": 238,
+        "parent": 7,
+        "notused": 0,
+        "detail": "MATERIALIZE prv_c"
+      },
+      {
+        "id": 243,
+        "parent": 238,
+        "notused": 216,
+        "detail": "SCAN prv"
+      },
+      {
+        "id": 255,
+        "parent": 238,
+        "notused": 0,
+        "detail": "USE TEMP B-TREE FOR DISTINCT"
+      },
+      {
+        "id": 259,
+        "parent": 7,
+        "notused": 0,
+        "detail": "MATERIALIZE prv_n"
+      },
+      {
+        "id": 264,
+        "parent": 259,
+        "notused": 216,
+        "detail": "SCAN prv"
+      },
+      {
+        "id": 278,
+        "parent": 259,
+        "notused": 0,
+        "detail": "USE TEMP B-TREE FOR DISTINCT"
+      },
+      {
+        "id": 283,
+        "parent": 7,
+        "notused": 16,
+        "detail": "SCAN fits"
+      },
+      {
+        "id": 287,
+        "parent": 7,
+        "notused": 216,
+        "detail": "SCAN x"
+      },
+      {
+        "id": 293,
+        "parent": 7,
+        "notused": 0,
+        "detail": "BLOOM FILTER ON prv_c (k=?)"
+      },
+      {
+        "id": 302,
+        "parent": 7,
+        "notused": 52,
+        "detail": "SEARCH prv_c USING AUTOMATIC COVERING INDEX (k=?) LEFT-JOIN"
+      },
+      {
+        "id": 316,
+        "parent": 7,
+        "notused": 0,
+        "detail": "BLOOM FILTER ON prv_n (k=?)"
+      },
+      {
+        "id": 325,
+        "parent": 7,
+        "notused": 52,
+        "detail": "SEARCH prv_n USING AUTOMATIC COVERING INDEX (k=?) LEFT-JOIN"
+      },
+      {
+        "id": 358,
+        "parent": 7,
+        "notused": 0,
+        "detail": "USE TEMP B-TREE FOR ORDER BY"
+      },
+      {
+        "id": 378,
+        "parent": 4,
+        "notused": 301,
+        "detail": "SCAN (subquery-24)"
+      },
+      {
+        "id": 430,
+        "parent": 2,
+        "notused": 301,
+        "detail": "SCAN (subquery-14)"
+      },
+      {
+        "id": 449,
+        "parent": 1,
+        "notused": 0,
+        "detail": "UNION ALL"
+      },
+      {
+        "id": 451,
+        "parent": 449,
+        "notused": 0,
+        "detail": "CO-ROUTINE (subquery-16)"
+      },
+      {
+        "id": 454,
+        "parent": 451,
+        "notused": 0,
+        "detail": "CO-ROUTINE (subquery-25)"
+      },
+      {
+        "id": 461,
+        "parent": 454,
+        "notused": 0,
+        "detail": "MATERIALIZE cur_c"
+      },
+      {
+        "id": 466,
+        "parent": 461,
+        "notused": 216,
+        "detail": "SCAN cur"
+      },
+      {
+        "id": 478,
+        "parent": 461,
+        "notused": 0,
+        "detail": "USE TEMP B-TREE FOR DISTINCT"
+      },
+      {
+        "id": 482,
+        "parent": 454,
+        "notused": 0,
+        "detail": "MATERIALIZE cur_n"
+      },
+      {
+        "id": 487,
+        "parent": 482,
+        "notused": 216,
+        "detail": "SCAN cur"
+      },
+      {
+        "id": 501,
+        "parent": 482,
+        "notused": 0,
+        "detail": "USE TEMP B-TREE FOR DISTINCT"
+      },
+      {
+        "id": 504,
+        "parent": 454,
+        "notused": 216,
+        "detail": "SCAN fits"
+      },
+      {
+        "id": 508,
+        "parent": 454,
+        "notused": 216,
+        "detail": "SCAN x"
+      },
+      {
+        "id": 514,
+        "parent": 454,
+        "notused": 0,
+        "detail": "BLOOM FILTER ON cur_c (k=?)"
+      },
+      {
+        "id": 523,
+        "parent": 454,
+        "notused": 52,
+        "detail": "SEARCH cur_c USING AUTOMATIC COVERING INDEX (k=?) LEFT-JOIN"
+      },
+      {
+        "id": 537,
+        "parent": 454,
+        "notused": 0,
+        "detail": "BLOOM FILTER ON cur_n (k=?)"
+      },
+      {
+        "id": 546,
+        "parent": 454,
+        "notused": 52,
+        "detail": "SEARCH cur_n USING AUTOMATIC COVERING INDEX (k=?) LEFT-JOIN"
+      },
+      {
+        "id": 579,
+        "parent": 454,
+        "notused": 0,
+        "detail": "USE TEMP B-TREE FOR ORDER BY"
+      },
+      {
+        "id": 599,
+        "parent": 451,
+        "notused": 336,
+        "detail": "SCAN (subquery-25)"
+      },
+      {
+        "id": 651,
+        "parent": 449,
+        "notused": 336,
+        "detail": "SCAN (subquery-16)"
+      },
+      {
+        "id": 670,
+        "parent": 1,
+        "notused": 0,
+        "detail": "UNION ALL"
+      },
+      {
+        "id": 672,
+        "parent": 670,
+        "notused": 0,
+        "detail": "CO-ROUTINE (subquery-18)"
+      },
+      {
+        "id": 675,
+        "parent": 672,
+        "notused": 0,
+        "detail": "CO-ROUTINE (subquery-26)"
+      },
+      {
+        "id": 680,
+        "parent": 675,
+        "notused": 0,
+        "detail": "MATERIALIZE wc"
+      },
+      {
+        "id": 683,
+        "parent": 680,
+        "notused": 0,
+        "detail": "CO-ROUTINE (subquery-27)"
+      },
+      {
+        "id": 688,
+        "parent": 683,
+        "notused": 0,
+        "detail": "CO-ROUTINE (subquery-28)"
+      },
+      {
+        "id": 692,
+        "parent": 688,
+        "notused": 216,
+        "detail": "SCAN pairs"
+      },
+      {
+        "id": 721,
+        "parent": 688,
+        "notused": 0,
+        "detail": "USE TEMP B-TREE FOR ORDER BY"
+      },
+      {
+        "id": 748,
+        "parent": 683,
+        "notused": 215,
+        "detail": "SCAN (subquery-28)"
+      },
+      {
+        "id": 848,
+        "parent": 683,
+        "notused": 0,
+        "detail": "USE TEMP B-TREE FOR ORDER BY"
+      },
+      {
+        "id": 878,
+        "parent": 680,
+        "notused": 215,
+        "detail": "SCAN (subquery-27)"
+      },
+      {
+        "id": 950,
+        "parent": 675,
+        "notused": 216,
+        "detail": "SCAN fits"
+      },
+      {
+        "id": 958,
+        "parent": 675,
+        "notused": 0,
+        "detail": "BLOOM FILTER ON wc (r=?)"
+      },
+      {
+        "id": 979,
+        "parent": 675,
+        "notused": 53,
+        "detail": "SEARCH wc USING AUTOMATIC PARTIAL COVERING INDEX (r=?)"
+      },
+      {
+        "id": 1001,
+        "parent": 675,
+        "notused": 0,
+        "detail": "USE TEMP B-TREE FOR ORDER BY"
+      },
+      {
+        "id": 1021,
+        "parent": 672,
+        "notused": 258,
+        "detail": "SCAN (subquery-26)"
+      },
+      {
+        "id": 1077,
+        "parent": 670,
+        "notused": 258,
+        "detail": "SCAN (subquery-18)"
+      },
+      {
+        "id": 1096,
+        "parent": 1,
+        "notused": 0,
+        "detail": "UNION ALL"
+      },
+      {
+        "id": 1097,
+        "parent": 1096,
+        "notused": 0,
+        "detail": "SCAN CONSTANT ROW"
+      },
+      {
+        "id": 1105,
+        "parent": 1096,
+        "notused": 0,
+        "detail": "SCALAR SUBQUERY 20"
+      },
+      {
+        "id": 1111,
+        "parent": 1105,
+        "notused": 216,
+        "detail": "SCAN cur"
+      },
+      {
+        "id": 1122,
+        "parent": 1096,
+        "notused": 0,
+        "detail": "SCALAR SUBQUERY 21"
+      },
+      {
+        "id": 1128,
+        "parent": 1122,
+        "notused": 216,
+        "detail": "SCAN prv"
+      },
+      {
+        "id": 1139,
+        "parent": 1096,
+        "notused": 0,
+        "detail": "SCALAR SUBQUERY 22"
+      },
+      {
+        "id": 1144,
+        "parent": 1139,
+        "notused": 216,
+        "detail": "SCAN fits"
+      }
+    ],
+    "success": true,
+    "meta": {
+      "served_by": "v3-prod",
+      "served_by_region": "WEUR",
+      "served_by_colo": "AMS",
+      "served_by_primary": true,
+      "timings": {
+        "sql_duration_ms": 1.7567
+      },
+      "duration": 1.7567,
+      "changes": 0,
+      "last_row_id": 0,
+      "changed_db": false,
+      "size_after": 492339200,
+      "rows_read": 0,
+      "rows_written": 0,
+      "total_attempts": 1
+    }
+  }
+]

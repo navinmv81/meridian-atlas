@@ -1,0 +1,163 @@
+{
+  "plan": "exposure",
+  "description": "DRAFT — the Exposure day (BUILD.REVIEW §6 G5 as carried by HARDEN.REVIEW §6): M0, E0 index seeks, E1′ (one series), E1 once only if d1-today < 2.0M, then E2/E3. Not runnable until every input is filled and runnable is set true by its Control.",
+  "note": "M-S1 for exposure: the lm EXISTS probe (CORRELATED SCALAR SUBQUERY over idx_holdings_status_series_month) is exempt (BUILD.REVIEW §2.3); the agg → SCAN hit and tcn → SCAN tc gate scans are exempt (HARDEN.REVIEW §3). rows_in = |tc| (distinct usable CUSIPs), taken from E0.",
+  "kit": "App/ETF Refresh/tests/fixtures/measure-d1",
+  "runnable": false,
+  "inputs": {
+    "e1_tc": {
+      "value": null,
+      "description": "|tc| for NVDA (E0-ticker cusips)",
+      "from": "E0-ticker result on the Exposure day, or day-1 evidence"
+    },
+    "e2_tc": {
+      "value": null,
+      "description": "|tc| for APPLE",
+      "from": "E0-name / E2 sizing"
+    },
+    "e3_tc": {
+      "value": null,
+      "description": "|tc| for CORP (pick another term if it exceeds the 1,000-hit gate)",
+      "from": "Exposure-day Control"
+    },
+    "e2_budget": {
+      "value": null,
+      "description": "E2 budget (kit: only if E1 ≤ 1.2 × its scan share)",
+      "from": "E1 result"
+    },
+    "e3_budget": {
+      "value": null,
+      "description": "E3 budget",
+      "from": "E1/E2 result"
+    }
+  },
+  "day_cap_rows": 1000000,
+  "d1_today_max_rows_read": 2500000,
+  "m_s1": {
+    "forbid": [
+      "SCAN fund_holdings_monthly",
+      "CORRELATED"
+    ],
+    "correlated_allow": [
+      "idx_holdings_status_series_month"
+    ],
+    "inner_scan_allow": [
+      "agg -> hit",
+      "tcn -> tc"
+    ]
+  },
+  "steps": [
+    {
+      "id": "M0-E1p",
+      "kind": "explain",
+      "statement": "exposure-one-series",
+      "params": [
+        "NVDA",
+        "%NVDA%",
+        50,
+        1000,
+        13000,
+        "S000004310"
+      ],
+      "budget": 0
+    },
+    {
+      "id": "M0-E1",
+      "kind": "explain",
+      "statement": "exposure-stock",
+      "params": [
+        "NVDA",
+        "%NVDA%",
+        50,
+        1000,
+        13000
+      ],
+      "budget": 0
+    },
+    {
+      "id": "E0-ticker",
+      "kind": "query",
+      "statement": "exposure-e0-ticker",
+      "params": [
+        "NVDA"
+      ],
+      "budget": 20000
+    },
+    {
+      "id": "E0-name",
+      "kind": "query",
+      "statement": "exposure-e0-name",
+      "params": [
+        "APPLE INC"
+      ],
+      "budget": 20000
+    },
+    {
+      "id": "E1p-exposure-one-series",
+      "kind": "query",
+      "statement": "exposure-one-series",
+      "params": [
+        "NVDA",
+        "%NVDA%",
+        50,
+        1000,
+        13000,
+        "S000004310"
+      ],
+      "budget": 20000
+    },
+    {
+      "id": "E1-exposure",
+      "kind": "query",
+      "statement": "exposure-stock",
+      "params": [
+        "NVDA",
+        "%NVDA%",
+        50,
+        1000,
+        13000
+      ],
+      "budget": 750000,
+      "rows_in": {
+        "$": "input.e1_tc"
+      },
+      "d1_today_max_rows_read": 2000000
+    },
+    {
+      "id": "E2-exposure",
+      "kind": "query",
+      "statement": "exposure-stock",
+      "params": [
+        "APPLE",
+        "%APPLE%",
+        50,
+        1000,
+        13000
+      ],
+      "budget": {
+        "$": "input.e2_budget"
+      },
+      "rows_in": {
+        "$": "input.e2_tc"
+      }
+    },
+    {
+      "id": "E3-exposure",
+      "kind": "query",
+      "statement": "exposure-stock",
+      "params": [
+        "CORP",
+        "%CORP%",
+        50,
+        1000,
+        13000
+      ],
+      "budget": {
+        "$": "input.e3_budget"
+      },
+      "rows_in": {
+        "$": "input.e3_tc"
+      }
+    }
+  ]
+}

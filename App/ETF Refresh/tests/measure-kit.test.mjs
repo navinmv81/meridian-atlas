@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { kitFiles, buildKit, render } from './fixtures/measure-d1/build-kit.mjs';
+import * as shared from '../../../tools/d1-measure/render.mjs';
 import { compileUnderD1Limits, lintViolations, compoundTerms } from './d1-limits.mjs';
 import { buildFixture, LIVE_SCHEMA } from './fixtures/etf-changes/fixture.mjs';
 import { makeDb as exposureDb } from './fixtures/etf-exposure/fixture.mjs';
@@ -138,4 +139,34 @@ test('R0: rendered, header rows only, ≤ 40 rows', () => {
   assert.ok(files['rendered/R0.sql'] && files['rendered/R0.explain.sql']);
   assert.match(statements['r0-pick'], /FROM fund_snapshot_monthly\s+WHERE holdings_count BETWEEN 150 AND 350 OR holdings_count BETWEEN 3500 AND 6000\s+ORDER BY holdings_count LIMIT 40/);
   assert.equal(ladder.find((r) => r.step === 'R0').budget_rows, 1600);
+});
+
+// MA-DEC-D1TOOL (DML-1216-3): the old render() replaced only ?N, so every rendered/R-*.sql kept two bare ? and all 8 were
+// byte-identical (sha256 1192aa92…745e). These tests fail on that kit.
+test('D1TOOL: no rendered file has a placeholder left (numbered ?N, bare ?, or named) outside its literals', () => {
+  const rendered = Object.entries(files).filter(([rel]) => rel.startsWith('rendered/'));
+  assert.ok(rendered.length >= 50, 'every rendered file is checked');
+  for (const [rel, body] of rendered) assert.deepEqual(shared.placeholders(body), [], rel);
+  for (const f of fs.readdirSync(path.join(KIT, 'rendered'))) {
+    assert.deepEqual(shared.placeholders(fs.readFileSync(path.join(KIT, 'rendered', f), 'utf8')), [], `on disk: ${f}`);
+  }
+});
+
+test('D1TOOL: the R look-ups name their own series and bind LIMIT 2; the 8 files are all different', () => {
+  const r = Object.entries(files).filter(([rel]) => /^rendered\/R-[A-Z]+\.sql$/.test(rel));
+  assert.equal(r.length, 8);
+  assert.equal(new Set(r.map(([, body]) => body)).size, 8);
+  assert.ok(!r.some(([, body]) => shared.sha256(body) === '1192aa92518732ad2c0ef31961ecc3faf4da0c18df935cc627bc888e819d745e'));
+  for (const [rel, body] of r) {
+    const k = rel.slice('rendered/R-'.length, -'.sql'.length);
+    assert.equal(body, `${statements['resolve-months'].trim().replace('s.series_id = ?', `s.series_id = '${LADDER_JSON.candidates[k].series}'`).replace('LIMIT ?', 'LIMIT 2')};\n`, rel);
+  }
+});
+
+test('D1TOOL: the kit and the tool share one renderer (no second copy in build-kit.mjs)', () => {
+  assert.equal(render, shared.render);
+  const src = fs.readFileSync(path.join(KIT, 'build-kit.mjs'), 'utf8');
+  assert.ok(!/function render\s*\(/.test(src) && !/const lit\s*=/.test(src), 'build-kit.mjs defines no renderer of its own');
+  assert.throws(() => render('SELECT ? , ?', ['a']), /no parameter/);
+  assert.throws(() => render('SELECT ?1', ['a', 'b']), /not used/);
 });

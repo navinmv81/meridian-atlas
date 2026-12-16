@@ -144,10 +144,11 @@ ORDER BY holdings_count LIMIT 40`,
   return { statements, ladder };
 }
 
-export const lit = (v) => (typeof v === 'number' ? String(v) : `'${String(v).replaceAll("'", "''")}'`);
-export function render(sql, params) {
-  return sql.replace(/\?(\d+)/g, (_, n) => { const v = params[Number(n) - 1]; if (v === undefined) throw new Error(`kit: no ?${n}`); return lit(v); }).trim();
-}
+// MA-DEC-D1TOOL: the kit and the measurement tool share ONE renderer (tools/d1-measure/render.mjs). It handles numbered
+// ?N and bare ? (COMPLETE_MONTHS_SQL uses bare ?, which the old ?N-only render() left in every rendered/R-*.sql), refuses
+// any leftover placeholder and re-checks that the output is the statement with only the literals put in.
+export { lit, render } from '../../../../../tools/d1-measure/render.mjs';
+import { render } from '../../../../../tools/d1-measure/render.mjs';
 
 // path → content of every kit file (README.md included)
 export async function kitFiles() {

@@ -1,0 +1,564 @@
+[
+  {
+    "results": [
+      {
+        "id": 1,
+        "parent": 0,
+        "notused": 0,
+        "detail": "COMPOUND QUERY"
+      },
+      {
+        "id": 2,
+        "parent": 1,
+        "notused": 0,
+        "detail": "LEFT-MOST SUBQUERY"
+      },
+      {
+        "id": 4,
+        "parent": 2,
+        "notused": 0,
+        "detail": "CO-ROUTINE (subquery-18)"
+      },
+      {
+        "id": 7,
+        "parent": 4,
+        "notused": 0,
+        "detail": "CO-ROUTINE (subquery-28)"
+      },
+      {
+        "id": 10,
+        "parent": 7,
+        "notused": 0,
+        "detail": "MATERIALIZE fits"
+      },
+      {
+        "id": 12,
+        "parent": 10,
+        "notused": 0,
+        "detail": "SCAN CONSTANT ROW"
+      },
+      {
+        "id": 15,
+        "parent": 10,
+        "notused": 0,
+        "detail": "SCALAR SUBQUERY 14"
+      },
+      {
+        "id": 19,
+        "parent": 15,
+        "notused": 0,
+        "detail": "MATERIALIZE ha"
+      },
+      {
+        "id": 24,
+        "parent": 19,
+        "notused": 61,
+        "detail": "SEARCH fund_holdings_monthly USING INDEX idx_holdings_series_month (series_id=? AND report_month=?)"
+      },
+      {
+        "id": 50,
+        "parent": 15,
+        "notused": 48,
+        "detail": "SCAN ha"
+      },
+      {
+        "id": 61,
+        "parent": 10,
+        "notused": 0,
+        "detail": "SCALAR SUBQUERY 15"
+      },
+      {
+        "id": 65,
+        "parent": 61,
+        "notused": 0,
+        "detail": "MATERIALIZE hb"
+      },
+      {
+        "id": 70,
+        "parent": 65,
+        "notused": 61,
+        "detail": "SEARCH fund_holdings_monthly USING INDEX idx_holdings_series_month (series_id=? AND report_month=?)"
+      },
+      {
+        "id": 96,
+        "parent": 61,
+        "notused": 48,
+        "detail": "SCAN hb"
+      },
+      {
+        "id": 107,
+        "parent": 10,
+        "notused": 0,
+        "detail": "SCALAR SUBQUERY 16"
+      },
+      {
+        "id": 111,
+        "parent": 107,
+        "notused": 0,
+        "detail": "MATERIALIZE pairs"
+      },
+      {
+        "id": 113,
+        "parent": 111,
+        "notused": 0,
+        "detail": "COMPOUND QUERY"
+      },
+      {
+        "id": 114,
+        "parent": 113,
+        "notused": 0,
+        "detail": "LEFT-MOST SUBQUERY"
+      },
+      {
+        "id": 120,
+        "parent": 114,
+        "notused": 216,
+        "detail": "SCAN x"
+      },
+      {
+        "id": 136,
+        "parent": 114,
+        "notused": 0,
+        "detail": "BLOOM FILTER ON y (cusip=?)"
+      },
+      {
+        "id": 151,
+        "parent": 114,
+        "notused": 53,
+        "detail": "SEARCH y USING AUTOMATIC PARTIAL COVERING INDEX (cusip=?)"
+      },
+      {
+        "id": 178,
+        "parent": 113,
+        "notused": 0,
+        "detail": "UNION ALL"
+      },
+      {
+        "id": 183,
+        "parent": 178,
+        "notused": 216,
+        "detail": "SCAN x"
+      },
+      {
+        "id": 195,
+        "parent": 178,
+        "notused": 0,
+        "detail": "BLOOM FILTER ON y (security_name=?)"
+      },
+      {
+        "id": 210,
+        "parent": 178,
+        "notused": 53,
+        "detail": "SEARCH y USING AUTOMATIC PARTIAL COVERING INDEX (security_name=?)"
+      },
+      {
+        "id": 241,
+        "parent": 107,
+        "notused": 168,
+        "detail": "SCAN pairs"
+      },
+      {
+        "id": 260,
+        "parent": 7,
+        "notused": 0,
+        "detail": "MATERIALIZE sh"
+      },
+      {
+        "id": 263,
+        "parent": 260,
+        "notused": 0,
+        "detail": "CO-ROUTINE (subquery-29)"
+      },
+      {
+        "id": 267,
+        "parent": 263,
+        "notused": 216,
+        "detail": "SCAN pairs"
+      },
+      {
+        "id": 286,
+        "parent": 263,
+        "notused": 0,
+        "detail": "USE TEMP B-TREE FOR ORDER BY"
+      },
+      {
+        "id": 312,
+        "parent": 260,
+        "notused": 216,
+        "detail": "SCAN (subquery-29)"
+      },
+      {
+        "id": 379,
+        "parent": 7,
+        "notused": 16,
+        "detail": "SCAN fits"
+      },
+      {
+        "id": 385,
+        "parent": 7,
+        "notused": 216,
+        "detail": "SCAN sh"
+      },
+      {
+        "id": 409,
+        "parent": 7,
+        "notused": 0,
+        "detail": "USE TEMP B-TREE FOR ORDER BY"
+      },
+      {
+        "id": 430,
+        "parent": 4,
+        "notused": 205,
+        "detail": "SCAN (subquery-28)"
+      },
+      {
+        "id": 489,
+        "parent": 2,
+        "notused": 205,
+        "detail": "SCAN (subquery-18)"
+      },
+      {
+        "id": 509,
+        "parent": 1,
+        "notused": 0,
+        "detail": "UNION ALL"
+      },
+      {
+        "id": 511,
+        "parent": 509,
+        "notused": 0,
+        "detail": "CO-ROUTINE (subquery-20)"
+      },
+      {
+        "id": 514,
+        "parent": 511,
+        "notused": 0,
+        "detail": "CO-ROUTINE (subquery-30)"
+      },
+      {
+        "id": 519,
+        "parent": 514,
+        "notused": 0,
+        "detail": "MATERIALIZE ca"
+      },
+      {
+        "id": 521,
+        "parent": 519,
+        "notused": 0,
+        "detail": "CO-ROUTINE (subquery-9)"
+      },
+      {
+        "id": 522,
+        "parent": 521,
+        "notused": 0,
+        "detail": "COMPOUND QUERY"
+      },
+      {
+        "id": 523,
+        "parent": 522,
+        "notused": 0,
+        "detail": "LEFT-MOST SUBQUERY"
+      },
+      {
+        "id": 528,
+        "parent": 523,
+        "notused": 0,
+        "detail": "MATERIALIZE nb"
+      },
+      {
+        "id": 536,
+        "parent": 528,
+        "notused": 216,
+        "detail": "SCAN hb"
+      },
+      {
+        "id": 540,
+        "parent": 528,
+        "notused": 0,
+        "detail": "USE TEMP B-TREE FOR GROUP BY"
+      },
+      {
+        "id": 579,
+        "parent": 523,
+        "notused": 82,
+        "detail": "SCAN nb"
+      },
+      {
+        "id": 583,
+        "parent": 523,
+        "notused": 0,
+        "detail": "BLOOM FILTER ON x (issuer_country=?)"
+      },
+      {
+        "id": 594,
+        "parent": 523,
+        "notused": 53,
+        "detail": "SEARCH x USING AUTOMATIC COVERING INDEX (issuer_country=?)"
+      },
+      {
+        "id": 616,
+        "parent": 522,
+        "notused": 0,
+        "detail": "UNION ALL"
+      },
+      {
+        "id": 621,
+        "parent": 616,
+        "notused": 216,
+        "detail": "SCAN x"
+      },
+      {
+        "id": 625,
+        "parent": 616,
+        "notused": 0,
+        "detail": "BLOOM FILTER ON nb (c=?)"
+      },
+      {
+        "id": 635,
+        "parent": 616,
+        "notused": 53,
+        "detail": "SEARCH nb USING AUTOMATIC COVERING INDEX (c=?)"
+      },
+      {
+        "id": 666,
+        "parent": 519,
+        "notused": 259,
+        "detail": "SCAN (subquery-9)"
+      },
+      {
+        "id": 669,
+        "parent": 519,
+        "notused": 0,
+        "detail": "USE TEMP B-TREE FOR GROUP BY"
+      },
+      {
+        "id": 710,
+        "parent": 514,
+        "notused": 0,
+        "detail": "MATERIALIZE cb"
+      },
+      {
+        "id": 712,
+        "parent": 710,
+        "notused": 0,
+        "detail": "CO-ROUTINE (subquery-12)"
+      },
+      {
+        "id": 713,
+        "parent": 712,
+        "notused": 0,
+        "detail": "COMPOUND QUERY"
+      },
+      {
+        "id": 714,
+        "parent": 713,
+        "notused": 0,
+        "detail": "LEFT-MOST SUBQUERY"
+      },
+      {
+        "id": 719,
+        "parent": 714,
+        "notused": 0,
+        "detail": "MATERIALIZE na"
+      },
+      {
+        "id": 727,
+        "parent": 719,
+        "notused": 216,
+        "detail": "SCAN ha"
+      },
+      {
+        "id": 731,
+        "parent": 719,
+        "notused": 0,
+        "detail": "USE TEMP B-TREE FOR GROUP BY"
+      },
+      {
+        "id": 770,
+        "parent": 714,
+        "notused": 82,
+        "detail": "SCAN na"
+      },
+      {
+        "id": 774,
+        "parent": 714,
+        "notused": 0,
+        "detail": "BLOOM FILTER ON x (issuer_country=?)"
+      },
+      {
+        "id": 785,
+        "parent": 714,
+        "notused": 53,
+        "detail": "SEARCH x USING AUTOMATIC COVERING INDEX (issuer_country=?)"
+      },
+      {
+        "id": 807,
+        "parent": 713,
+        "notused": 0,
+        "detail": "UNION ALL"
+      },
+      {
+        "id": 812,
+        "parent": 807,
+        "notused": 216,
+        "detail": "SCAN x"
+      },
+      {
+        "id": 816,
+        "parent": 807,
+        "notused": 0,
+        "detail": "BLOOM FILTER ON na (c=?)"
+      },
+      {
+        "id": 826,
+        "parent": 807,
+        "notused": 53,
+        "detail": "SEARCH na USING AUTOMATIC COVERING INDEX (c=?)"
+      },
+      {
+        "id": 857,
+        "parent": 710,
+        "notused": 259,
+        "detail": "SCAN (subquery-12)"
+      },
+      {
+        "id": 860,
+        "parent": 710,
+        "notused": 0,
+        "detail": "USE TEMP B-TREE FOR GROUP BY"
+      },
+      {
+        "id": 900,
+        "parent": 514,
+        "notused": 216,
+        "detail": "SCAN fits"
+      },
+      {
+        "id": 906,
+        "parent": 514,
+        "notused": 82,
+        "detail": "SCAN ca"
+      },
+      {
+        "id": 912,
+        "parent": 514,
+        "notused": 0,
+        "detail": "BLOOM FILTER ON cb (c=?)"
+      },
+      {
+        "id": 922,
+        "parent": 514,
+        "notused": 47,
+        "detail": "SEARCH cb USING AUTOMATIC COVERING INDEX (c=?)"
+      },
+      {
+        "id": 940,
+        "parent": 514,
+        "notused": 0,
+        "detail": "USE TEMP B-TREE FOR ORDER BY"
+      },
+      {
+        "id": 957,
+        "parent": 511,
+        "notused": 324,
+        "detail": "SCAN (subquery-30)"
+      },
+      {
+        "id": 1005,
+        "parent": 509,
+        "notused": 324,
+        "detail": "SCAN (subquery-20)"
+      },
+      {
+        "id": 1023,
+        "parent": 1,
+        "notused": 0,
+        "detail": "UNION ALL"
+      },
+      {
+        "id": 1024,
+        "parent": 1023,
+        "notused": 0,
+        "detail": "SCAN CONSTANT ROW"
+      },
+      {
+        "id": 1032,
+        "parent": 1023,
+        "notused": 0,
+        "detail": "SCALAR SUBQUERY 22"
+      },
+      {
+        "id": 1038,
+        "parent": 1032,
+        "notused": 216,
+        "detail": "SCAN ha"
+      },
+      {
+        "id": 1054,
+        "parent": 1023,
+        "notused": 0,
+        "detail": "SCALAR SUBQUERY 23"
+      },
+      {
+        "id": 1060,
+        "parent": 1054,
+        "notused": 216,
+        "detail": "SCAN hb"
+      },
+      {
+        "id": 1076,
+        "parent": 1023,
+        "notused": 0,
+        "detail": "SCALAR SUBQUERY 24"
+      },
+      {
+        "id": 1082,
+        "parent": 1076,
+        "notused": 216,
+        "detail": "SCAN ha"
+      },
+      {
+        "id": 1093,
+        "parent": 1023,
+        "notused": 0,
+        "detail": "SCALAR SUBQUERY 25"
+      },
+      {
+        "id": 1099,
+        "parent": 1093,
+        "notused": 216,
+        "detail": "SCAN hb"
+      },
+      {
+        "id": 1110,
+        "parent": 1023,
+        "notused": 0,
+        "detail": "SCALAR SUBQUERY 26"
+      },
+      {
+        "id": 1115,
+        "parent": 1110,
+        "notused": 216,
+        "detail": "SCAN fits"
+      }
+    ],
+    "success": true,
+    "meta": {
+      "served_by": "v3-prod",
+      "served_by_region": "WEUR",
+      "served_by_colo": "AMS",
+      "served_by_primary": true,
+      "timings": {
+        "sql_duration_ms": 1.4749
+      },
+      "duration": 1.4749,
+      "changes": 0,
+      "last_row_id": 0,
+      "changed_db": false,
+      "size_after": 492339200,
+      "rows_read": 0,
+      "rows_written": 0,
+      "total_attempts": 1
+    }
+  }
+]

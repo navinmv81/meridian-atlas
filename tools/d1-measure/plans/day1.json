@@ -1,0 +1,467 @@
+{
+  "plan": "day1",
+  "description": "MA-DEC-DIFF.MEASURE day 1 (HARDEN.REVIEW §6 as amended by MEASURE Control v3 1–4): M0 for the 8 shipped explains, R0, R, then C1 → C2 → C3 for changes, overlap, compare-fund and compare-pair. No H step, no C4/C5, no E.",
+  "note": "Baselines: M0 plan trees must equal the MEASURE v2 D1 trees (report 0b7fc8b2… §6 sha256; C3 trees = C1 trees). C2 = the R0 ≈ 250 pick (each month ≤ 250 rows, so rows_in stays ≤ 10 × C1). rows_in = a + b for changes/overlap/compare-pair and a for compare-fund (one month read).",
+  "kit": "App/ETF Refresh/tests/fixtures/measure-d1",
+  "runnable": true,
+  "inputs": {},
+  "day_cap_rows": 1000000,
+  "d1_today_max_rows_read": 2500000,
+  "m_s1": {
+    "forbid": [
+      "SCAN fund_holdings_monthly",
+      "CORRELATED"
+    ],
+    "inner_scan_allow": [
+      "fits -> x",
+      "fits -> sh",
+      "fits -> ca",
+      "fits -> h",
+      "fits -> pr"
+    ]
+  },
+  "steps": [
+    {
+      "id": "M0-C1-changes",
+      "kind": "explain",
+      "statement": "changes",
+      "params": [
+        "S000006410",
+        "2026-06",
+        "2026-03",
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": 0,
+      "baseline_tree_sha256": "0ec4d08af50c285c0047d33f33c73692d11c425adc254410ebe67ec565b72529"
+    },
+    {
+      "id": "M0-C1-overlap",
+      "kind": "explain",
+      "statement": "overlap",
+      "params": [
+        "S000006410",
+        "2026-06",
+        "S000006410",
+        "2026-03",
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": 0,
+      "baseline_tree_sha256": "32f0403164c3fc7ef07034bb854aeb3a6555a83e9e9770317696daa61ce8fa5f"
+    },
+    {
+      "id": "M0-C1-compare-fund",
+      "kind": "explain",
+      "statement": "compare-fund",
+      "params": [
+        "S000006410",
+        "2026-06",
+        20001,
+        20000
+      ],
+      "budget": 0,
+      "baseline_tree_sha256": "178b23b4fce8da9243813de77c45ce9382ee9b9798112045591ae4f7229ef6b3"
+    },
+    {
+      "id": "M0-C1-compare-pair",
+      "kind": "explain",
+      "statement": "compare-pair",
+      "params": [
+        "S000006410",
+        "2026-06",
+        "S000006410",
+        "2026-03",
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": 0,
+      "baseline_tree_sha256": "5fe900021acf33ed8067853123324c91d67658d6f2c3748cad451381eede9492"
+    },
+    {
+      "id": "M0-C3-changes",
+      "kind": "explain",
+      "statement": "changes",
+      "params": [
+        "S000004266",
+        "2026-02",
+        "2025-11",
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": 0,
+      "baseline_tree_sha256": "0ec4d08af50c285c0047d33f33c73692d11c425adc254410ebe67ec565b72529"
+    },
+    {
+      "id": "M0-C3-overlap",
+      "kind": "explain",
+      "statement": "overlap",
+      "params": [
+        "S000004266",
+        "2026-02",
+        "S000004266",
+        "2025-11",
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": 0,
+      "baseline_tree_sha256": "32f0403164c3fc7ef07034bb854aeb3a6555a83e9e9770317696daa61ce8fa5f"
+    },
+    {
+      "id": "M0-C3-compare-fund",
+      "kind": "explain",
+      "statement": "compare-fund",
+      "params": [
+        "S000004266",
+        "2026-02",
+        20001,
+        20000
+      ],
+      "budget": 0,
+      "baseline_tree_sha256": "178b23b4fce8da9243813de77c45ce9382ee9b9798112045591ae4f7229ef6b3"
+    },
+    {
+      "id": "M0-C3-compare-pair",
+      "kind": "explain",
+      "statement": "compare-pair",
+      "params": [
+        "S000004266",
+        "2026-02",
+        "S000004266",
+        "2025-11",
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": 0,
+      "baseline_tree_sha256": "5fe900021acf33ed8067853123324c91d67658d6f2c3748cad451381eede9492"
+    },
+    {
+      "id": "R0",
+      "kind": "query",
+      "statement": "r0-pick",
+      "params": [],
+      "budget": 1600,
+      "pick": {
+        "name": "c2",
+        "window": [
+          150,
+          250
+        ],
+        "target_rows_in": 500,
+        "max_rows_in": 510
+      },
+      "note": "C2 pick: a series with its two newest R0 months both in 150–250 rows, a + b nearest 500. The raw R0 rows (out/R0.json) also carry the ≈ 5k candidates for day 2."
+    },
+    {
+      "id": "R-XLE",
+      "kind": "query",
+      "statement": "resolve-months",
+      "params": [
+        "S000006410",
+        2
+      ],
+      "budget": 50,
+      "months_as": "XLE",
+      "expect_months": [
+        "2026-06",
+        "2026-03"
+      ]
+    },
+    {
+      "id": "R-EEM",
+      "kind": "query",
+      "statement": "resolve-months",
+      "params": [
+        "S000004266",
+        2
+      ],
+      "budget": 50,
+      "months_as": "EEM",
+      "expect_months": [
+        "2026-02",
+        "2025-11"
+      ]
+    },
+    {
+      "id": "R-c2",
+      "kind": "query",
+      "statement": "resolve-months",
+      "params": [
+        {
+          "$": "c2.series_id"
+        },
+        2
+      ],
+      "budget": 50,
+      "months_as": "c2served",
+      "expect_months": {
+        "$": "c2.months"
+      }
+    },
+    {
+      "id": "C1-changes",
+      "kind": "query",
+      "statement": "changes",
+      "params": [
+        "S000006410",
+        {
+          "$": "XLE.months.0"
+        },
+        {
+          "$": "XLE.months.1"
+        },
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": 3000,
+      "rows_in": 51,
+      "stop_at_rows_read": 1301,
+      "note": "Stop the Changes ladder if rows_read ≥ ½(a + b)² = 1,300.5 (HARDEN.REVIEW §6 H rule, kept by Control v3 amendment 2)."
+    },
+    {
+      "id": "C1-overlap",
+      "kind": "query",
+      "statement": "overlap",
+      "params": [
+        "S000006410",
+        {
+          "$": "XLE.months.0"
+        },
+        "S000006410",
+        {
+          "$": "XLE.months.1"
+        },
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": 3000,
+      "rows_in": 51
+    },
+    {
+      "id": "C1-compare-fund",
+      "kind": "query",
+      "statement": "compare-fund",
+      "params": [
+        "S000006410",
+        {
+          "$": "XLE.months.0"
+        },
+        20001,
+        20000
+      ],
+      "budget": 3000,
+      "rows_in": 25
+    },
+    {
+      "id": "C1-compare-pair",
+      "kind": "query",
+      "statement": "compare-pair",
+      "params": [
+        "S000006410",
+        {
+          "$": "XLE.months.0"
+        },
+        "S000006410",
+        {
+          "$": "XLE.months.1"
+        },
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": 3000,
+      "rows_in": 51
+    },
+    {
+      "id": "C2-changes",
+      "kind": "query",
+      "statement": "changes",
+      "params": [
+        {
+          "$": "c2.series_id"
+        },
+        {
+          "$": "c2.months.0"
+        },
+        {
+          "$": "c2.months.1"
+        },
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": 30000,
+      "rows_in": {
+        "$": "c2.rows_in"
+      }
+    },
+    {
+      "id": "C2-overlap",
+      "kind": "query",
+      "statement": "overlap",
+      "params": [
+        {
+          "$": "c2.series_id"
+        },
+        {
+          "$": "c2.months.0"
+        },
+        {
+          "$": "c2.series_id"
+        },
+        {
+          "$": "c2.months.1"
+        },
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": 30000,
+      "rows_in": {
+        "$": "c2.rows_in"
+      }
+    },
+    {
+      "id": "C2-compare-fund",
+      "kind": "query",
+      "statement": "compare-fund",
+      "params": [
+        {
+          "$": "c2.series_id"
+        },
+        {
+          "$": "c2.months.0"
+        },
+        20001,
+        20000
+      ],
+      "budget": 30000,
+      "rows_in": {
+        "$": "c2.holdings.0"
+      }
+    },
+    {
+      "id": "C2-compare-pair",
+      "kind": "query",
+      "statement": "compare-pair",
+      "params": [
+        {
+          "$": "c2.series_id"
+        },
+        {
+          "$": "c2.months.0"
+        },
+        {
+          "$": "c2.series_id"
+        },
+        {
+          "$": "c2.months.1"
+        },
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": 30000,
+      "rows_in": {
+        "$": "c2.rows_in"
+      }
+    },
+    {
+      "id": "C3-changes",
+      "kind": "query",
+      "statement": "changes",
+      "params": [
+        "S000004266",
+        {
+          "$": "EEM.months.0"
+        },
+        {
+          "$": "EEM.months.1"
+        },
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": 150000,
+      "rows_in": 2475
+    },
+    {
+      "id": "C3-overlap",
+      "kind": "query",
+      "statement": "overlap",
+      "params": [
+        "S000004266",
+        {
+          "$": "EEM.months.0"
+        },
+        "S000004266",
+        {
+          "$": "EEM.months.1"
+        },
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": 150000,
+      "rows_in": 2475
+    },
+    {
+      "id": "C3-compare-fund",
+      "kind": "query",
+      "statement": "compare-fund",
+      "params": [
+        "S000004266",
+        {
+          "$": "EEM.months.0"
+        },
+        20001,
+        20000
+      ],
+      "budget": 150000,
+      "rows_in": 1231
+    },
+    {
+      "id": "C3-compare-pair",
+      "kind": "query",
+      "statement": "compare-pair",
+      "params": [
+        "S000004266",
+        {
+          "$": "EEM.months.0"
+        },
+        "S000004266",
+        {
+          "$": "EEM.months.1"
+        },
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": 150000,
+      "rows_in": 2475
+    }
+  ]
+}
