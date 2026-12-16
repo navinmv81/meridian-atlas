@@ -11,6 +11,8 @@
 //
 // Test-only hooks (refused unless NODE_ENV=test): D1M_TEST_WRANGLER (executable used in place of npx),
 // D1M_TEST_D1_TODAY (JSON file used in place of the d1-today GET), D1M_TEST_NOW (ISO time used as the clock).
+// `run` takes all three or none (MA-DEC-D1TOOL.FIX D-1), and records which were set, and NODE_ENV, in every ledger line
+// and the summary.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -25,10 +27,17 @@ const WRANGLER_CWD = path.join(REPO, 'App/ETF Refresh');          // the folder 
 export const DATABASE = 'meridian-etf';
 export const D1_TODAY_URL = 'https://meridian-ops.navinmv1981.workers.dev/api/ops/cf/d1-today';   // anonymous, 0 D1
 const RATIO_RISE_MAX = 1.5, OVER_BUDGET_MAX = 2, ROWS_IN_STEP_MAX = 10;
-const TEST_HOOKS = ['D1M_TEST_WRANGLER', 'D1M_TEST_D1_TODAY', 'D1M_TEST_NOW'];
+export const WRANGLER_TIMEOUT_MS = 180000;   // one call can block this long; the window gate looks this far ahead (D-6)
+export const TEST_HOOKS = ['D1M_TEST_WRANGLER', 'D1M_TEST_D1_TODAY', 'D1M_TEST_NOW'];
+// MA-DEC-D1TOOL.FIX D-3: the ONE ledger every runnable plan writes to (Main Lane decision; absolute, outside the repo,
+// durable). Day 1, day 2 and the Exposure day share it, so the re-run guard, the day cap and every projection see all runs.
+export const LEDGER_DIR = '/Users/navinkumar/MeridianAtlas-work/d1-measure/ledger';
 
-// The single wrangler command line (argv after the executable). Nothing else is ever spawned.
+// The single wrangler command line for a measurement (argv after the executable).
 export const wranglerArgv = (sql) => ['wrangler', 'd1', 'execute', DATABASE, '--remote', '--json', '--command', sql];
+// D-8: the one other argv — `wrangler --version`, once per run, local only: `--no` stops npx installing (no registry
+// fetch) and npm_config_offline keeps npm off the network; any failure records "unknown".
+export const VERSION_ARGV = ['--no', 'wrangler', '--version'];
 
 export class Stop extends Error {}
 const stop = (msg) => { throw new Stop(msg); };
@@ -48,9 +57,22 @@ export function blockedWindow(d) {
   for (const [a, b, label] of W) if (m >= a && m < b) return `inside ${label}`;
   return null;
 }
+// D-6 (review F-8): a call may block for up to WRANGLER_TIMEOUT_MS, so it may not start within that time of a blocked
+// window. Every window starts on a whole minute and lasts ≥ 10 minutes, so checking the start, each minute after it and
+// the end of the span finds any window the call could run into.
+export function blockedWindowAhead(d, ms = WRANGLER_TIMEOUT_MS) {
+  const here = blockedWindow(d);
+  if (here) return here;
+  for (let k = 60000; ; k += 60000) {
+    const at = Math.min(k, ms);
+    const w = blockedWindow(new Date(d.getTime() + at));
+    if (w) return `${Math.round(at / 1000)} s before a blocked window (${w.replace('inside ', '')}); a call can take ${ms / 1000} s`;
+    if (at === ms) return null;
+  }
+}
 
 // ---------- plan loading (strict: any field it does not understand → refuse) ----------
-const TOP = new Set(['plan', 'description', 'note', 'kit', 'runnable', 'inputs', 'day_cap_rows', 'd1_today_max_rows_read', 'm_s1', 'steps']);
+const TOP = new Set(['plan', 'description', 'note', 'kit', 'ledger', 'runnable', 'inputs', 'day_cap_rows', 'd1_today_max_rows_read', 'm_s1', 'steps']);
 const MS1 = new Set(['forbid', 'inner_scan_allow', 'correlated_allow']);
 const STEP = new Set(['id', 'kind', 'statement', 'params', 'budget', 'rows_in', 'largest', 'stop_at_rows_read', 'pick', 'months_as',
   'expect_months', 'baseline_tree', 'baseline_tree_sha256', 'd1_today_max_rows_read', 'note']);
@@ -83,6 +105,9 @@ export function validatePlan(plan) {
   for (const k of ['day_cap_rows', 'd1_today_max_rows_read']) if (!isInt(plan[k]) || plan[k] === 0) throw new Error(`plan: "${k}" must be a positive integer`);
   const kit = path.resolve(REPO, plan.kit);
   if (path.isAbsolute(plan.kit) || !kit.startsWith(REPO + path.sep)) throw new Error('plan: "kit" must be a path inside the repo, relative to its root');
+  // D-3: the plan names its ledger — absolute and outside the repo; `run` refuses any other --ledger
+  if (typeof plan.ledger !== 'string' || !path.isAbsolute(plan.ledger)) throw new Error('plan: "ledger" (an absolute directory outside the repo) is required');
+  if (insideRepo(plan.ledger)) throw new Error(`plan: "ledger" ${plan.ledger} is inside the repo`);
   if (!plan.m_s1 || typeof plan.m_s1 !== 'object') throw new Error('plan: "m_s1" is required');
   unknownKeys(plan.m_s1, MS1, 'm_s1');
   for (const k of MS1) if (plan.m_s1[k] !== undefined && (!Array.isArray(plan.m_s1[k]) || plan.m_s1[k].some((x) => typeof x !== 'string'))) throw new Error(`plan: m_s1.${k} must be a list of strings`);
@@ -96,13 +121,15 @@ export function validatePlan(plan) {
   }
   if (!Array.isArray(plan.steps) || plan.steps.length === 0) throw new Error('plan: "steps" must be a non-empty list');
   const ids = new Set();
+  const rungsOf = new Map();   // statement → query steps that are ladder rungs (not a pick or a month look-up)
   for (const s of plan.steps) {
     const where = `step ${s?.id ?? '(no id)'}`;
     if (!s || typeof s !== 'object') throw new Error(`plan: ${where} is not an object`);
     unknownKeys(s, STEP, where);
     if (typeof s.id !== 'string' || !/^[A-Za-z0-9._-]+$/.test(s.id)) throw new Error(`plan: ${where} needs an id of letters, digits, . _ -`);
-    if (ids.has(s.id)) throw new Error(`plan: step id ${s.id} appears twice`);
-    ids.add(s.id);
+    // F-10: out/<id>.json lives on a case-insensitive disk, so ids must differ in more than case
+    if (ids.has(s.id.toLowerCase())) throw new Error(`plan: step id ${s.id} appears twice (ids are compared ignoring case)`);
+    ids.add(s.id.toLowerCase());
     if (!['explain', 'query'].includes(s.kind)) throw new Error(`plan: ${where} kind must be "explain" or "query"`);
     if (typeof s.statement !== 'string' || !/^[a-z0-9-]+$/.test(s.statement)) throw new Error(`plan: ${where} needs a statement name`);
     if (!fs.existsSync(path.join(kit, 'statements', `${s.statement}.sql`))) throw new Error(`plan: ${where}: statements/${s.statement}.sql not found in the kit`);
@@ -139,6 +166,17 @@ export function validatePlan(plan) {
       if (typeof s.months_as !== 'string' || !/^[A-Za-z0-9_-]+$/.test(s.months_as) || s.months_as === 'input') throw new Error(`plan: ${where} months_as must be a name`);
       names.add(s.months_as);
     }
+    if (s.kind === 'query' && s.pick === undefined && s.months_as === undefined) {
+      if (!rungsOf.has(s.statement)) rungsOf.set(s.statement, []);
+      rungsOf.get(s.statement).push(s);
+    }
+  }
+  // D-6 (review F-6): a rung with no rows_in gets no projection and no ratio check, so when a statement has more than one
+  // rung in the plan, every one of them must say its rows_in
+  for (const [st, list] of rungsOf) {
+    if (list.length < 2) continue;
+    const bare = list.filter((s) => s.rows_in === undefined).map((s) => s.id);
+    if (bare.length) throw new Error(`plan: statement ${st} has ${list.length} rungs; ${bare.join(', ')} ha${bare.length === 1 ? 's' : 've'} no rows_in`);
   }
   return plan;
 }
@@ -175,12 +213,14 @@ function renderStep(plan, step, values) {
 }
 
 // ---------- ledger ----------
-function insideRepo(dir) {
-  // resolve the nearest existing ancestor through symlinks, then compare with the repo's real path
+export function insideRepo(dir) {
+  // resolve the nearest existing ancestor through symlinks, then compare with the repo's real path. D-2 (review F-2):
+  // realpathSync.native returns the on-disk case on a case-insensitive disk (macOS), so `…/meridian atlas clean (v11)/x`
+  // is seen as inside the repo; the JS realpathSync keeps the case it was given.
   let p = path.resolve(dir); const rest = [];
   while (!fs.existsSync(p)) { rest.unshift(path.basename(p)); p = path.dirname(p); }
-  const real = path.join(fs.realpathSync(p), ...rest);
-  const repo = fs.realpathSync(REPO);
+  const real = path.join(fs.realpathSync.native(p), ...rest);
+  const repo = fs.realpathSync.native(REPO);
   return real === repo || real.startsWith(repo + path.sep);
 }
 const readJsonl = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
@@ -194,10 +234,18 @@ async function d1Today() {
 }
 
 // ---------- the call ----------
-function callWrangler(sql) {
+// The one spawn site. argv is either wranglerArgv(sql) or VERSION_ARGV — nothing else.
+function spawnWrangler(argv, { env = process.env, timeout = WRANGLER_TIMEOUT_MS } = {}) {
   const exe = process.env.D1M_TEST_WRANGLER || 'npx';
-  const r = spawnSync(exe, wranglerArgv(sql), { cwd: WRANGLER_CWD, env: process.env, encoding: 'utf8', maxBuffer: 1 << 28, timeout: 180000 });
+  const r = spawnSync(exe, argv, { cwd: WRANGLER_CWD, env, encoding: 'utf8', maxBuffer: 1 << 28, timeout });
   return { status: r.status, signal: r.signal, error: r.error ? String(r.error.message || r.error) : null, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
+}
+const callWrangler = (sql) => spawnWrangler(wranglerArgv(sql));
+// D-8 / F-9: the wrangler version, once per run; "unknown" if it cannot be read locally
+function wranglerVersion() {
+  const out = spawnWrangler(VERSION_ARGV, { env: { ...process.env, npm_config_offline: 'true', WRANGLER_SEND_METRICS: 'false' }, timeout: 30000 });
+  const m = out.status === 0 && !out.error ? out.stdout.match(/\b\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?\b/) : null;
+  return m ? m[0] : 'unknown';
 }
 function parseResult(out) {
   if (out.error) return { error: `wrangler could not run: ${out.error}` };
@@ -212,11 +260,13 @@ function parseResult(out) {
 }
 
 // ---------- pick (R0-style) ----------
+// D-4 (review F-4): R0 returns every header; a series is a candidate only if its two newest months OVERALL are both in
+// the window (filtering to the window first would pick older months than the route serves, and R-c2 would then stop).
 export function pickSeries(rows, p) {
+  const inWin = (n) => n >= p.window[0] && n <= p.window[1];
   const by = new Map();
   for (const r of rows) {
     if (typeof r?.series_id !== 'string' || typeof r?.report_month !== 'string' || !isInt(r?.holdings_count)) throw new Error('pick: R0 rows need series_id, report_month and holdings_count');
-    if (r.holdings_count < p.window[0] || r.holdings_count > p.window[1]) continue;
     if (!by.has(r.series_id)) by.set(r.series_id, []);
     by.get(r.series_id).push(r);
   }
@@ -225,6 +275,7 @@ export function pickSeries(rows, p) {
     if (list.length < 2) continue;
     const [a, b] = [...list].sort((x, y) => (x.report_month < y.report_month ? 1 : -1));
     if (a.report_month === b.report_month) continue;
+    if (!inWin(a.holdings_count) || !inWin(b.holdings_count)) continue;
     const rowsIn = a.holdings_count + b.holdings_count;
     if (p.max_rows_in !== undefined && rowsIn > p.max_rows_in) continue;
     cands.push({ series_id: series, months: [a.report_month, b.report_month], holdings: [a.holdings_count, b.holdings_count], rows_in: rowsIn });
@@ -239,13 +290,26 @@ function rungs(records, statement) {
 }
 
 // ---------- run ----------
+// D-1 (review F-1): the test hooks come all together or not at all — a fake clock or a fake d1-today reading must never
+// gate a real wrangler call. Returns the names set (for the ledger); throws if only some are.
+export function testHooks(env = process.env) {
+  const set = TEST_HOOKS.filter((k) => env[k] !== undefined);
+  if (set.length && env.NODE_ENV !== 'test') throw new Error(`test-only hook(s) ${set.join(', ')} set without NODE_ENV=test — refused`);
+  if (set.length && set.length !== TEST_HOOKS.length) throw new Error(`test-only hooks must be all set or none: ${set.join(', ')} set, ${TEST_HOOKS.filter((k) => !set.includes(k)).join(', ')} not — refused`);
+  if (set.some((k) => env[k] === '')) throw new Error('test-only hooks must not be empty — refused');
+  return set;
+}
+
 export async function run(planFile, ledgerDir) {
+  const hooks = testHooks();
+  const nodeEnv = process.env.NODE_ENV ?? null;
   const plan = loadPlan(planFile);
   if (!plan.runnable) throw new Error(`plan ${plan.plan} is marked not runnable (draft)`);
   const miss = missingInputs(plan);
   if (miss.length) throw new Error(`plan ${plan.plan} has unfilled inputs: ${miss.join(', ')}`);
   if (!ledgerDir) throw new Error('run needs --ledger <dir>');
   if (insideRepo(ledgerDir)) throw new Error(`ledger directory ${ledgerDir} is inside the repo — refused (use a scratch folder outside it)`);
+  if (path.resolve(ledgerDir) !== path.resolve(plan.ledger)) throw new Error(`--ledger ${ledgerDir} differs from the plan's ledger ${plan.ledger} — refused (one ledger for every run)`);
   // pre-check every statement that does not depend on a result (fails before any call)
   const values = { input: Object.fromEntries(Object.entries(plan.inputs ?? {}).map(([k, v]) => [k, v.value])) };
   for (const s of plan.steps) renderStep(plan, s, values);
@@ -254,7 +318,9 @@ export async function run(planFile, ledgerDir) {
   const LEDGER = path.join(ledgerDir, 'ledger.jsonl'), ATTEMPTS = path.join(ledgerDir, 'attempts.jsonl');
   const runId = `d1m-${now().toISOString().replace(/[-:.]/g, '').slice(0, 15)}Z-${crypto.randomBytes(2).toString('hex')}`;
   const summaryFile = path.join(ledgerDir, `summary-${runId}.json`);
-  const summary = { run_id: runId, plan: plan.plan, plan_sha256: sha256(fs.readFileSync(planFile)), started: now().toISOString(), status: 'running', stop_reason: null, steps: [], values };
+  const wv = wranglerVersion();
+  const summary = { run_id: runId, plan: plan.plan, plan_sha256: sha256(fs.readFileSync(planFile)), ledger: plan.ledger, test_hooks: hooks, node_env: nodeEnv,
+    wrangler_version: wv, started: now().toISOString(), status: 'running', stop_reason: null, steps: [], values };
   const writeSummary = () => {
     const recs = readJsonl(LEDGER);
     summary.ledger_records = recs.length;
@@ -263,7 +329,7 @@ export async function run(planFile, ledgerDir) {
     fs.writeFileSync(summaryFile, `${JSON.stringify(summary, null, 2)}\n`);
   };
   const say = (s) => process.stdout.write(`${s}\n`);
-  say(`d1m ${runId}: plan ${plan.plan}, ledger ${ledgerDir}`);
+  say(`d1m ${runId}: plan ${plan.plan}, ledger ${ledgerDir}, wrangler ${wv}${hooks.length ? `, TEST HOOKS ${hooks.join(' ')}` : ''}`);
   try {
     for (const step of plan.steps) {
       // ---- render (dependent parameters come from earlier results) ----
@@ -276,7 +342,7 @@ export async function run(planFile, ledgerDir) {
       // ---- gates before the call ----
       const t = now();
       if (!/^[0-9a-f]{32}$/.test(process.env.CLOUDFLARE_ACCOUNT_ID || '')) stop(`${step.id}: CLOUDFLARE_ACCOUNT_ID is not set`);
-      const w = blockedWindow(t);
+      const w = blockedWindowAhead(t);
       if (w) stop(`${step.id}: window — ${t.toISOString()} is ${w}`);
       const prior = [...readJsonl(LEDGER), ...readJsonl(ATTEMPTS)];
       if (prior.some((r) => r.step === step.id)) stop(`${step.id}: step id is already in the ledger — never re-run a step`);
@@ -312,7 +378,7 @@ export async function run(planFile, ledgerDir) {
       fs.writeFileSync(path.join(ledgerDir, 'out', `${step.id}.json`), out.stdout);
       const res = parseResult(out);
       const m = res.meta || {};
-      const rec = { run_id: runId, plan: plan.plan, step: step.id, kind: step.kind, statement: step.statement, file: rs.st.file, statement_sha256: rs.st.sha256,
+      const rec = { run_id: runId, plan: plan.plan, test_hooks: hooks, node_env: nodeEnv, wrangler_version: wv, step: step.id, kind: step.kind, statement: step.statement, file: rs.st.file, statement_sha256: rs.st.sha256,
         params: rs.params, sha256: rs.sha256, t_start: t0, t_end: t1, budget, rows_in: rowsIn, projection, projection_basis: basis,
         rows_read: m.rows_read ?? null, rows_written: m.rows_written ?? null, duration_ms: m.duration ?? null, served_by: m.served_by_region ?? null,
         n_results: res.results?.length ?? null, d1_today_rows_read: dt.rowsRead, error: res.error ?? null };
@@ -331,15 +397,20 @@ export async function run(planFile, ledgerDir) {
             const nodes = planNodes(res.results);
             rec.tree_sha256 = treeSha(nodes);
             fs.writeFileSync(path.join(ledgerDir, 'out', `${step.id}.tree.txt`), treeText(nodes));
-            const hits = mS1(nodes, plan.m_s1);
+            const hits = mS1(nodes, plan.m_s1, rs.sql);
             rec.m_s1 = hits;
             if (hits.length) stops.push(`M-S1: ${hits.join('; ')}`);
-            if (step.baseline_tree_sha256 && rec.tree_sha256 !== step.baseline_tree_sha256) stops.push(`plan tree ${rec.tree_sha256.slice(0, 16)}… ≠ baseline ${step.baseline_tree_sha256.slice(0, 16)}…`);
+            // D-8: compare the text first, so a sha stop can say whether the change was Bloom notes only
+            let d = null;
             if (step.baseline_tree !== undefined) {
-              const d = compareBaseline(nodes, step.baseline_tree);
+              d = compareBaseline(nodes, step.baseline_tree);
               rec.baseline_diffs = d.length;
-              if (d.length) stops.push(`plan differs from the baseline tree (Bloom notes ignored) at line ${d[0].line}: D1 "${d[0].d1}" vs "${d[0].baseline}"`);
             }
+            if (step.baseline_tree_sha256 && rec.tree_sha256 !== step.baseline_tree_sha256) {
+              rec.bloom_only = d === null ? null : d.length === 0;
+              stops.push(`plan tree ${rec.tree_sha256.slice(0, 16)}… ≠ baseline ${step.baseline_tree_sha256.slice(0, 16)}…${d === null ? '' : d.length === 0 ? ' (Bloom-only: the tree text equals the baseline with BLOOM FILTER notes ignored)' : ' (not Bloom-only: see the baseline-tree difference)'}`);
+            }
+            if (d && d.length) stops.push(`plan differs from the baseline tree (Bloom notes ignored) at line ${d[0].line}: D1 "${d[0].d1}" vs "${d[0].baseline}"`);
           } catch (e) { stops.push(e.message); }
         } else {
           try {
@@ -396,10 +467,12 @@ export function dryRun(planFile, { showSql = false } = {}) {
   const L = [];
   const miss = missingInputs(plan);
   L.push(`d1m dry-run — plan ${plan.plan} (sha256 ${sha256(fs.readFileSync(planFile))})`);
+  L.push(`ledger ${plan.ledger} (run refuses any other --ledger)`);
   L.push(`kit ${plan.kit} · day cap ${plan.day_cap_rows.toLocaleString('en-US')} rows · d1-today must be < ${plan.d1_today_max_rows_read.toLocaleString('en-US')} · runnable: ${plan.runnable && !miss.length ? 'yes' : `NO${plan.runnable ? '' : ' (draft)'}${miss.length ? `; unfilled inputs: ${miss.join(', ')}` : ''}`}`);
   L.push(`command per call: npx ${wranglerArgv('<sql>').join(' ')}`);
-  L.push('gates before every call: CLOUDFLARE_ACCOUNT_ID set · window (not Sunday; not 04:00–05:00, 05:50–07:10, 11:40–12:10, 17:40–18:10, 23:50–00:10Z) · step id not in the ledger · d1-today below the threshold · spent today + budget ≤ day cap · projection ≤ budget · rows_in ≤ 10 × previous rung · largest rung only after two held rungs');
-  L.push(`stops after every call: wrangler/D1 error · rows_written > 0 · rows_read > 2 × budget · ratio > 1.5 × previous rung · M-S1 hit (explain; forbid ${JSON.stringify(plan.m_s1.forbid || [])}; inner-SCAN allow ${JSON.stringify(plan.m_s1.inner_scan_allow || [])}${plan.m_s1.correlated_allow ? `; CORRELATED allowed over ${JSON.stringify(plan.m_s1.correlated_allow)}` : ''}; Bloom notes ignored) · baseline tree differs · step stop rules`);
+  L.push('gates before every call: CLOUDFLARE_ACCOUNT_ID set · window (not Sunday; not 04:00–05:00, 05:50–07:10, 11:40–12:10, 17:40–18:10, 23:50–00:10Z; not within 180 s before one) · step id not in the ledger · d1-today below the threshold · spent today + budget ≤ day cap · projection ≤ budget · rows_in ≤ 10 × previous rung · largest rung only after two held rungs');
+  L.push(`once per run: wrangler --version (local; "unknown" if it cannot be read) · test hooks all or none, recorded with NODE_ENV in every ledger line`);
+  L.push(`stops after every call: wrangler/D1 error · rows_written > 0 · rows_read > 2 × budget · ratio > 1.5 × previous rung · M-S1 hit (explain; forbid ${JSON.stringify(plan.m_s1.forbid || [])}, aliases resolved from the statement; inner-SCAN allow ${JSON.stringify(plan.m_s1.inner_scan_allow || [])}${plan.m_s1.correlated_allow ? `; CORRELATED allowed over ${JSON.stringify(plan.m_s1.correlated_allow)}` : ''}; Bloom notes ignored) · baseline tree differs · step stop rules`);
   L.push('');
   const values = { input: Object.fromEntries(Object.entries(plan.inputs ?? {}).map(([k, v]) => [k, v.value])) };
   const kitRendered = path.join(REPO, plan.kit, 'rendered');
@@ -429,7 +502,7 @@ export function dryRun(planFile, { showSql = false } = {}) {
     if (s.stop_at_rows_read !== undefined) g.push(`stop if rows_read ≥ ${s.stop_at_rows_read}`);
     if (s.baseline_tree_sha256) g.push(`plan tree must equal ${s.baseline_tree_sha256.slice(0, 16)}…`);
     if (s.baseline_tree !== undefined) g.push('plan tree compared with baseline text (Bloom ignored)');
-    if (s.pick) g.push(`pick ${s.pick.name}: series with two months in [${s.pick.window}]${s.pick.max_rows_in ? `, rows_in ≤ ${s.pick.max_rows_in}` : ''}, rows_in nearest ${s.pick.target_rows_in}`);
+    if (s.pick) g.push(`pick ${s.pick.name}: series whose two newest months are both in [${s.pick.window}]${s.pick.max_rows_in ? `, rows_in ≤ ${s.pick.max_rows_in}` : ''}, rows_in nearest ${s.pick.target_rows_in}`);
     if (s.months_as) g.push(`months → ${s.months_as}${s.expect_months ? ` (must equal ${isRef(s.expect_months) ? `{${s.expect_months.$}}` : JSON.stringify(s.expect_months)})` : ''}`);
     L.push(`    gates: ${g.join(' · ')}`);
   }
@@ -445,6 +518,7 @@ export async function main(argv) {
     process.stderr.write(`d1m: refused — test-only hook(s) ${hooks.join(', ')} set without NODE_ENV=test\n`);
     return 2;
   }
+  // (run() also refuses a partial set of hooks — D-1)
   const [cmd, planFile, ...rest] = argv;
   try {
     if (cmd === 'dry-run' && planFile) {

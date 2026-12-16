@@ -3,6 +3,7 @@
   "description": "DRAFT — MA-DEC-DIFF.MEASURE day 2 (Mon 21, HARDEN.REVIEW §6 \"Later days\"): C4 on the R0 ≈ 5k pick, then C5 last (BND; BND vs AGG), each statement only after its ratio held on two rungs in a row. Not runnable until every input is filled and runnable is set true by its Control.",
   "note": "Same ledger directory as day 1, so each statement's projection uses its C3 ratio. Overlap and compare-pair at C4 compare the pick with its previous month (as C2 did).",
   "kit": "App/ETF Refresh/tests/fixtures/measure-d1",
+  "ledger": "/Users/navinkumar/MeridianAtlas-work/d1-measure/ledger",
   "runnable": false,
   "inputs": {
     "c4_series": {

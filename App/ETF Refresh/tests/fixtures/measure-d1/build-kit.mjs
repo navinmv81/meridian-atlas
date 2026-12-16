@@ -118,9 +118,9 @@ export async function buildKit() {
     '                  WHERE f.snapshot_status = \'complete\' AND f.series_id = s.series_id AND f.report_month = s.report_month)\n      AND s.series_id = ?6\n    GROUP BY s.series_id)');
   const statements = {
     'resolve-months': I.COMPLETE_MONTHS_SQL,
-    'r0-pick': `SELECT series_id, report_month, holdings_count FROM fund_snapshot_monthly
-WHERE holdings_count BETWEEN 150 AND 350 OR holdings_count BETWEEN 3500 AND 6000
-ORDER BY holdings_count LIMIT 40`,
+    // MA-DEC-D1TOOL.FIX D-4 (review F-4): every header row, no WHERE / LIMIT — the scan reads the whole table whatever the
+    // filter, and the tool's pick needs each series' two newest months overall (a window filter hid them).
+    'r0-pick': 'SELECT series_id, report_month, holdings_count FROM fund_snapshot_monthly',
     changes: I.CHANGES_SQL,
     'changes-h1-inlined': h1,
     'changes-h2-notin': h2,
@@ -207,7 +207,7 @@ function readme(statements, ladder) {
   L.push('## Statements', '', '| File | What |', '|---|---|');
   const what = {
     'resolve-months': 'the route\'s own month pick (`COMPLETE_MONTHS_SQL`), bind (series, 2) — step R',
-    'r0-pick': 'R0: headers with 150–350 or 3,500–6,000 holdings (≤ 40 rows) — picks the ≈ 250 and ≈ 5k funds',
+    'r0-pick': 'R0: every header row (series, month, holdings_count) — the tool picks the ≈ 250 fund from each series\' two newest months; the ≈ 5k candidates are in the same rows',
     changes: '/api/etf-changes (`CHANGES_SQL`)',
     'changes-h1-inlined': 'H1 test: the size gate as a plain CTE read by `(SELECT ok FROM fits)` per row',
     'changes-h2-notin': 'H2 test: the anti-joins put back as `NOT IN (SELECT …)` lists',

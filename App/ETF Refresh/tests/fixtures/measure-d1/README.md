@@ -37,7 +37,7 @@ same without `.explain`; record `meta.rows_read` of each call.
 | File | What |
 |---|---|
 | `statements/resolve-months.sql` | the route's own month pick (`COMPLETE_MONTHS_SQL`), bind (series, 2) — step R |
-| `statements/r0-pick.sql` | R0: headers with 150–350 or 3,500–6,000 holdings (≤ 40 rows) — picks the ≈ 250 and ≈ 5k funds |
+| `statements/r0-pick.sql` | R0: every header row (series, month, holdings_count) — the tool picks the ≈ 250 fund from each series' two newest months; the ≈ 5k candidates are in the same rows |
 | `statements/changes.sql` | /api/etf-changes (`CHANGES_SQL`) |
 | `statements/changes-h1-inlined.sql` | H1 test: the size gate as a plain CTE read by `(SELECT ok FROM fits)` per row |
 | `statements/changes-h2-notin.sql` | H2 test: the anti-joins put back as `NOT IN (SELECT …)` lists |

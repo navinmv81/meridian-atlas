@@ -135,9 +135,13 @@ test('G5: E0 (index-seek sizing) and E1′ (one series) are the first exposure r
   assert.ok(rows.filter((r) => r.k === 'r').every((r) => tick.includes(r.c1)), 'only the one series');
 });
 
-test('R0: rendered, header rows only, ≤ 40 rows', () => {
+// MA-DEC-D1TOOL.FIX D-4 (D1TOOL.REVIEW F-4): R0 returns every header row (no WHERE / LIMIT), so the tool's pick sees each
+// series' two newest months; the budget is unchanged (the scan already read the whole header table).
+test('R0: rendered, header rows only — every header (no WHERE, no LIMIT), budget 1,600', () => {
   assert.ok(files['rendered/R0.sql'] && files['rendered/R0.explain.sql']);
-  assert.match(statements['r0-pick'], /FROM fund_snapshot_monthly\s+WHERE holdings_count BETWEEN 150 AND 350 OR holdings_count BETWEEN 3500 AND 6000\s+ORDER BY holdings_count LIMIT 40/);
+  assert.equal(statements['r0-pick'], 'SELECT series_id, report_month, holdings_count FROM fund_snapshot_monthly');
+  assert.equal(files['rendered/R0.sql'], 'SELECT series_id, report_month, holdings_count FROM fund_snapshot_monthly;\n');
+  assert.ok(!/\b(WHERE|LIMIT|ORDER)\b/i.test(statements['r0-pick']));
   assert.equal(ladder.find((r) => r.step === 'R0').budget_rows, 1600);
 });
 

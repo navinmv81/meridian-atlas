@@ -8,10 +8,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { render, lit, tokenize, placeholders, checkRendered, checkReadOnlySingle, sha256 } from '../render.mjs';
-import { planNodes, treeSha, treeText, compareBaseline, mS1 } from '../tree.mjs';
-import { blockedWindow, pickSeries, validatePlan, wranglerArgv, REPO } from '../d1m.mjs';
+import { planNodes, treeSha, treeText, compareBaseline, mS1, aliasMap } from '../tree.mjs';
+import { blockedWindow, blockedWindowAhead, pickSeries, validatePlan, wranglerArgv, VERSION_ARGV, LEDGER_DIR, insideRepo, testHooks, REPO } from '../d1m.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TOOL = path.resolve(HERE, '..');
@@ -40,22 +40,27 @@ function sandbox({ responses = [], d1today = { ok: true, date: '2026-12-17', row
   fs.writeFileSync(path.join(dir, 'd1today.json'), JSON.stringify(d1today));
   const E = { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: 'test', CLOUDFLARE_ACCOUNT_ID: ACCOUNT, D1M_TEST_WRANGLER: FAKE,
     D1M_TEST_D1_TODAY: path.join(dir, 'd1today.json'), D1M_TEST_NOW: now,
-    FAKE_D1_SCENARIO: path.join(dir, 'scenario.json'), FAKE_D1_STATE: path.join(dir, 'state'), FAKE_D1_LOG: path.join(dir, 'argv.log'), ...env };
+    FAKE_D1_SCENARIO: path.join(dir, 'scenario.json'), FAKE_D1_STATE: path.join(dir, 'state'), FAKE_D1_LOG: path.join(dir, 'argv.log'),
+    FAKE_D1_VERSION_LOG: path.join(dir, 'version.log'), ...env };
   for (const [k, v] of Object.entries(E)) if (v === undefined) delete E[k];
   const ledger = path.join(dir, 'ledger');
   return {
     dir, ledger, env: E,
-    plan(p) { const f = path.join(dir, `plan-${Math.random().toString(36).slice(2)}.json`); fs.writeFileSync(f, JSON.stringify(p)); return f; },
+    // D-3: a plan names its ledger; test plans name this sandbox's (unless the test sets one)
+    plan(p) { const f = path.join(dir, `plan-${Math.random().toString(36).slice(2)}.json`); fs.writeFileSync(f, JSON.stringify({ ...p, ledger: p.ledger === undefined || p.ledger === UNSET_LEDGER ? ledger : p.ledger })); return f; },
     run(planFile, extraArgs = ['--ledger', ledger]) {
       const r = spawnSync(process.execPath, [D1M, 'run', planFile, ...extraArgs], { env: E, encoding: 'utf8' });
       return { code: r.status, out: r.stdout, err: r.stderr };
     },
+    versionCalls() { const f = path.join(dir, 'version.log'); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []; },
     calls() { const f = path.join(dir, 'argv.log'); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []; },
     ledgerRecs() { const f = path.join(ledger, 'ledger.jsonl'); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []; },
     summary() { const f = fs.readdirSync(ledger).filter((x) => x.startsWith('summary-')).sort().at(-1); return JSON.parse(fs.readFileSync(path.join(ledger, f), 'utf8')); },
   };
 }
-const basePlan = (steps, over = {}) => ({ plan: 'test', kit: KIT, runnable: true, inputs: {}, day_cap_rows: 1000000, d1_today_max_rows_read: 2500000, m_s1: MS1, steps, ...over });
+// D-3: every plan names its ledger. basePlan names a placeholder outside the repo; sandbox.plan() swaps in its own.
+const UNSET_LEDGER = path.join(os.tmpdir(), 'd1m-test-ledger-placeholder');
+const basePlan = (steps, over = {}) => ({ plan: 'test', kit: KIT, ledger: UNSET_LEDGER, runnable: true, inputs: {}, day_cap_rows: 1000000, d1_today_max_rows_read: 2500000, m_s1: MS1, steps, ...over });
 const changesStep = (id, budget, rowsIn, extra = {}) => ({ id, kind: 'query', statement: 'changes', params: ['S000006410', '2026-06', '2026-03', 20001, 20000, 40001, 40000], budget, rows_in: rowsIn, ...extra });
 const cfund = (id, budget, rowsIn, extra = {}) => ({ id, kind: 'query', statement: 'compare-fund', params: ['S000006410', '2026-06', 20001, 20000], budget, rows_in: rowsIn, ...extra });
 
@@ -81,6 +86,9 @@ test('transport: no tool source contains the import-API flag, and there is exact
   assert.equal(src.match(/spawnSync\(/g).length, 1);
   assert.match(src, /const exe = process\.env\.D1M_TEST_WRANGLER \|\| 'npx';/);
   assert.ok(!/\bexec(Sync)?\(|execFile|\bfork\(/.test(src), 'no other child-process call');
+  // D-8: the spawn site is called with exactly two argv shapes — the measurement and the local --version
+  assert.deepEqual(src.match(/spawnWrangler\([^)]*\)/g).filter((x) => !x.startsWith('spawnWrangler(argv')).sort(), ['spawnWrangler(VERSION_ARGV, { env: { ...process.env, npm_config_offline: \'true\', WRANGLER_SEND_METRICS: \'false\' }, timeout: 30000 })', 'spawnWrangler(wranglerArgv(sql)'].sort());
+  assert.deepEqual(VERSION_ARGV, ['--no', 'wrangler', '--version']);
 });
 
 test('transport: one statement per call — a ; before the end, or a second statement, is refused (a trailing ; is fine)', () => {
@@ -142,6 +150,22 @@ test('render: refuses any leftover placeholder, a missing or unused parameter, a
   assert.throws(() => tokenize("SELECT 'open"), /unterminated/);
 });
 
+test('D-5: lit refuses negative numbers; render refuses a placeholder directly after an identifier character (review F-5)', () => {
+  assert.throws(() => lit(-1), /negative/);
+  assert.throws(() => lit(-0.5), /negative/);
+  assert.equal(lit(0), '0');
+  assert.throws(() => render('SELECT 1 -?1 AS a, 2 AS b', [-1]), /negative/, 'the `--1` comment break-out');
+  assert.equal(render('SELECT 1 -?1 AS a', [1]), 'SELECT 1 -1 AS a', 'a positive number after - is an ordinary minus');
+  assert.throws(() => render('SELECT X?1', ['41']), /directly after an identifier character/, "X?1 → BLOB literal X'41'");
+  for (const bad of ['SELECT a?1', 'SELECT 1?1', 'SELECT _?', 'SELECT $?1']) assert.throws(() => render(bad, ['x']), /directly after an identifier character/, bad);
+  for (const ok of ['SELECT (?1)', 'SELECT a = ?1', 'SELECT a=?1', 'SELECT f(?1)', 'SELECT ?1 + 1', "SELECT 'x'||?1"]) assert.ok(render(ok, ['x']), ok);
+  const s = sandbox({ responses: [d1([], 1)] });
+  const r = s.run(s.plan(basePlan([{ ...changesStep('A', 3000, 51), params: ['S000006410', '2026-06', '2026-03', -1, 20000, 40001, 40000] }])));
+  assert.equal(r.code, 2);
+  assert.match(r.err, /negative/);
+  assert.equal(s.calls().length, 0, 'refused before any call');
+});
+
 test('render: re-checks that the output is the statement with only the literals substituted', () => {
   const st = 'SELECT a FROM t WHERE b = ?1 AND c = ?';
   const out = render(st, ['x', 3]);
@@ -188,6 +212,46 @@ test('gate: the window — not Sunday, not 04:00–05:00, 05:50–07:10, 11:40�
   const s2 = sandbox({ responses: [d1([], 1)], now: '2026-12-20T09:00:00Z', d1today: { ok: true, date: '2026-12-20', rowsRead: 1 } });
   assert.match(s2.run(s2.plan(basePlan([changesStep('C1-changes', 3000, 51)]))).err, /Sunday/);
   assert.equal(s2.calls().length, 0);
+});
+
+test('D-6: a call may not start within 180 s (the wrangler timeout) of a blocked window (review F-8)', () => {
+  const at = (t) => blockedWindowAhead(new Date(t));
+  assert.equal(at('2026-12-17T05:46:59Z'), null, '05:46:59 + 180 s = 05:49:59');
+  assert.match(at('2026-12-17T05:47:00Z'), /180 s before a blocked window \(05:50–07:10Z\)/);
+  assert.match(at('2026-12-17T05:49:59Z'), /before a blocked window/);
+  assert.match(at('2026-12-17T03:58:00Z'), /04:00–05:00Z/);
+  assert.match(at('2026-12-19T23:47:30Z'), /23:50–00:10Z/);
+  assert.match(at('2026-12-17T06:00:00Z'), /inside 05:50–07:10Z/);
+  for (const t of ['07:10', '05:00', '12:10', '18:10', '00:10', '08:00', '11:36', '17:36']) assert.equal(at(`2026-12-17T${t}:00Z`), null, t);
+  for (const t of ['11:37', '17:37', '23:47', '03:57']) assert.ok(at(`2026-12-17T${t}:00Z`), t);
+  const s = sandbox({ responses: [d1([], 1)], now: '2026-12-17T05:48:00Z' });
+  const r = s.run(s.plan(basePlan([changesStep('C1-changes', 3000, 51)])));
+  assert.equal(r.code, 3);
+  assert.match(r.err, /C1-changes: window — 2026-12-17T05:48:00\.000Z is 120 s before a blocked window \(05:50–07:10Z\)/);
+  assert.equal(s.calls().length, 0);
+});
+
+test('D-6: every query rung of a statement with more than one rung must have rows_in (review F-6); look-ups and picks are not rungs', () => {
+  assert.throws(() => validatePlan(basePlan([changesStep('C1', 3000, 51), { ...changesStep('C2', 30000, 500), rows_in: undefined }])), /statement changes has 2 rungs; C2 has no rows_in/);
+  const s = sandbox({ responses: [d1([], 51), d1([], 1020)] });
+  const bare = { ...changesStep('C2', 30000, 1), rows_in: undefined };
+  delete bare.rows_in;
+  const r = s.run(s.plan(basePlan([changesStep('C1', 3000, 51), bare])));
+  assert.equal(r.code, 2);
+  assert.match(r.err, /^REFUSED: plan: statement changes has 2 rungs; C2 has no rows_in/m);
+  assert.equal(s.calls().length, 0, 'the review\'s 20× jump can no longer run');
+  // one rung alone may omit rows_in; month look-ups (months_as) and picks are not rungs
+  assert.ok(validatePlan(basePlan([{ ...cfund('B', 3000, 1) , rows_in: undefined }])));
+  assert.ok(validatePlan(basePlan([{ id: 'R-a', kind: 'query', statement: 'resolve-months', params: ['S1', 2], budget: 50, months_as: 'a' },
+    { id: 'R-b', kind: 'query', statement: 'resolve-months', params: ['S2', 2], budget: 50, months_as: 'b' }])));
+  for (const name of ['day1', 'day2', 'exposure']) assert.ok(validatePlan(JSON.parse(fs.readFileSync(path.join(TOOL, `plans/${name}.json`), 'utf8'))), name);
+});
+
+test('F-10: step ids that differ only in case are refused (out/<id>.json is on a case-insensitive disk)', () => {
+  assert.throws(() => validatePlan(basePlan([changesStep('C1-changes', 3000, 51), cfund('c1-CHANGES', 3000, 25)])), /appears twice \(ids are compared ignoring case\)/);
+  const s = sandbox({ responses: [d1([], 1)] });
+  assert.equal(s.run(s.plan(basePlan([changesStep('A', 3000, 51), cfund('a', 3000, 25)]))).code, 2);
+  assert.equal(s.calls().length, 0);
 });
 
 test('gate: d1-today must be below the plan\'s threshold (and a usable reading for today)', () => {
@@ -362,6 +426,98 @@ test('stop: plan trees — tree text reproduces the MEASURE v2 sha256s; a change
   assert.match(c.run(c.plan(basePlan([step({ baseline_tree: noBloom.replace('SCAN x', 'SCAN y') })]))).err, /differs from the baseline tree/);
 });
 
+test('D-7: Exposure M-S1 catches aliased fund_holdings_monthly scans through the statement\'s alias map — local exposure plan (review F-7)', async () => {
+  const { buildFixture } = await import(pathToFileURL(path.join(REPO, 'App/ETF Refresh/tests/fixtures/etf-changes/fixture.mjs')).href);
+  const exposure = JSON.parse(fs.readFileSync(path.join(TOOL, 'plans/exposure.json'), 'utf8'));
+  const sql = fs.readFileSync(path.join(REPO, KIT, 'statements/exposure-stock.sql'), 'utf8');
+  const P5 = ['NVDA', '%NVDA%', 50, 1000, 13000];
+  const amap = aliasMap(sql);
+  for (const a of ['c', 'f', 'h', 't', 'x', 'y', 'z']) assert.deepEqual([...amap.get(a)], ['fund_holdings_monthly'], a);
+  assert.deepEqual([...amap.get('s')], ['fund_snapshot_monthly']);
+  assert.ok(!amap.has('hit') && !amap.has('WHERE') && !amap.has('CROSS'), 'CTE names and keywords are not aliases');
+  const eqp = (drop) => {
+    const db = buildFixture(':memory:', { only: [] });
+    if (drop.length) db.exec('PRAGMA automatic_index = OFF');
+    for (const d of drop) db.exec(`DROP INDEX ${d}`);
+    return db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...P5).map((r) => ({ id: r.id, parent: r.parent, notused: 0, detail: r.detail }));
+  };
+  // the local plan on the live index set: every holdings access is an index SEARCH under its alias → no hit
+  const live = planNodes(eqp([]));
+  assert.ok(live.some((n) => /^SEARCH h USING INDEX idx_holdings_series_month/.test(n.text)), 'aliased: SEARCH h, not SEARCH fund_holdings_monthly');
+  assert.deepEqual(mS1(live, exposure.m_s1, sql), []);
+  // the same statement with the holdings indexes gone: SQLite prints SCAN h / SCAN c / SCAN z / SCAN f EXISTS
+  const bad = eqp(['idx_holdings_series_month', 'idx_holdings_month', 'idx_holdings_status_series_month', 'idx_holdings_cusip']);
+  const nodes = planNodes(bad);
+  assert.ok(nodes.some((n) => n.text === 'SCAN h') && !nodes.some((n) => n.text.includes('fund_holdings_monthly')), 'the scans carry only the alias');
+  const forbidHits = (h) => h.filter((x) => x.startsWith('forbidden "SCAN fund_holdings_monthly"'));
+  assert.deepEqual(forbidHits(mS1(nodes, exposure.m_s1)), [], 'without the statement (the 69014a0 check) no forbid hit — the hole');
+  const hits = forbidHits(mS1(nodes, exposure.m_s1, sql));
+  for (const a of ['f', 'h', 'c', 'z']) assert.ok(hits.some((x) => x.includes(`(${a} = fund_holdings_monthly in the statement)`)), a);
+  // an OUTER aliased scan alone (which the inner-loop rule ignores) is caught too
+  const outer = planNodes([{ id: 1, parent: 0, detail: 'SCAN h' }, { id: 2, parent: 0, detail: 'SEARCH m USING INDEX sqlite_autoindex_etf_master_1 (ticker=?)' }]);
+  assert.deepEqual(mS1(outer, exposure.m_s1), []);
+  assert.equal(forbidHits(mS1(outer, exposure.m_s1, sql)).length, 1);
+  // through the CLI: an explain step of the exposure statement whose D1 plan scans h stops on M-S1
+  const s = sandbox({ responses: [{ json: [{ results: bad, success: true, meta: { rows_read: 0, rows_written: 0, changes: 0, changed_db: false, duration: 1 } }] }] });
+  const r = s.run(s.plan(basePlan([{ id: 'M0-E1', kind: 'explain', statement: 'exposure-stock', params: P5, budget: 0 }], { m_s1: exposure.m_s1 })));
+  assert.equal(r.code, 3);
+  assert.match(r.err, /M-S1: forbidden "SCAN fund_holdings_monthly": SCAN f EXISTS \(f = fund_holdings_monthly in the statement\)/);
+  assert.match(r.err, /SCAN h \(h = fund_holdings_monthly in the statement\)/);
+  // day 1 is unchanged: its statements alias only CTEs, and the shipped plans still pass
+  for (const st of ['changes', 'overlap', 'compare-fund', 'compare-pair']) {
+    const m = aliasMap(fs.readFileSync(path.join(REPO, KIT, `statements/${st}.sql`), 'utf8'));
+    assert.ok(![...m.values()].some((set) => set.has('fund_holdings_monthly')), st);
+  }
+});
+
+test('D-8: a sha stop says whether it was Bloom-only (baseline_tree text carried on every day-1 M0 step)', () => {
+  const t = (k) => planNodes(PLANS[k][0].results);
+  const P7 = ['S000006410', '2026-06', '2026-03', 20001, 20000, 40001, 40000];
+  const text = treeText(t('C1-changes'));
+  // D1 adds one BLOOM FILTER note the baseline did not have: sha differs, text (Bloom ignored) equal → "Bloom-only"
+  const bloomy = JSON.parse(JSON.stringify(PLANS['C1-changes']));
+  const r0 = bloomy[0].results;
+  const parentOfBloom = r0.find((x) => /^BLOOM FILTER/.test(x.detail)).parent;
+  r0.push({ id: 99999, parent: parentOfBloom, notused: 0, detail: 'BLOOM FILTER ON extra (k=?)' });
+  const a = sandbox({ responses: [{ json: bloomy }] });
+  const ra = a.run(a.plan(basePlan([{ id: 'M0', kind: 'explain', statement: 'changes', params: P7, budget: 0, baseline_tree: text, baseline_tree_sha256: V2_TREE.changes }])));
+  assert.equal(ra.code, 3);
+  assert.match(ra.err, /plan tree [0-9a-f]{16}… ≠ baseline 0ec4d08af50c285c… \(Bloom-only: the tree text equals the baseline with BLOOM FILTER notes ignored\)/);
+  assert.ok(!/differs from the baseline tree/.test(ra.err));
+  assert.equal(a.ledgerRecs()[0].baseline_diffs, 0);
+  assert.equal(a.ledgerRecs()[0].bloom_only, true);
+  // a real loop change: not Bloom-only, and the first differing line is named
+  const b = sandbox({ responses: [explain('C1-changes')] });
+  const rb = b.run(b.plan(basePlan([{ id: 'M0', kind: 'explain', statement: 'changes', params: P7, budget: 0, baseline_tree: text.replace('SEARCH prv_c USING AUTOMATIC', 'SCAN prv_c USING AUTOMATIC'), baseline_tree_sha256: V2_TREE.overlap }])));
+  assert.match(rb.err, /\(not Bloom-only: see the baseline-tree difference\) \| plan differs from the baseline tree/);
+  assert.equal(b.ledgerRecs()[0].bloom_only, false);
+  // day1.json: all 8 M0 steps carry the v2 tree text, and its sha256 is the step's baseline sha (C3 = C1)
+  const plan = JSON.parse(fs.readFileSync(path.join(TOOL, 'plans/day1.json'), 'utf8'));
+  const m0 = plan.steps.filter((x) => x.kind === 'explain');
+  assert.equal(m0.length, 8);
+  for (const st of m0) {
+    assert.equal(typeof st.baseline_tree, 'string', st.id);
+    assert.equal(sha256(st.baseline_tree), st.baseline_tree_sha256, st.id);
+    assert.equal(st.baseline_tree, treeText(t(`C1-${st.statement}`)), st.id);
+  }
+});
+
+test('D-8 / F-9: the ledger and the summary record `wrangler --version`, read once per run, offline; "unknown" when it cannot be read', () => {
+  const s = sandbox({ responses: [d1([], 40), d1([], 20)] });
+  const r = s.run(s.plan(basePlan([changesStep('C1-changes', 3000, 51), cfund('C1-compare-fund', 3000, 25)])));
+  assert.equal(r.code, 0, r.err);
+  const v = s.versionCalls();
+  assert.equal(v.length, 1, 'once per run');
+  assert.deepEqual(v[0], { argv: ['--no', 'wrangler', '--version'], offline: 'true' });
+  assert.equal(s.calls().length, 2, '--version is not a D1 call');
+  assert.ok(s.ledgerRecs().every((x) => x.wrangler_version === '9.99.0-test'));
+  assert.equal(s.summary().wrangler_version, '9.99.0-test');
+  const f = sandbox({ responses: [d1([], 40)], env: { FAKE_WRANGLER_VERSION: 'fail' } });
+  assert.equal(f.run(f.plan(basePlan([changesStep('C1-changes', 3000, 51)]))).code, 0);
+  assert.equal(f.ledgerRecs()[0].wrangler_version, 'unknown');
+  assert.equal(f.summary().wrangler_version, 'unknown');
+});
+
 test('stop: any plan-file field it does not understand is refused before any call', () => {
   const s = sandbox({ responses: [d1([], 1)] });
   for (const p of [basePlan([changesStep('A', 3000, 51)], { extra: 1 }), basePlan([changesStep('A', 3000, 51, { budgets: 1 })]),
@@ -385,6 +541,49 @@ test('stop: test-only hooks are refused unless NODE_ENV=test (the shipped CLI ne
   assert.equal(s.calls().length, 0);
   const s2 = sandbox({ env: { NODE_ENV: 'production', D1M_TEST_D1_TODAY: undefined, D1M_TEST_NOW: undefined } });
   assert.match(s2.run(s2.plan(basePlan([changesStep('A', 3000, 51)]))).err, /D1M_TEST_WRANGLER set without NODE_ENV=test/);
+});
+
+// a PATH whose only `npx` is a shim that records it was spawned (stands in for the real transport; makes no call)
+function npxShim(dir) {
+  const bin = path.join(dir, 'shim-bin');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, 'npx'), `#!/bin/sh\necho "$@" >> "${path.join(dir, 'npx-spawned.log')}"\necho '[]'\n`, { mode: 0o755 });
+  return { PATH: `${bin}:${process.env.PATH}`, log: path.join(dir, 'npx-spawned.log') };
+}
+
+test('D-1: the test hooks are all set or none — clock + d1-today hooks without the wrangler hook → refused, 0 spawns (review F-1)', () => {
+  for (const missing of [['D1M_TEST_WRANGLER'], ['D1M_TEST_NOW'], ['D1M_TEST_D1_TODAY'], ['D1M_TEST_WRANGLER', 'D1M_TEST_NOW']]) {
+    const s = sandbox({ responses: [d1([], 1)] });
+    const shim = npxShim(s.dir);
+    s.env.PATH = shim.PATH;
+    for (const k of missing) delete s.env[k];
+    const r = s.run(s.plan(basePlan([changesStep('A', 3000, 51)])));
+    assert.equal(r.code, 2, missing.join());
+    assert.match(r.err, /^REFUSED: test-only hooks must be all set or none: .* set, .* not — refused/m);
+    assert.ok(!fs.existsSync(shim.log), `${missing}: the real transport (npx) was never spawned`);
+    assert.equal(s.calls().length, 0);
+    assert.equal(s.versionCalls().length, 0, 'not even --version');
+    assert.ok(!fs.existsSync(s.ledger), 'nothing written');
+  }
+  assert.throws(() => testHooks({ NODE_ENV: 'test', D1M_TEST_NOW: 'x', D1M_TEST_D1_TODAY: 'y' }), /all set or none/);
+  assert.throws(() => testHooks({ NODE_ENV: 'test', D1M_TEST_NOW: '', D1M_TEST_D1_TODAY: 'y', D1M_TEST_WRANGLER: 'z' }), /must not be empty/);
+  assert.throws(() => testHooks({ D1M_TEST_NOW: 'x', D1M_TEST_D1_TODAY: 'y', D1M_TEST_WRANGLER: 'z' }), /without NODE_ENV=test/);
+  assert.deepEqual(testHooks({ NODE_ENV: 'test' }), []);
+  assert.deepEqual(testHooks({}), []);
+});
+
+test('D-1: every ledger line and the summary record test_hooks and node_env', () => {
+  const s = sandbox({ responses: [d1([], 40), d1([], 20)] });
+  const r = s.run(s.plan(basePlan([changesStep('C1-changes', 3000, 51), cfund('C1-compare-fund', 3000, 25)])));
+  assert.equal(r.code, 0, r.err);
+  for (const rec of s.ledgerRecs()) {
+    assert.deepEqual(rec.test_hooks, ['D1M_TEST_WRANGLER', 'D1M_TEST_D1_TODAY', 'D1M_TEST_NOW']);
+    assert.equal(rec.node_env, 'test');
+  }
+  const sum = s.summary();
+  assert.deepEqual(sum.test_hooks, ['D1M_TEST_WRANGLER', 'D1M_TEST_D1_TODAY', 'D1M_TEST_NOW']);
+  assert.equal(sum.node_env, 'test');
+  assert.match(r.out, /TEST HOOKS D1M_TEST_WRANGLER D1M_TEST_D1_TODAY D1M_TEST_NOW/);
 });
 
 // =====================================================================================================================
@@ -415,9 +614,75 @@ test('ledger: refused inside the repo (nothing created); outside it, one JSONL l
   assert.deepEqual(Object.keys(sum.ratios).sort(), ['changes', 'compare-fund']);
 });
 
+const caseInsensitive = fs.existsSync(REPO.toUpperCase()) && fs.existsSync(REPO.toLowerCase());
+test('D-2: a case-variant path inside the repo is refused and not created (realpathSync.native; review F-2)', { skip: !caseInsensitive && 'case-sensitive disk' }, () => {
+  const base = path.basename(REPO);
+  const variants = [path.join(path.dirname(REPO), base.toUpperCase(), 'tools', 'd1m-case-ledger'), path.join(path.dirname(REPO), base.toLowerCase(), 'TOOLS', 'd1m-case-ledger'),
+    path.join(REPO.toLowerCase(), 'd1m-case-ledger')];
+  for (const v of variants) {
+    assert.notEqual(v.startsWith(REPO + path.sep), true, 'the variant differs from the repo path in case');
+    assert.equal(insideRepo(v), true, v);
+    const s = sandbox({ responses: [d1([], 1)] });
+    const r = s.run(s.plan(basePlan([changesStep('A', 3000, 51)], { ledger: s.ledger })), ['--ledger', v]);
+    assert.equal(r.code, 2);
+    assert.match(r.err, /inside the repo — refused/);
+    assert.ok(!fs.existsSync(path.join(REPO, 'tools', 'd1m-case-ledger')) && !fs.existsSync(path.join(REPO, 'd1m-case-ledger')), 'not created');
+    assert.equal(s.calls().length, 0);
+  }
+  assert.throws(() => validatePlan(basePlan([changesStep('A', 3000, 51)], { ledger: variants[0] })), /"ledger" .* is inside the repo/);
+});
+
+test('D-3: the plan names one ledger; run refuses a different --ledger (0 calls, nothing created); every runnable plan uses the Main Lane path', () => {
+  assert.equal(LEDGER_DIR, '/Users/navinkumar/MeridianAtlas-work/d1-measure/ledger');
+  for (const name of ['day1', 'day2', 'exposure']) assert.equal(JSON.parse(fs.readFileSync(path.join(TOOL, `plans/${name}.json`), 'utf8')).ledger, LEDGER_DIR, name);
+  const s = sandbox({ responses: [d1([], 40), d1([], 40)] });
+  const p = s.plan(basePlan([changesStep('C1-changes', 3000, 51)]));
+  const other = path.join(s.dir, 'L2');
+  const r = s.run(p, ['--ledger', other]);
+  assert.equal(r.code, 2);
+  assert.match(r.err, /--ledger .*L2 differs from the plan's ledger .* — refused/);
+  assert.ok(!fs.existsSync(other), 'the other ledger is not created');
+  assert.equal(s.calls().length, 0);
+  // the same directory, spelled with a trailing slash, is the same ledger; it is created when missing
+  assert.ok(!fs.existsSync(s.ledger));
+  assert.equal(s.run(p, ['--ledger', `${s.ledger}/`]).code, 0);
+  assert.ok(fs.existsSync(path.join(s.ledger, 'ledger.jsonl')));
+  // the review's F-3 attack: a second run of the same step cannot escape the re-run guard through a fresh --ledger
+  assert.equal(s.run(p, ['--ledger', other]).code, 2);
+  assert.match(s.run(p).err, /already in the ledger/);
+  assert.equal(s.calls().length, 1);
+  // a plan without a ledger, or with a relative one, is refused
+  const { ledger: _unused, ...noLedger } = basePlan([changesStep('A', 3000, 51)]);
+  assert.throws(() => validatePlan(noLedger), /"ledger" \(an absolute directory outside the repo\) is required/);
+  assert.throws(() => validatePlan({ ...noLedger, ledger: 'rel/dir' }), /"ledger" \(an absolute/);
+});
+
 // =====================================================================================================================
 // Dependent steps: R0-style pick and R-style month look-up
 // =====================================================================================================================
+test('D-4: pick uses each series\' two newest months overall — an out-of-window newest month is not picked (review F-4)', () => {
+  const rows = [
+    { series_id: 'SX', report_month: '2026-06', holdings_count: 260 }, { series_id: 'SX', report_month: '2026-03', holdings_count: 200 },
+    { series_id: 'SX', report_month: '2025-12', holdings_count: 210 },
+  ];
+  assert.equal(pickSeries(rows, { window: [150, 250], target_rows_in: 500, max_rows_in: 510 }), null, 'the old code picked ["2026-03","2025-12"]');
+  const ok = [...rows, { series_id: 'SY', report_month: '2026-05', holdings_count: 200 }, { series_id: 'SY', report_month: '2026-02', holdings_count: 190 },
+    { series_id: 'SY', report_month: '2025-11', holdings_count: 9000 }];
+  assert.deepEqual(pickSeries(ok, { window: [150, 250], target_rows_in: 500, max_rows_in: 510 }), { series_id: 'SY', months: ['2026-05', '2026-02'], holdings: [200, 190], rows_in: 390 });
+  // the second-newest out of the window also disqualifies
+  assert.equal(pickSeries([{ series_id: 'SZ', report_month: '2026-06', holdings_count: 200 }, { series_id: 'SZ', report_month: '2026-03', holdings_count: 100 },
+    { series_id: 'SZ', report_month: '2025-12', holdings_count: 200 }], { window: [150, 250], target_rows_in: 500 }), null);
+  // through the CLI: an R0 answer with only the out-of-window-newest series stops at R0, before R-c2 or any rung
+  const s = sandbox({ responses: [d1(rows, 735), d1([], 1)] });
+  const r = s.run(s.plan(basePlan([{ id: 'R0', kind: 'query', statement: 'r0-pick', params: [], budget: 1600, pick: { name: 'c2', window: [150, 250], target_rows_in: 500, max_rows_in: 510 } },
+    { id: 'R-c2', kind: 'query', statement: 'resolve-months', params: [{ $: 'c2.series_id' }, 2], budget: 50, months_as: 'c2served', expect_months: { $: 'c2.months' } }])));
+  assert.equal(r.code, 3);
+  assert.match(r.err, /R0: pick c2: no series in \[150,250\]/);
+  assert.equal(s.calls().length, 1);
+  // the kit's R0 is every header row
+  assert.equal(fs.readFileSync(path.join(REPO, KIT, 'statements/r0-pick.sql'), 'utf8'), 'SELECT series_id, report_month, holdings_count FROM fund_snapshot_monthly\n');
+});
+
 test('pick: a series with its two newest months in the window, rows_in nearest the target, under the cap; ties by series id', () => {
   const rows = [
     { series_id: 'S1', report_month: '2026-05', holdings_count: 240 }, { series_id: 'S1', report_month: '2026-02', holdings_count: 245 },
@@ -479,6 +744,7 @@ test('day1.json: dry-run renders every static step (= the kit\'s files), lists e
   assert.equal(r.status, 0, r.stderr);
   const out = r.stdout;
   assert.match(out, /runnable: yes/);
+  assert.match(out, /ledger \/Users\/navinkumar\/MeridianAtlas-work\/d1-measure\/ledger \(run refuses any other --ledger\)/);
   assert.match(out, /command per call: npx wrangler d1 execute meridian-etf --remote --json --command <sql>/);
   for (const k of ['C1', 'C3']) for (const st of ['changes', 'overlap', 'compare-fund', 'compare-pair']) {
     assert.match(out, new RegExp(`M0-${k}-${st} .*\\n    rendered: sha256 [0-9a-f]{64} .* = kit rendered/${k}-${st}\\.explain\\.sql`));
@@ -502,16 +768,19 @@ test('day1.json: an end-to-end run on canned linear D1 answers completes; the sa
   const m0 = ['C1-changes', 'C1-overlap', 'C1-compare-fund', 'C1-compare-pair'].map(explain);
   const head = [...m0, ...m0, d1(r0, 1500), d1(months('2026-06', '2026-03'), 6), d1(months('2026-02', '2025-11'), 6), d1(months('2026-04', '2026-01'), 6)];
   const rung = (pair, one) => [d1([], pair), d1([], pair), d1([], one), d1([], pair)];
+  // the shipped plan with only its ledger pointed at the sandbox (D-3: run refuses any other --ledger; no test writes to
+  // the real ledger)
+  const asIs = JSON.parse(fs.readFileSync(day1, 'utf8'));
   const s = sandbox({ responses: [...head, ...rung(51, 25), ...rung(490, 240), ...rung(2475, 1231)] });
-  const r = s.run(day1);
+  const r = s.run(s.plan({ ...asIs, ledger: s.ledger }));
   assert.equal(r.code, 0, r.err + r.out);
   assert.equal(s.calls().length, 24);
   const sum = s.summary();
   assert.equal(sum.status, 'complete');
   assert.equal(sum.steps.at(-1).running_total, 1500 + 18 + 51 * 3 + 25 + 490 * 3 + 240 + 2475 * 3 + 1231);
-  assert.ok(s.ledgerRecs().slice(0, 8).every((x) => x.m_s1.length === 0 && x.tree_sha256));
+  assert.ok(s.ledgerRecs().slice(0, 8).every((x) => x.m_s1.length === 0 && x.tree_sha256 && x.baseline_diffs === 0));
   const sup = sandbox({ responses: [...head, ...rung(51, 25), ...rung(490, 240), d1([], 2475 * 2)] });
-  const r2 = sup.run(day1);
+  const r2 = sup.run(sup.plan({ ...asIs, ledger: sup.ledger }));
   assert.equal(r2.code, 3);
   assert.match(r2.err, /C3-changes: ratio 2\.0000 rose > 1\.5× from C2-changes/);
   assert.equal(sup.calls().length, 21);

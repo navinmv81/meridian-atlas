@@ -13,10 +13,13 @@ import crypto from 'node:crypto';
 
 export const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
-// SQL literal for one parameter. Strings are single-quoted with '' doubling; numbers must be finite.
+// SQL literal for one parameter. Strings are single-quoted with '' doubling; numbers must be finite and not negative
+// (MA-DEC-D1TOOL.FIX D-5 / review F-5: a negative number after a '-' in the statement, as in `-?1`, renders `--1`, which
+// turns the rest of the line into a comment).
 export function lit(v) {
   if (typeof v === 'number') {
     if (!Number.isFinite(v)) throw new Error(`render: parameter ${v} is not a finite number`);
+    if (v < 0) throw new Error(`render: parameter ${v} is negative — refused (a literal cannot start with '-')`);
     return String(v);
   }
   if (typeof v === 'string') {
@@ -73,9 +76,13 @@ export function render(sql, params) {
   const toks = tokenize(sql);
   const used = new Set();
   let out = '';
-  for (const x of toks) {
+  for (const [i, x] of toks.entries()) {
     if (x.t !== 'ph') { out += x.s; continue; }
     if (x.n === null) throw new Error(`render: named placeholder ${x.name} is not supported`);
+    // D-5 (review F-5): a placeholder straight after an identifier character would fuse with it (`X?1` + '41' → the BLOB
+    // literal X'41'; `a?1` → a different token). Refused.
+    const prev = toks[i - 1];
+    if (prev && prev.t === 'code' && /[A-Za-z0-9_$]$/.test(prev.s)) throw new Error(`render: placeholder ${x.s} directly after an identifier character ("${prev.s.slice(-10)}") — refused`);
     const v = params[x.n - 1];
     if (v === undefined) throw new Error(`render: no parameter for ?${x.n} (${x.s})`);
     used.add(x.n);

@@ -3,6 +3,7 @@
   "description": "DRAFT — the Exposure day (BUILD.REVIEW §6 G5 as carried by HARDEN.REVIEW §6): M0, E0 index seeks, E1′ (one series), E1 once only if d1-today < 2.0M, then E2/E3. Not runnable until every input is filled and runnable is set true by its Control.",
   "note": "M-S1 for exposure: the lm EXISTS probe (CORRELATED SCALAR SUBQUERY over idx_holdings_status_series_month) is exempt (BUILD.REVIEW §2.3); the agg → SCAN hit and tcn → SCAN tc gate scans are exempt (HARDEN.REVIEW §3). rows_in = |tc| (distinct usable CUSIPs), taken from E0.",
   "kit": "App/ETF Refresh/tests/fixtures/measure-d1",
+  "ledger": "/Users/navinkumar/MeridianAtlas-work/d1-measure/ledger",
   "runnable": false,
   "inputs": {
     "e1_tc": {

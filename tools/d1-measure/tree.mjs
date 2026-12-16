@@ -2,7 +2,7 @@
 // Tree text format = the MEASURE v2 run's `out/<step>.tree.txt` (report 0b7fc8b2… §6): one line per node, two spaces of
 // indent per depth, subquery numbers normalised, whitespace collapsed, trailing newline. So its sha256 can be compared
 // with the sha256 values recorded there (Control v3 amendment 4).
-import { sha256 } from './render.mjs';
+import { sha256, tokenize } from './render.mjs';
 
 export const normDetail = (t) => String(t).replace(/\(subquery-\d+\)/g, '(subquery-N)').replace(/SUBQUERY \d+/g, 'SUBQUERY N').replace(/\s+/g, ' ').trim();
 const isBloom = (t) => /^BLOOM FILTER\b/.test(t);
@@ -39,12 +39,41 @@ const tableOf = (t) => {
   return m ? m[1] : null;
 };
 
+// Alias → table map derived from the statement text (MA-DEC-D1TOOL.FIX D-7 / review F-7). SQLite prints a scan of an
+// aliased table under its alias (`SCAN h`, not `SCAN fund_holdings_monthly`), so a forbid entry "SCAN <table>" alone is
+// blind to it. Every `FROM|JOIN <name> [AS] <alias>` in the code (literals and comments skipped) adds alias → name; an
+// alias used for more than one name keeps all of them (M-S1 then treats a scan of it as a scan of each).
+const NOT_ALIAS = new Set(['ON', 'USING', 'WHERE', 'GROUP', 'ORDER', 'LIMIT', 'HAVING', 'WINDOW', 'UNION', 'EXCEPT', 'INTERSECT',
+  'JOIN', 'CROSS', 'INNER', 'LEFT', 'RIGHT', 'FULL', 'OUTER', 'NATURAL', 'INDEXED', 'NOT', 'AS', 'SELECT', 'VALUES', 'WITH', 'RETURNING']);
+export function aliasMap(sql) {
+  const map = new Map();
+  if (typeof sql !== 'string') return map;
+  const code = tokenize(sql).map((x) => (x.t === 'code' ? x.s : ' ')).join('');
+  // the alias is read in a look-ahead, so a keyword after the name (`FROM a JOIN b x`) is not consumed. Comma joins
+  // (`FROM a x, b y`) are not read: no kit statement uses one.
+  for (const m of code.matchAll(/\b(?:FROM|JOIN)\s+([A-Za-z_][A-Za-z0-9_]*)(?=(?:\s+(?:AS\s+)?([A-Za-z_][A-Za-z0-9_]*))?)/gi)) {
+    const [, name, alias] = m;
+    if (!alias || NOT_ALIAS.has(alias.toUpperCase()) || alias === name) continue;
+    if (!map.has(alias)) map.set(alias, new Set());
+    map.get(alias).add(name);
+  }
+  return map;
+}
+
 // M-S1 (HARDEN.REVIEW §6 M0, refined; Control v3 amendment 3). Returns a list of hits (empty = pass).
 //   rules.forbid             substrings that may not appear in any node (e.g. "SCAN fund_holdings_monthly", "CORRELATED")
 //   rules.correlated_allow   a CORRELATED node is allowed only if one of its direct children contains one of these
 //   rules.inner_scan_allow   "outer -> inner" pairs: an inner-loop SCAN (a SCAN after an earlier SCAN/SEARCH sibling under
 //                            the same parent; BLOOM notes ignored, SCAN CONSTANT ROW is not a loop) must be listed here
-export function mS1(nodes, rules) {
+//   sql (D-7)                the statement the plan is for: a SCAN/SEARCH of an alias is also checked against `forbid`
+//                            as a SCAN/SEARCH of the table(s) the statement gives that alias (aliasMap)
+export function mS1(nodes, rules, sql) {
+  const aliases = aliasMap(sql);
+  const asTables = (t) => {
+    const m = t.match(/^(SCAN|SEARCH) (\S+)(.*)$/);
+    if (!m || !aliases.has(m[2])) return [];
+    return [...aliases.get(m[2])].map((tbl) => ({ text: `${m[1]} ${tbl}${m[3]}`, alias: m[2] }));
+  };
   const hits = [];
   const forbid = rules.forbid || [];
   const corrAllow = rules.correlated_allow || [];
@@ -53,9 +82,13 @@ export function mS1(nodes, rules) {
   for (const n of nodes) { if (!kids.has(n.parent)) kids.set(n.parent, []); kids.get(n.parent).push(n); }
   for (const n of nodes) {
     for (const f of forbid) {
-      if (!n.text.includes(f)) continue;
-      if (f === 'CORRELATED' && corrAllow.length && (kids.get(n.id) || []).some((k) => corrAllow.some((a) => k.text.includes(a)))) continue;
-      hits.push(`forbidden "${f}": ${n.text}`);
+      if (n.text.includes(f)) {
+        if (f === 'CORRELATED' && corrAllow.length && (kids.get(n.id) || []).some((k) => corrAllow.some((a) => k.text.includes(a)))) continue;
+        hits.push(`forbidden "${f}": ${n.text}`);
+        continue;
+      }
+      const via = asTables(n.text).find((r) => r.text.includes(f));
+      if (via) hits.push(`forbidden "${f}": ${n.text} (${via.alias} = ${via.text.split(' ')[1]} in the statement)`);
     }
   }
   for (const [, sib] of kids) {

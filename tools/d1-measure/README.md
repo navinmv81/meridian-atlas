@@ -5,28 +5,40 @@ with a plan file, so a Control names the tool and a plan instead of describing c
 
 ```
 node tools/d1-measure/d1m.mjs dry-run tools/d1-measure/plans/day1.json [--show-sql]     # no D1, no HTTP
-node tools/d1-measure/d1m.mjs run tools/d1-measure/plans/day1.json --ledger <scratch dir outside the repo>
+node tools/d1-measure/d1m.mjs run tools/d1-measure/plans/day1.json --ledger /Users/navinkumar/MeridianAtlas-work/d1-measure/ledger
 ```
+
+Every plan names its ledger (`"ledger"`); `run` refuses any other `--ledger` and creates the folder if missing. Day 1, day 2
+and the Exposure day share `/Users/navinkumar/MeridianAtlas-work/d1-measure/ledger` (MA-DEC-D1TOOL.FIX D-3), so the
+re-run guard, the day cap and every projection see every earlier run.
 
 `run` needs `CLOUDFLARE_ACCOUNT_ID` exported and a logged-in wrangler (`npx wrangler whoami`). Exit codes: 0 complete,
 2 refused before any call (usage, plan, ledger path, draft plan), 3 stopped (ledger and summary written first).
 
 ## What it enforces (each has a test in `test/d1m.test.mjs`)
 - **Transport:** the only command is `npx wrangler d1 execute meridian-etf --remote --json --command <sql>`; one statement
-  per call; `SELECT`, `WITH` or `EXPLAIN QUERY PLAN` only.
+  per call; `SELECT`, `WITH` or `EXPLAIN QUERY PLAN` only. Once per run it also reads `npx --no wrangler --version` (local,
+  `npm_config_offline`; "unknown" if it cannot), recorded in the ledger and summary.
 - **Rendering:** `render.mjs`, shared with the measurement kit (`App/ETF Refresh/tests/fixtures/measure-d1/build-kit.mjs`):
-  `?N` and bare `?`, quoted literals, no leftover placeholder, output re-checked against the statement, sha256 recorded.
+  `?N` and bare `?`, quoted literals, no negative numbers, no placeholder straight after an identifier character, no
+  leftover placeholder, output re-checked against the statement, sha256 recorded.
 - **Gates before each call:** account id; window (not Sunday; not 04:00–05:00, 05:50–07:10, 11:40–12:10, 17:40–18:10,
-  23:50–00:10Z); `d1-today` below the plan's threshold; spent today + budget ≤ day cap; projection (previous rung's ratio
+  23:50–00:10Z, and not within 180 s — the wrangler timeout — before one); `d1-today` below the plan's threshold; spent today + budget ≤ day cap; projection (previous rung's ratio
   for the statement × rows_in; a first rung uses its budget) ≤ budget; rows_in ≤ 10 × previous rung; a `largest` rung
   only after the ratio held on two rungs in a row; a step id already in the ledger is never run again.
 - **Stops after each call:** wrangler or D1 error; any write; rows_read > 2 × budget; ratio > 1.5 × previous rung; a step's
-  `stop_at_rows_read`; M-S1 plan rules (plan's allowlist, Bloom notes ignored) and baseline trees; months that moved.
-- **Plan files** are strict: a field the tool does not know is refused.
-- **Ledger** (`ledger.jsonl`, `attempts.jsonl`, `out/`, `summary-<run>.json`) must be outside the repo.
+  `stop_at_rows_read`; M-S1 plan rules (plan's allowlist, Bloom notes ignored; a scan of an alias counts as a scan of the
+  table the statement gives it, e.g. `SCAN h` = `SCAN fund_holdings_monthly` in Exposure) and baseline trees (a sha stop
+  says whether it was Bloom-only); months that moved.
+- **Plan files** are strict: a field the tool does not know is refused; step ids must differ ignoring case; when a
+  statement has more than one ladder rung (a query step that is not a pick or a month look-up), every rung needs `rows_in`.
+- **Ledger** (`ledger.jsonl`, `attempts.jsonl`, `out/`, `summary-<run>.json`) must be outside the repo (checked on the
+  on-disk path, so a case-variant path is caught); every line records `test_hooks`, `node_env` and `wrangler_version`.
+- **Test hooks** (`D1M_TEST_*`) need `NODE_ENV=test` and must be all set or none.
 
 ## Plans
-- `plans/day1.json` — runnable: M0 (8 shipped explains, trees must equal the MEASURE v2 D1 trees), R0 (≈ 250 pick),
+- `plans/day1.json` — runnable: M0 (8 shipped explains, trees must equal the MEASURE v2 D1 trees; the tree text is carried
+  too), R0 (every header row; the ≈ 250 pick uses each series' two newest months),
   R (XLE, EEM, the pick), C1 → C2 → C3 for changes, overlap, compare-fund, compare-pair.
 - `plans/day2.json`, `plans/exposure.json` — drafts (`runnable: false`) with their inputs listed; not runnable until filled.
 
