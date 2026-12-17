@@ -1,0 +1,360 @@
+{
+  "run_id": "d1m-20261217T071748Z-0caf",
+  "plan": "day1",
+  "plan_sha256": "e210d82f5c16974bf23f7dbc68ae655bdb1efcceddf8784d868eff2811037c56",
+  "ledger": "/Users/navinkumar/MeridianAtlas-work/d1-measure/ledger",
+  "test_hooks": [],
+  "node_env": null,
+  "wrangler_version": "11.11.0",
+  "started": "2026-12-17T07:17:48.998Z",
+  "status": "stopped",
+  "stop_reason": "C3-changes: ratio 35.8828 rose > 1.5× from C2-changes (21.1879)",
+  "steps": [
+    {
+      "step": "M0-C1-changes",
+      "rows_read": 0,
+      "rows_written": 0,
+      "projection": 0,
+      "ratio": null,
+      "running_total": 0,
+      "outputs": null,
+      "stop": null
+    },
+    {
+      "step": "M0-C1-overlap",
+      "rows_read": 0,
+      "rows_written": 0,
+      "projection": 0,
+      "ratio": null,
+      "running_total": 0,
+      "outputs": null,
+      "stop": null
+    },
+    {
+      "step": "M0-C1-compare-fund",
+      "rows_read": 0,
+      "rows_written": 0,
+      "projection": 0,
+      "ratio": null,
+      "running_total": 0,
+      "outputs": null,
+      "stop": null
+    },
+    {
+      "step": "M0-C1-compare-pair",
+      "rows_read": 0,
+      "rows_written": 0,
+      "projection": 0,
+      "ratio": null,
+      "running_total": 0,
+      "outputs": null,
+      "stop": null
+    },
+    {
+      "step": "M0-C3-changes",
+      "rows_read": 0,
+      "rows_written": 0,
+      "projection": 0,
+      "ratio": null,
+      "running_total": 0,
+      "outputs": null,
+      "stop": null
+    },
+    {
+      "step": "M0-C3-overlap",
+      "rows_read": 0,
+      "rows_written": 0,
+      "projection": 0,
+      "ratio": null,
+      "running_total": 0,
+      "outputs": null,
+      "stop": null
+    },
+    {
+      "step": "M0-C3-compare-fund",
+      "rows_read": 0,
+      "rows_written": 0,
+      "projection": 0,
+      "ratio": null,
+      "running_total": 0,
+      "outputs": null,
+      "stop": null
+    },
+    {
+      "step": "M0-C3-compare-pair",
+      "rows_read": 0,
+      "rows_written": 0,
+      "projection": 0,
+      "ratio": null,
+      "running_total": 0,
+      "outputs": null,
+      "stop": null
+    },
+    {
+      "step": "R0",
+      "rows_read": 744,
+      "rows_written": 0,
+      "projection": 1600,
+      "ratio": null,
+      "running_total": 744,
+      "outputs": {
+        "c2": {
+          "series_id": "S000004308",
+          "months": [
+            "2026-06",
+            "2026-03"
+          ],
+          "holdings": [
+            248,
+            247
+          ],
+          "rows_in": 495
+        }
+      },
+      "stop": null
+    },
+    {
+      "step": "R-XLE",
+      "rows_read": 4,
+      "rows_written": 0,
+      "projection": 50,
+      "ratio": null,
+      "running_total": 748,
+      "outputs": {
+        "XLE": {
+          "months": [
+            "2026-06",
+            "2026-03"
+          ]
+        }
+      },
+      "stop": null
+    },
+    {
+      "step": "R-EEM",
+      "rows_read": 4,
+      "rows_written": 0,
+      "projection": 50,
+      "ratio": null,
+      "running_total": 752,
+      "outputs": {
+        "EEM": {
+          "months": [
+            "2026-02",
+            "2025-11"
+          ]
+        }
+      },
+      "stop": null
+    },
+    {
+      "step": "R-c2",
+      "rows_read": 4,
+      "rows_written": 0,
+      "projection": 50,
+      "ratio": null,
+      "running_total": 756,
+      "outputs": {
+        "c2served": {
+          "months": [
+            "2026-06",
+            "2026-03"
+          ]
+        }
+      },
+      "stop": null
+    },
+    {
+      "step": "C1-changes",
+      "rows_read": 1002,
+      "rows_written": 0,
+      "projection": 3000,
+      "ratio": 19.647058823529413,
+      "running_total": 1758,
+      "outputs": null,
+      "stop": null
+    },
+    {
+      "step": "C1-overlap",
+      "rows_read": 1042,
+      "rows_written": 0,
+      "projection": 3000,
+      "ratio": 20.431372549019606,
+      "running_total": 2800,
+      "outputs": null,
+      "stop": null
+    },
+    {
+      "step": "C1-compare-fund",
+      "rows_read": 335,
+      "rows_written": 0,
+      "projection": 3000,
+      "ratio": 13.4,
+      "running_total": 3135,
+      "outputs": null,
+      "stop": null
+    },
+    {
+      "step": "C1-compare-pair",
+      "rows_read": 357,
+      "rows_written": 0,
+      "projection": 3000,
+      "ratio": 7,
+      "running_total": 3492,
+      "outputs": null,
+      "stop": null
+    },
+    {
+      "step": "C2-changes",
+      "rows_read": 10488,
+      "rows_written": 0,
+      "projection": 9726,
+      "ratio": 21.187878787878788,
+      "running_total": 13980,
+      "outputs": null,
+      "stop": null
+    },
+    {
+      "step": "C2-overlap",
+      "rows_read": 11328,
+      "rows_written": 0,
+      "projection": 10114,
+      "ratio": 22.884848484848487,
+      "running_total": 25308,
+      "outputs": null,
+      "stop": null
+    },
+    {
+      "step": "C2-compare-fund",
+      "rows_read": 3249,
+      "rows_written": 0,
+      "projection": 3324,
+      "ratio": 13.100806451612904,
+      "running_total": 28557,
+      "outputs": null,
+      "stop": null
+    },
+    {
+      "step": "C2-compare-pair",
+      "rows_read": 4011,
+      "rows_written": 0,
+      "projection": 3465,
+      "ratio": 8.103030303030303,
+      "running_total": 32568,
+      "outputs": null,
+      "stop": null
+    },
+    {
+      "step": "C3-changes",
+      "rows_read": 88810,
+      "rows_written": 0,
+      "projection": 52440,
+      "ratio": 35.882828282828285,
+      "running_total": 121378,
+      "outputs": null,
+      "stop": "ratio 35.8828 rose > 1.5× from C2-changes (21.1879)"
+    }
+  ],
+  "values": {
+    "input": {},
+    "c2": {
+      "series_id": "S000004308",
+      "months": [
+        "2026-06",
+        "2026-03"
+      ],
+      "holdings": [
+        248,
+        247
+      ],
+      "rows_in": 495
+    },
+    "XLE": {
+      "months": [
+        "2026-06",
+        "2026-03"
+      ]
+    },
+    "EEM": {
+      "months": [
+        "2026-02",
+        "2025-11"
+      ]
+    },
+    "c2served": {
+      "months": [
+        "2026-06",
+        "2026-03"
+      ]
+    }
+  },
+  "ledger_records": 21,
+  "ratios": {
+    "r0-pick": [],
+    "resolve-months": [],
+    "changes": [
+      {
+        "step": "C1-changes",
+        "rows_in": 51,
+        "rows_read": 1002,
+        "ratio": 19.647058823529413
+      },
+      {
+        "step": "C2-changes",
+        "rows_in": 495,
+        "rows_read": 10488,
+        "ratio": 21.187878787878788
+      },
+      {
+        "step": "C3-changes",
+        "rows_in": 2475,
+        "rows_read": 88810,
+        "ratio": 35.882828282828285
+      }
+    ],
+    "overlap": [
+      {
+        "step": "C1-overlap",
+        "rows_in": 51,
+        "rows_read": 1042,
+        "ratio": 20.431372549019606
+      },
+      {
+        "step": "C2-overlap",
+        "rows_in": 495,
+        "rows_read": 11328,
+        "ratio": 22.884848484848487
+      }
+    ],
+    "compare-fund": [
+      {
+        "step": "C1-compare-fund",
+        "rows_in": 25,
+        "rows_read": 335,
+        "ratio": 13.4
+      },
+      {
+        "step": "C2-compare-fund",
+        "rows_in": 248,
+        "rows_read": 3249,
+        "ratio": 13.100806451612904
+      }
+    ],
+    "compare-pair": [
+      {
+        "step": "C1-compare-pair",
+        "rows_in": 51,
+        "rows_read": 357,
+        "ratio": 7
+      },
+      {
+        "step": "C2-compare-pair",
+        "rows_in": 495,
+        "rows_read": 4011,
+        "ratio": 8.103030303030303
+      }
+    ]
+  },
+  "ended": "2026-12-17T07:18:05.316Z"
+}
+

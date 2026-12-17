@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // MA-DEC-D1TOOL — d1m: the one committed tool for every live D1 measurement call (DML-1216-3/-4).
 //
-//   node tools/d1-measure/d1m.mjs dry-run <plan.json> [--show-sql]     renders every step and lists its gates; no D1, no HTTP
+//   node tools/d1-measure/d1m.mjs dry-run <plan.json> [--show-sql] [--ledger <dir>]
+//                                                                       renders every step and lists its gates; no D1, no HTTP;
+//                                                                       with --ledger (read only): step-id collisions,
+//                                                                       after_stop and projections against that ledger
 //   node tools/d1-measure/d1m.mjs run <plan.json> --ledger <dir>        runs the plan, read-only, one statement per call
 //
 // The only command it can run is   npx wrangler d1 execute meridian-etf --remote --json --command <sql>
@@ -10,7 +13,8 @@
 // it never asks a question and never waits.
 //
 // Test-only hooks (refused unless NODE_ENV=test): D1M_TEST_WRANGLER (executable used in place of npx),
-// D1M_TEST_D1_TODAY (JSON file used in place of the d1-today GET), D1M_TEST_NOW (ISO time used as the clock).
+// D1M_TEST_D1_TODAY (JSON file used in place of the d1-today GET), D1M_TEST_NOW (ISO time used as the clock; `<ISO>@<ms>`
+// makes the clock move on by <ms> at every read — MA-DEC-D1TOOL.DAY2 N-5's test).
 // `run` takes all three or none (MA-DEC-D1TOOL.FIX D-1), and records which were set, and NODE_ENV, in every ledger line
 // and the summary.
 import fs from 'node:fs';
@@ -36,15 +40,22 @@ export const LEDGER_DIR = '/Users/navinkumar/MeridianAtlas-work/d1-measure/ledge
 // The single wrangler command line for a measurement (argv after the executable).
 export const wranglerArgv = (sql) => ['wrangler', 'd1', 'execute', DATABASE, '--remote', '--json', '--command', sql];
 // D-8: the one other argv — `wrangler --version`, once per run, local only: `--no` stops npx installing (no registry
-// fetch) and npm_config_offline keeps npm off the network; any failure records "unknown".
-export const VERSION_ARGV = ['--no', 'wrangler', '--version'];
+// fetch) and npm_config_offline keeps npm off the network; any failure records "unknown". MA-DEC-D1TOOL.DAY2 N-1
+// (FIX.REVIEW F-9): the `--` is needed — `npx --no wrangler --version` is read by npx itself and prints npm's version
+// (11.11.0 on this Mac), not wrangler's (4.96.0); after `--` the flag goes to wrangler.
+export const VERSION_ARGV = ['--no', '--', 'wrangler', '--version'];
 
 export class Stop extends Error {}
 const stop = (msg) => { throw new Stop(msg); };
 
 // ---------- clock and window ----------
+let clockReads = 0;
 export function now() {
-  return process.env.D1M_TEST_NOW ? new Date(process.env.D1M_TEST_NOW) : new Date();
+  const t = process.env.D1M_TEST_NOW;
+  if (!t) return new Date();
+  const m = t.match(/^(.*)@(\d+)$/);
+  if (!m) return new Date(t);
+  return new Date(new Date(m[1]).getTime() + Number(m[2]) * clockReads++);
 }
 // Blocked windows (UTC): Sunday all day; 04:00–05:00 (holdings / entities-seed crons); 05:50–07:10 (enrich);
 // 11:40–12:10, 17:40–18:10, 23:50–00:10 (freezes). Start inclusive, end exclusive. Returns the reason or null.
@@ -75,7 +86,8 @@ export function blockedWindowAhead(d, ms = WRANGLER_TIMEOUT_MS) {
 const TOP = new Set(['plan', 'description', 'note', 'kit', 'ledger', 'runnable', 'inputs', 'day_cap_rows', 'd1_today_max_rows_read', 'm_s1', 'steps']);
 const MS1 = new Set(['forbid', 'inner_scan_allow', 'correlated_allow']);
 const STEP = new Set(['id', 'kind', 'statement', 'params', 'budget', 'rows_in', 'largest', 'stop_at_rows_read', 'pick', 'months_as',
-  'expect_months', 'baseline_tree', 'baseline_tree_sha256', 'd1_today_max_rows_read', 'note']);
+  'expect_months', 'baseline_tree', 'baseline_tree_sha256', 'd1_today_max_rows_read', 'after_stop', 'note']);
+const AFTER_STOP = new Set(['step', 'reason']);
 const PICK = new Set(['name', 'window', 'target_rows_in', 'max_rows_in']);
 const INPUT = new Set(['value', 'description', 'from']);
 const isInt = (v) => Number.isSafeInteger(v) && v >= 0;
@@ -147,6 +159,14 @@ export function validatePlan(plan) {
     if (s.baseline_tree !== undefined && typeof s.baseline_tree !== 'string') throw new Error(`plan: ${where} baseline_tree must be text`);
     if (s.baseline_tree_sha256 !== undefined && !/^[0-9a-f]{64}$/.test(s.baseline_tree_sha256)) throw new Error(`plan: ${where} baseline_tree_sha256 must be 64 hex characters`);
     if (s.note !== undefined && typeof s.note !== 'string') throw new Error(`plan: ${where} note must be text`);
+    // MA-DEC-D1TOOL.DAY2 item 2: after_stop — the one way to run a later rung of a statement whose previous rung stopped
+    if (s.after_stop !== undefined) {
+      if (!s.after_stop || typeof s.after_stop !== 'object' || Array.isArray(s.after_stop)) throw new Error(`plan: ${where} after_stop must be { "step": "<stopped step id>", "reason": "<text>" }`);
+      unknownKeys(s.after_stop, AFTER_STOP, `${where} after_stop`);
+      if (typeof s.after_stop.step !== 'string' || !/^[A-Za-z0-9._-]+$/.test(s.after_stop.step)) throw new Error(`plan: ${where} after_stop.step must be a step id`);
+      if (typeof s.after_stop.reason !== 'string' || s.after_stop.reason.trim().length < 10) throw new Error(`plan: ${where} after_stop.reason must say why (text)`);
+      if (s.kind !== 'query' || s.rows_in === undefined || s.pick !== undefined || s.months_as !== undefined) throw new Error(`plan: ${where}: after_stop applies to a ladder rung (a query step with rows_in)`);
+    }
     if (s.pick !== undefined) {
       if (!s.pick || typeof s.pick !== 'object') throw new Error(`plan: ${where} pick must be an object`);
       unknownKeys(s.pick, PICK, `${where} pick`);
@@ -221,9 +241,35 @@ export function insideRepo(dir) {
   while (!fs.existsSync(p)) { rest.unshift(path.basename(p)); p = path.dirname(p); }
   const real = path.join(fs.realpathSync.native(p), ...rest);
   const repo = fs.realpathSync.native(REPO);
-  return real === repo || real.startsWith(repo + path.sep);
+  if (real === repo || real.startsWith(repo + path.sep)) return true;
+  // MA-DEC-D1TOOL.DAY2 N-4 (FIX.REVIEW R-4): a path can name the repo folder without its spelling — the macOS firmlink
+  // /System/Volumes/Data/Users/…, which realpathSync.native keeps. So compare the folder itself: if the repo's
+  // (dev, ino) is the nearest existing ancestor or any folder above it, the path is inside the repo.
+  const id = fs.statSync(repo);
+  for (let q = p; ; q = path.dirname(q)) {
+    const st = fs.statSync(q);
+    if (st.dev === id.dev && st.ino === id.ino) return true;
+    if (path.dirname(q) === q) return false;
+  }
 }
 const readJsonl = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+
+// ---------- after a stop (MA-DEC-D1TOOL.DAY2 item 2) ----------
+// The latest rung of the step's statement in the ledger (a query record with rows_in, whatever its outcome). If it
+// stopped, the step runs only with after_stop naming exactly that rung, and only if that rung has a ratio (the projection
+// uses it; a rung that stopped on an error has none); a step with after_stop that does not follow a stopped rung is
+// refused too. Returns the problem as text, or null.
+export function afterStopProblem(records, step) {
+  if (step.kind !== 'query' || step.rows_in === undefined) return null;
+  const last = records.filter((r) => r.kind === 'query' && r.statement === step.statement && isInt(r.rows_in)).at(-1) ?? null;
+  const stopped = last && last.stop ? last : null;
+  if (stopped && step.after_stop && step.after_stop.step === stopped.step && typeof stopped.ratio !== 'number') return `${step.id}: ${stopped.step} stopped without a ratio (${String(stopped.error ?? stopped.stop).slice(0, 120)}) — nothing to project from`;
+  if (stopped && !step.after_stop) return `${step.id}: the previous rung of ${step.statement}, ${stopped.step}, stopped ("${String(stopped.stop).slice(0, 120)}") — a later rung needs "after_stop": { "step": "${stopped.step}", "reason": "…" } in the plan`;
+  if (!step.after_stop) return null;
+  if (!stopped) return `${step.id}: after_stop names ${step.after_stop.step}, but the latest ${step.statement} rung in the ledger (${last ? last.step : 'none'}) did not stop`;
+  if (step.after_stop.step !== stopped.step) return `${step.id}: after_stop names ${step.after_stop.step}, but the ${step.statement} rung that stopped is ${stopped.step}`;
+  return null;
+}
 
 // ---------- d1-today ----------
 async function d1Today() {
@@ -313,6 +359,19 @@ export async function run(planFile, ledgerDir) {
   // pre-check every statement that does not depend on a result (fails before any call)
   const values = { input: Object.fromEntries(Object.entries(plan.inputs ?? {}).map(([k, v]) => [k, v.value])) };
   for (const s of plan.steps) renderStep(plan, s, values);
+  // after_stop (MA-DEC-D1TOOL.DAY2 item 2), before any call: the first rung of each statement in this plan is checked
+  // against the ledger; a later rung of the same statement follows a rung of this run, which did not stop (a stop ends
+  // the run), so it may not carry after_stop
+  const startRecs = readJsonl(path.join(ledgerDir, 'ledger.jsonl'));
+  const seen = new Set();
+  for (const s of plan.steps) {
+    if (s.kind !== 'query' || s.rows_in === undefined) continue;
+    const problem = seen.has(s.statement)
+      ? (s.after_stop ? `${s.id}: after_stop on a rung that follows an earlier ${s.statement} rung of this plan` : null)
+      : afterStopProblem(startRecs, s);
+    seen.add(s.statement);
+    if (problem) throw new Error(`refused before any call — ${problem}`);
+  }
 
   fs.mkdirSync(path.join(ledgerDir, 'out'), { recursive: true });
   const LEDGER = path.join(ledgerDir, 'ledger.jsonl'), ATTEMPTS = path.join(ledgerDir, 'attempts.jsonl');
@@ -356,11 +415,15 @@ export async function run(planFile, ledgerDir) {
       if (dt?.ok !== true || !isInt(dt?.rowsRead)) stop(`${step.id}: d1-today reading is not usable: ${JSON.stringify(dt).slice(0, 200)}`);
       if (dt.date !== today) stop(`${step.id}: d1-today is for ${dt.date}, not ${today}`);
       if (dt.rowsRead >= limit) stop(`${step.id}: d1-today rowsRead ${dt.rowsRead} ≥ ${limit}`);
+      const asp = afterStopProblem(ledger, step);
+      if (asp) stop(asp);
       let projection = budget, basis = 'budget (no previous rung)';
       const hist = rows_inHistory(ledger, step);
       if (hist.prev) {
+        // after_stop: hist.prev IS the stopped rung (afterStopProblem checked it), so the projection uses the stopped
+        // rung's ratio — never an earlier, lower one
         projection = Math.ceil(hist.prev.ratio * rowsIn);
-        basis = `${hist.prev.step} ratio ${hist.prev.ratio.toFixed(4)} × rows_in ${rowsIn}`;
+        basis = `${hist.prev.step} ratio ${hist.prev.ratio.toFixed(4)}${step.after_stop ? ' (the stopped rung; after_stop)' : ''} × rows_in ${rowsIn}`;
         if (rowsIn > ROWS_IN_STEP_MAX * hist.prev.rows_in) stop(`${step.id}: rows_in ${rowsIn} > ${ROWS_IN_STEP_MAX} × previous rung ${hist.prev.step} (${hist.prev.rows_in})`);
       }
       if (projection > budget) stop(`${step.id}: projection ${projection} (${basis}) > budget ${budget}`);
@@ -369,6 +432,10 @@ export async function run(planFile, ledgerDir) {
         const held = (k) => k >= 1 && h[k].ratio <= RATIO_RISE_MAX * h[k - 1].ratio;
         if (!(h.length >= 3 && held(h.length - 1) && held(h.length - 2))) stop(`${step.id}: largest rung — the ratio has not held on two rungs in a row (${h.length} rung(s) measured)`);
       }
+      // N-5 (FIX.REVIEW R-5): the d1-today read can take up to 15 s, so the window is checked again right before the call
+      const tc = now();
+      const w2 = blockedWindowAhead(tc);
+      if (w2) stop(`${step.id}: window (re-checked right before the call) — ${tc.toISOString()} is ${w2}`);
       // ---- the call ----
       const t0 = now().toISOString();
       fs.appendFileSync(ATTEMPTS, `${JSON.stringify({ run_id: runId, step: step.id, t: t0, sha256: rs.sha256 })}\n`);
@@ -379,7 +446,7 @@ export async function run(planFile, ledgerDir) {
       const res = parseResult(out);
       const m = res.meta || {};
       const rec = { run_id: runId, plan: plan.plan, test_hooks: hooks, node_env: nodeEnv, wrangler_version: wv, step: step.id, kind: step.kind, statement: step.statement, file: rs.st.file, statement_sha256: rs.st.sha256,
-        params: rs.params, sha256: rs.sha256, t_start: t0, t_end: t1, budget, rows_in: rowsIn, projection, projection_basis: basis,
+        params: rs.params, sha256: rs.sha256, t_start: t0, t_end: t1, budget, rows_in: rowsIn, projection, projection_basis: basis, after_stop: step.after_stop ?? null,
         rows_read: m.rows_read ?? null, rows_written: m.rows_written ?? null, duration_ms: m.duration ?? null, served_by: m.served_by_region ?? null,
         n_results: res.results?.length ?? null, d1_today_rows_read: dt.rowsRead, error: res.error ?? null };
       rec.running_total = spent + (rec.rows_read || 0);
@@ -462,20 +529,44 @@ function rows_inHistory(ledger, step) {
 }
 
 // ---------- dry-run ----------
-export function dryRun(planFile, { showSql = false } = {}) {
+export function dryRun(planFile, opts = {}) {
+  return dryRunReport(planFile, opts).text;
+}
+// MA-DEC-D1TOOL.DAY2 item 4: with ledgerDir, the dry-run reads that ledger (read only; e.g. a fixture copy of the day-1
+// lines) and reports step-id collisions, after_stop problems and each rung's projection as `run` would compute it
+// before its call. Returns { text, problems }; the CLI exits 2 when problems is not empty.
+export function dryRunReport(planFile, { showSql = false, ledgerDir = null } = {}) {
   const plan = loadPlan(planFile);
   const L = [];
+  const problems = [];
+  let recs = null;
+  if (ledgerDir) {
+    recs = readJsonl(path.join(ledgerDir, 'ledger.jsonl'));
+    const attempts = readJsonl(path.join(ledgerDir, 'attempts.jsonl'));
+    const known = new Set([...recs, ...attempts].map((r) => String(r.step).toLowerCase()));
+    const hit = plan.steps.filter((s) => known.has(s.id.toLowerCase())).map((s) => s.id);
+    if (hit.length) problems.push(`step id(s) already in the ledger: ${hit.join(', ')}`);
+    const seen = new Set();
+    for (const s of plan.steps) {
+      if (s.kind !== 'query' || s.rows_in === undefined) continue;
+      const pr = seen.has(s.statement) ? (s.after_stop ? `${s.id}: after_stop on a rung that follows an earlier ${s.statement} rung of this plan` : null) : afterStopProblem(recs, s);
+      seen.add(s.statement);
+      if (pr) problems.push(pr);
+    }
+  }
   const miss = missingInputs(plan);
   L.push(`d1m dry-run — plan ${plan.plan} (sha256 ${sha256(fs.readFileSync(planFile))})`);
   L.push(`ledger ${plan.ledger} (run refuses any other --ledger)`);
   L.push(`kit ${plan.kit} · day cap ${plan.day_cap_rows.toLocaleString('en-US')} rows · d1-today must be < ${plan.d1_today_max_rows_read.toLocaleString('en-US')} · runnable: ${plan.runnable && !miss.length ? 'yes' : `NO${plan.runnable ? '' : ' (draft)'}${miss.length ? `; unfilled inputs: ${miss.join(', ')}` : ''}`}`);
   L.push(`command per call: npx ${wranglerArgv('<sql>').join(' ')}`);
   L.push('gates before every call: CLOUDFLARE_ACCOUNT_ID set · window (not Sunday; not 04:00–05:00, 05:50–07:10, 11:40–12:10, 17:40–18:10, 23:50–00:10Z; not within 180 s before one) · step id not in the ledger · d1-today below the threshold · spent today + budget ≤ day cap · projection ≤ budget · rows_in ≤ 10 × previous rung · largest rung only after two held rungs');
-  L.push(`once per run: wrangler --version (local; "unknown" if it cannot be read) · test hooks all or none, recorded with NODE_ENV in every ledger line`);
+  L.push(`once per run: wrangler --version (npx ${VERSION_ARGV.join(' ')}, local; "unknown" if it cannot be read) · test hooks all or none, recorded with NODE_ENV in every ledger line`);
+  if (recs) L.push(`ledger check (read only): ${ledgerDir} — ${recs.length} record(s); step-id collisions: ${problems.some((p) => p.startsWith('step id')) ? 'YES' : 'none'}; after_stop: ${problems.some((p) => !p.startsWith('step id')) ? 'PROBLEM' : 'ok'}`);
   L.push(`stops after every call: wrangler/D1 error · rows_written > 0 · rows_read > 2 × budget · ratio > 1.5 × previous rung · M-S1 hit (explain; forbid ${JSON.stringify(plan.m_s1.forbid || [])}, aliases resolved from the statement; inner-SCAN allow ${JSON.stringify(plan.m_s1.inner_scan_allow || [])}${plan.m_s1.correlated_allow ? `; CORRELATED allowed over ${JSON.stringify(plan.m_s1.correlated_allow)}` : ''}; Bloom notes ignored) · baseline tree differs · step stop rules`);
   L.push('');
   const values = { input: Object.fromEntries(Object.entries(plan.inputs ?? {}).map(([k, v]) => [k, v.value])) };
   const kitRendered = path.join(REPO, plan.kit, 'rendered');
+  const inPlan = new Map();   // statement → rungs of this plan seen so far
   let max = 0;
   const unknownBudgets = [];
   for (const s of plan.steps) {
@@ -497,6 +588,7 @@ export function dryRun(planFile, { showSql = false } = {}) {
     const rowsIn = s.rows_in === undefined ? '—' : isRef(s.rows_in) ? `{${s.rows_in.$}}` : s.rows_in;
     const g = [`budget ${isInt(b) ? b.toLocaleString('en-US') : `{${s.budget.$}} (unfilled)`}`, `rows_in ${rowsIn}`];
     if (s.kind === 'query' && s.rows_in !== undefined) g.push('projection = previous rung ratio × rows_in (first rung: budget)');
+    if (s.after_stop) g.push(`after_stop ${s.after_stop.step} ("${s.after_stop.reason}")`);
     if (s.largest) g.push('LARGEST: only after the ratio held on two rungs in a row');
     if (s.d1_today_max_rows_read !== undefined) g.push(`d1-today < ${s.d1_today_max_rows_read.toLocaleString('en-US')}`);
     if (s.stop_at_rows_read !== undefined) g.push(`stop if rows_read ≥ ${s.stop_at_rows_read}`);
@@ -505,10 +597,36 @@ export function dryRun(planFile, { showSql = false } = {}) {
     if (s.pick) g.push(`pick ${s.pick.name}: series whose two newest months are both in [${s.pick.window}]${s.pick.max_rows_in ? `, rows_in ≤ ${s.pick.max_rows_in}` : ''}, rows_in nearest ${s.pick.target_rows_in}`);
     if (s.months_as) g.push(`months → ${s.months_as}${s.expect_months ? ` (must equal ${isRef(s.expect_months) ? `{${s.expect_months.$}}` : JSON.stringify(s.expect_months)})` : ''}`);
     L.push(`    gates: ${g.join(' · ')}`);
+    if (recs && s.kind === 'query' && s.rows_in !== undefined) L.push(`    projection: ${projectionPreview(plan, s, recs, inPlan, values)}`);
+    if (s.kind === 'query' && s.rows_in !== undefined) { if (!inPlan.has(s.statement)) inPlan.set(s.statement, []); inPlan.get(s.statement).push(s.id); }
   }
   L.push('');
   L.push(`planned maximum (every step at budget): ${max.toLocaleString('en-US')} rows ${max <= plan.day_cap_rows ? '≤' : '>'} day cap ${plan.day_cap_rows.toLocaleString('en-US')}${unknownBudgets.length ? ` — plus unfilled budgets of ${unknownBudgets.join(', ')}` : ''}`);
-  return L.join('\n');
+  if (problems.length) L.push('', `LEDGER PROBLEMS (run would refuse): ${problems.join(' | ')}`);
+  return { text: L.join('\n'), problems };
+}
+
+// The projection `run` will compute before the step's call, from this ledger: the previous rung is the latest ledger rung
+// of the statement, unless this plan has an earlier rung of it (then its ratio is only known at run time). rows_in from a
+// pick is shown as the range the pick allows (each month in the window → rows_in in [2 × low, 2 × high]).
+function projectionPreview(plan, s, recs, inPlan, values) {
+  const b = resolveVal(s.budget, values);
+  if (inPlan.has(s.statement)) return `ratio of ${inPlan.get(s.statement).at(-1)} (measured earlier in this run) × rows_in — known at run time; budget ${isInt(b) ? b.toLocaleString('en-US') : '?'}`;
+  const prev = rungs(recs, s.statement).at(-1) ?? null;
+  if (!prev) return `budget ${isInt(b) ? b.toLocaleString('en-US') : '?'} (no previous rung in the ledger)`;
+  let lo, hi;
+  const ri = isRef(s.rows_in) ? resolveRef(s.rows_in, values) : s.rows_in;
+  if (isInt(ri)) lo = hi = ri;
+  else if (isRef(s.rows_in)) {
+    const pk = plan.steps.find((x) => x.pick && x.pick.name === s.rows_in.$.split('.')[0]);
+    if (pk && s.rows_in.$ === `${pk.pick.name}.rows_in`) { lo = 2 * pk.pick.window[0]; hi = Math.min(2 * pk.pick.window[1], pk.pick.max_rows_in ?? Infinity); }
+  }
+  const tag = `${prev.step} ratio ${prev.ratio.toFixed(4)}${prev.stop ? ' (stopped rung)' : ''}`;
+  if (lo === undefined) return `${tag} × rows_in (known at run time); budget ${isInt(b) ? b.toLocaleString('en-US') : '?'}`;
+  const [pl, ph] = [Math.ceil(prev.ratio * lo), Math.ceil(prev.ratio * hi)];
+  const range = lo === hi ? `${tag} × rows_in ${lo} = ${pl.toLocaleString('en-US')}` : `${tag} × rows_in ${lo}…${hi} = ${pl.toLocaleString('en-US')}…${ph.toLocaleString('en-US')}`;
+  const ok = isInt(b) && ph <= b && hi <= ROWS_IN_STEP_MAX * prev.rows_in;
+  return `${range} ${isInt(b) ? (ph <= b ? '≤' : '>') : ''} budget ${isInt(b) ? b.toLocaleString('en-US') : '?'}; rows_in ≤ 10 × ${prev.rows_in} ${hi <= ROWS_IN_STEP_MAX * prev.rows_in ? 'ok' : 'NO'} → ${ok ? 'runs' : 'STOPS before the call'}`;
 }
 
 // ---------- CLI ----------
@@ -522,8 +640,15 @@ export async function main(argv) {
   const [cmd, planFile, ...rest] = argv;
   try {
     if (cmd === 'dry-run' && planFile) {
-      for (const a of rest) if (a !== '--show-sql') throw new Error(`unknown option ${a}`);
-      process.stdout.write(`${dryRun(planFile, { showSql: rest.includes('--show-sql') })}\n`);
+      let ledgerDir = null;
+      for (let i = 0; i < rest.length; i++) {
+        if (rest[i] === '--show-sql') continue;
+        if (rest[i] === '--ledger' && rest[i + 1]) { ledgerDir = rest[++i]; continue; }
+        throw new Error(`unknown option ${rest[i]}`);
+      }
+      const rep = dryRunReport(planFile, { showSql: rest.includes('--show-sql'), ledgerDir });
+      process.stdout.write(`${rep.text}\n`);
+      if (rep.problems.length) throw new Error(`dry-run against ${ledgerDir}: ${rep.problems.join(' | ')}`);
       return 0;
     }
     if (cmd === 'run' && planFile) {
@@ -531,7 +656,7 @@ export async function main(argv) {
       await run(planFile, rest[1]);
       return 0;
     }
-    process.stderr.write('usage: d1m.mjs dry-run <plan.json> [--show-sql] | d1m.mjs run <plan.json> --ledger <dir>\n');
+    process.stderr.write('usage: d1m.mjs dry-run <plan.json> [--show-sql] [--ledger <dir>] | d1m.mjs run <plan.json> --ledger <dir>\n');
     return 2;
   } catch (e) {
     process.stderr.write(`${e instanceof Stop ? 'STOP' : 'REFUSED'}: ${e.message}\n`);

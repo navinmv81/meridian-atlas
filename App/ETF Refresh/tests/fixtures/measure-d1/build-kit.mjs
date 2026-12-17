@@ -54,6 +54,61 @@ export const E0_TERMS = [
   { step: 'E0-name', statement: 'exposure-e0-name', term: 'APPLE INC', status: 'UNCONFIRMED (one name; idx_holdings_security_name seek)', source: 'BUILD.REVIEW §6 E0' },
 ];
 
+// MA-DEC-D1TOOL.DAY2 3a: for each series' newest SERVED header (the route's rule: a header with 'complete' holdings rows —
+// COMPLETE_MONTHS_SQL's EXISTS probe on idx_holdings_status_series_month), the number of series per holdings band, the
+// running total (= series with holdings ≤ the band's upper bound) and the ≈ 5k candidate list (3,500–6,000 holdings).
+// One read of fund_snapshot_monthly (≈ 744 headers) plus one index probe per header; one row per band.
+export const SIZE_DISTRIBUTION_SQL = `WITH nh AS (
+  SELECT s.series_id, MAX(s.report_month) AS report_month, s.holdings_count
+  FROM fund_snapshot_monthly s
+  WHERE EXISTS (SELECT 1 FROM fund_holdings_monthly f
+                WHERE f.snapshot_status = 'complete' AND f.series_id = s.series_id AND f.report_month = s.report_month)
+  GROUP BY s.series_id),
+b AS (
+  SELECT series_id, report_month, holdings_count,
+         CASE WHEN holdings_count IS NULL THEN 0 WHEN holdings_count <= 500 THEN 1 WHEN holdings_count <= 1000 THEN 2
+              WHEN holdings_count <= 1500 THEN 3 WHEN holdings_count <= 2500 THEN 4 WHEN holdings_count <= 5000 THEN 5
+              WHEN holdings_count <= 10000 THEN 6 ELSE 7 END AS band
+  FROM nh)
+SELECT band,
+       CASE band WHEN 0 THEN 'unknown' WHEN 1 THEN '<=500' WHEN 2 THEN '501-1000' WHEN 3 THEN '1001-1500' WHEN 4 THEN '1501-2500'
+                 WHEN 5 THEN '2501-5000' WHEN 6 THEN '5001-10000' ELSE '>10000' END AS holdings,
+       COUNT(*) AS series,
+       SUM(COUNT(*)) OVER (ORDER BY band) AS series_at_or_below,
+       MIN(holdings_count) AS min_holdings,
+       MAX(holdings_count) AS max_holdings,
+       GROUP_CONCAT(CASE WHEN holdings_count BETWEEN 3500 AND 6000 THEN series_id || ' ' || report_month || ' ' || holdings_count END, ';') AS candidates_3500_6000
+FROM b
+GROUP BY band
+ORDER BY band`;
+
+// MA-DEC-D1TOOL.DAY2 3b: composition of one fund-month, read through idx_holdings_series_month (INDEXED BY: an error,
+// not a table scan, if the index is ever missing). One grouped pass: rows are grouped by CUSIP, or — for a "no-CUSIP" row
+// (NULL, '' or '000000000', the keys Changes/Overlap match by name) — by security_name. Returns one row: total rows,
+// each no-CUSIP kind, distinct CUSIPs, duplicate-CUSIP rows and keys, the largest CUSIP group, the largest same-name
+// group among no-CUSIP rows (NULL names excluded: they never match by name), and no-CUSIP rows with a NULL name.
+// (BUILD.REVIEW §3.6.2: |pairs| = Σ over keys of count_x × count_y.)
+export const COMPOSITION_SQL = `SELECT SUM(n) AS total_rows,
+       SUM(n_null) AS null_cusip_rows,
+       SUM(n_blank) AS blank_cusip_rows,
+       SUM(n_zero) AS zero_cusip_rows,
+       SUM(CASE WHEN nc = 1 THEN n ELSE 0 END) AS no_cusip_rows,
+       SUM(CASE WHEN nc = 0 THEN 1 ELSE 0 END) AS distinct_cusips,
+       SUM(CASE WHEN nc = 0 AND n > 1 THEN n ELSE 0 END) AS dup_cusip_rows,
+       SUM(CASE WHEN nc = 0 AND n > 1 THEN 1 ELSE 0 END) AS dup_cusip_keys,
+       MAX(CASE WHEN nc = 0 THEN n END) AS largest_cusip_group,
+       MAX(CASE WHEN nc = 1 AND k IS NOT NULL THEN n END) AS largest_no_cusip_name_group,
+       SUM(CASE WHEN nc = 1 AND k IS NULL THEN n ELSE 0 END) AS no_cusip_null_name_rows
+FROM (SELECT CASE WHEN cusip IS NULL OR cusip IN ('', '000000000') THEN 1 ELSE 0 END AS nc,
+             CASE WHEN cusip IS NULL OR cusip IN ('', '000000000') THEN security_name ELSE cusip END AS k,
+             COUNT(*) AS n,
+             SUM(CASE WHEN cusip IS NULL THEN 1 ELSE 0 END) AS n_null,
+             SUM(CASE WHEN cusip = '' THEN 1 ELSE 0 END) AS n_blank,
+             SUM(CASE WHEN cusip = '000000000' THEN 1 ELSE 0 END) AS n_zero
+      FROM fund_holdings_monthly INDEXED BY idx_holdings_series_month
+      WHERE series_id = ?1 AND report_month = ?2
+      GROUP BY nc, k)`;
+
 function rungs() {
   const R = [];
   const changes = (step, f, budget, note) => R.push({ step, statement: 'changes', params: [f.series, f.months[0], f.months[1], LIM1, CAP, PLIM1, PCAP], fund: f, budget, note });
@@ -131,6 +186,12 @@ export async function buildKit() {
     'exposure-one-series': oneSeries,
     'exposure-e0-ticker': `SELECT COUNT(*) AS n, COUNT(DISTINCT cusip) AS cusips FROM fund_holdings_monthly WHERE security_ticker = ?1`,
     'exposure-e0-name': `SELECT COUNT(*) AS n, COUNT(DISTINCT cusip) AS cusips FROM fund_holdings_monthly WHERE UPPER(TRIM(security_name)) = ?1`,
+    // MA-DEC-D1TOOL.DAY2 (Control item 3) — day-2 diagnostics, read-only, not routes:
+    'size-distribution': SIZE_DISTRIBUTION_SQL,
+    composition: COMPOSITION_SQL,
+    // 3c: the route's own month pick with the header's series and holdings_count added (one exact, checked substitution),
+    // so the tool's pick can confirm the same-size fund's two newest served months are both 1,000–1,500 holdings
+    'resolve-size': sub(I.COMPLETE_MONTHS_SQL, 'SELECT s.report_month FROM fund_snapshot_monthly s', 'SELECT s.series_id, s.report_month, s.holdings_count FROM fund_snapshot_monthly s'),
   };
   const ladder = rungs().map((r) => {
     const statement = r.step.endsWith('-h1-inlined') ? 'changes-h1-inlined' : r.step.endsWith('-h2-notin') ? 'changes-h2-notin' : r.statement;
@@ -218,6 +279,9 @@ function readme(statements, ladder) {
     'exposure-one-series': 'E1′: the stock statement with `lm` limited to one series (`?6`)',
     'exposure-e0-ticker': 'E0: index-seek sizing by ticker (idx_holdings_security)',
     'exposure-e0-name': 'E0: index-seek sizing by name (idx_holdings_security_name)',
+    'size-distribution': 'day 2 (3a): series per holdings band of each series\' newest served header, running totals, and the 3,500–6,000 candidate list',
+    composition: 'day 2 (3b): one fund-month\'s composition (no-CUSIP kinds, distinct and duplicate CUSIPs, largest same-name no-CUSIP group), bind (series, month)',
+    'resolve-size': 'day 2 (3c): the route\'s month pick plus series and holdings_count, bind (series, 2) — the tool\'s pick confirms the size',
   };
   for (const n of Object.keys(statements)) L.push(`| \`statements/${n}.sql\` | ${what[n]} |`);
   L.push('', '## Step R — served months (header rows only)', '', '| Step | File | Fund | Status | Source |', '|---|---|---|---|---|');

@@ -41,21 +41,58 @@ const tableOf = (t) => {
 
 // Alias → table map derived from the statement text (MA-DEC-D1TOOL.FIX D-7 / review F-7). SQLite prints a scan of an
 // aliased table under its alias (`SCAN h`, not `SCAN fund_holdings_monthly`), so a forbid entry "SCAN <table>" alone is
-// blind to it. Every `FROM|JOIN <name> [AS] <alias>` in the code (literals and comments skipped) adds alias → name; an
-// alias used for more than one name keeps all of them (M-S1 then treats a scan of it as a scan of each).
+// blind to it. Every table reference in a FROM clause — after FROM, after JOIN, or after a comma of a comma join — of the
+// form `<name> [AS] <alias>` adds alias → name; an alias used for more than one name keeps all of them (M-S1 then treats
+// a scan of it as a scan of each). MA-DEC-D1TOOL.DAY2 N-3 (FIX.REVIEW R-3): the name may be quoted ("x", `x`, [x]) or
+// schema-qualified (main.x, "main"."x"); the table part is what is mapped. Comma joins are read inside FROM clauses only.
 const NOT_ALIAS = new Set(['ON', 'USING', 'WHERE', 'GROUP', 'ORDER', 'LIMIT', 'HAVING', 'WINDOW', 'UNION', 'EXCEPT', 'INTERSECT',
   'JOIN', 'CROSS', 'INNER', 'LEFT', 'RIGHT', 'FULL', 'OUTER', 'NATURAL', 'INDEXED', 'NOT', 'AS', 'SELECT', 'VALUES', 'WITH', 'RETURNING']);
+const FROM_END = new Set(['WHERE', 'GROUP', 'ORDER', 'LIMIT', 'HAVING', 'WINDOW', 'UNION', 'EXCEPT', 'INTERSECT', 'RETURNING', 'SELECT', 'VALUES']);
+// a quoted identifier → its name ("a""b" → a"b, [x] → x); a name that is not a plain identifier gets an \u0001 mark, so it is
+// never read as a table or alias of the [A-Za-z_]\w* forms below
+const unquote = (s) => {
+  const q = s[0];
+  const name = q === '[' ? s.slice(1, -1) : s.slice(1, -1).replaceAll(q + q, q);
+  return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : `\u0001${name.replace(/\s/g, '_')}\u0001`;
+};
 export function aliasMap(sql) {
   const map = new Map();
   if (typeof sql !== 'string') return map;
-  const code = tokenize(sql).map((x) => (x.t === 'code' ? x.s : ' ')).join('');
-  // the alias is read in a look-ahead, so a keyword after the name (`FROM a JOIN b x`) is not consumed. Comma joins
-  // (`FROM a x, b y`) are not read: no kit statement uses one.
-  for (const m of code.matchAll(/\b(?:FROM|JOIN)\s+([A-Za-z_][A-Za-z0-9_]*)(?=(?:\s+(?:AS\s+)?([A-Za-z_][A-Za-z0-9_]*))?)/gi)) {
-    const [, name, alias] = m;
-    if (!alias || NOT_ALIAS.has(alias.toUpperCase()) || alias === name) continue;
+  // the code with literals and comments blanked and quoted identifiers unquoted, as one word each
+  const code = tokenize(sql).map((x) => (x.t === 'code' ? x.s : x.t === 'ident' ? ` ${unquote(x.s)} ` : ' ')).join('');
+  // words and punctuation with their nesting depth
+  const toks = [];
+  let depth = 0;
+  for (const m of code.matchAll(/[A-Za-z_][A-Za-z0-9_]*|\u0001[^\u0001]*\u0001|[(),.]|[^\sA-Za-z_(),.]+/g)) {
+    const v = m[0];
+    if (v === ')') depth--;
+    toks.push({ v, u: v.toUpperCase(), depth, word: /^[A-Za-z_]/.test(v) });
+    if (v === '(') depth++;
+  }
+  const add = (alias, name) => {
+    if (!alias || NOT_ALIAS.has(alias.toUpperCase()) || alias === name) return;
     if (!map.has(alias)) map.set(alias, new Set());
     map.get(alias).add(name);
+  };
+  // read one table reference starting at k: [schema .] name [[AS] alias]
+  const ref = (k) => {
+    let t = toks[k];
+    if (!t || !t.word || NOT_ALIAS.has(t.u)) return;
+    let name = t.v, j = k + 1;
+    if (toks[j]?.v === '.' && toks[j + 1]?.word) { name = toks[j + 1].v; j += 2; }
+    t = toks[j];
+    if (t && t.u === 'AS') t = toks[j + 1];
+    if (t && t.word && t.depth === toks[k].depth) add(t.v, name);
+  };
+  const inFrom = [];   // per depth: inside a FROM clause?
+  for (let k = 0; k < toks.length; k++) {
+    const t = toks[k];
+    if (t.v === '(') { inFrom[t.depth + 1] = false; continue; }
+    if (t.v === ')') { inFrom[t.depth + 1] = false; continue; }
+    if (t.u === 'FROM') { inFrom[t.depth] = true; ref(k + 1); continue; }
+    if (FROM_END.has(t.u)) { inFrom[t.depth] = false; continue; }
+    if (t.u === 'JOIN') { ref(k + 1); continue; }
+    if (t.v === ',' && inFrom[t.depth]) ref(k + 1);
   }
   return map;
 }

@@ -1,67 +1,11 @@
 {
   "plan": "day2",
-  "description": "DRAFT — MA-DEC-DIFF.MEASURE day 2 (Mon 21, HARDEN.REVIEW §6 \"Later days\"): C4 on the R0 ≈ 5k pick, then C5 last (BND; BND vs AGG), each statement only after its ratio held on two rungs in a row. Not runnable until every input is filled and runnable is set true by its Control.",
-  "note": "Same ledger directory as day 1, so each statement's projection uses its C3 ratio. Overlap and compare-pair at C4 compare the pick with its previous month (as C2 did).",
+  "description": "MA-DEC-DIFF.MEASURE day 2 (MA-DEC-D1TOOL.DAY2 Control v1 item 3; DML-1217-3/-4): (a) served-size distribution of every series, (b) composition of EEM 2026-02/2025-11, the C2 fund S000004308 2026-06/2026-03 and XLE 2026-06/2026-03, (c) one same-size Changes rung on a 1,000–1,500-holding US-equity fund (after_stop on C3-changes), (d) C3 on EEM for overlap, compare-fund and compare-pair. No C4, C5 or Exposure step.",
+  "note": "Same ledger as day 1 (the re-run guard, the day cap and every projection see day 1). Holdings and months are day 1 readings (MA-DEC-DIFF.MEASURE_Report.md §5–§6: EEM 1,231/1,244; S000004308 248/247; XLE 25/26). Composition rows_in = that month’s holdings (rungs of one statement: the projection after the first is the previous composition ratio × rows_in). C3s-changes: ONEQ S000006011 (US Equity, Nasdaq Composite; UNCONFIRMED size — committed records give only its stranded 2026-08 header, 1,030 holdings, MA-DEC-HLD.COST.FIX.REVIEW_Report.md:137; newest complete served 2026-05, MA-DEC-ASSESS.DATA2_Report.md:121); R-ONEQ confirms both served months are 1,000–1,500 holdings or the run stops there. Its projection is the stopped C3-changes ratio (35.88) × rows_in. C3 rungs use the day-1 C2 ratios.",
   "kit": "App/ETF Refresh/tests/fixtures/measure-d1",
   "ledger": "/Users/navinkumar/MeridianAtlas-work/d1-measure/ledger",
-  "runnable": false,
-  "inputs": {
-    "c4_series": {
-      "value": null,
-      "description": "≈ 5k-row series for C4 (both newest months 3,500–6,000 rows)",
-      "from": "day 1 out/R0.json, or a new pick if R0 returned no ≈ 5k rows"
-    },
-    "c4_months": {
-      "value": null,
-      "description": "[newer, older] served months of c4_series",
-      "from": "day 1 R0 rows for c4_series; checked again by R-C4 below"
-    },
-    "c4_month_new": {
-      "value": null,
-      "description": "c4_months[0]",
-      "from": "day 1 R0"
-    },
-    "c4_month_old": {
-      "value": null,
-      "description": "c4_months[1]",
-      "from": "day 1 R0"
-    },
-    "c4_rows_in": {
-      "value": null,
-      "description": "a + b holdings of c4_series (≤ 10 × C3 rows_in 2,475 = 24,750)",
-      "from": "day 1 R0"
-    },
-    "c4_rows_new": {
-      "value": null,
-      "description": "a = holdings of c4_month_new (≤ 10 × 1,231)",
-      "from": "day 1 R0"
-    },
-    "c4_budget_changes": {
-      "value": null,
-      "description": "1.5 × C3 changes ratio × c4_rows_in",
-      "from": "day 1 summary ratios"
-    },
-    "c4_budget_overlap": {
-      "value": null,
-      "description": "1.5 × C3 overlap ratio × c4_rows_in",
-      "from": "day 1 summary ratios"
-    },
-    "c4_budget_compare_fund": {
-      "value": null,
-      "description": "1.5 × C3 compare-fund ratio × c4_rows_new",
-      "from": "day 1 summary ratios"
-    },
-    "c4_budget_compare_pair": {
-      "value": null,
-      "description": "1.5 × C3 compare-pair ratio × c4_rows_in",
-      "from": "day 1 summary ratios"
-    },
-    "c5_budget": {
-      "value": null,
-      "description": "per-call cap for C5 (kit budget: only if the projection ≤ the per-call cap)",
-      "from": "day 1 report MC-4 proposal / Main Lane"
-    }
-  },
+  "runnable": true,
+  "inputs": {},
   "day_cap_rows": 1000000,
   "d1_today_max_rows_read": 2500000,
   "m_s1": {
@@ -79,243 +23,182 @@
   },
   "steps": [
     {
-      "id": "R-C4",
+      "id": "D2-size",
       "kind": "query",
-      "statement": "resolve-months",
+      "statement": "size-distribution",
+      "params": [],
+      "budget": 1600,
+      "note": "3a: one statement on fund_snapshot_monthly (≈ 744 headers) plus one index probe per header (served = has complete rows); bands ≤500 … >10,000 with running totals, and the 3,500–6,000 candidate list"
+    },
+    {
+      "id": "D2-comp-EEM-2026-02",
+      "kind": "query",
+      "statement": "composition",
       "params": [
-        {
-          "$": "input.c4_series"
-        },
+        "S000004266",
+        "2026-02"
+      ],
+      "budget": 2462,
+      "rows_in": 1231,
+      "note": "EEM 2026-02: 1231 holdings (day 1); budget 2 × holdings"
+    },
+    {
+      "id": "D2-comp-EEM-2025-11",
+      "kind": "query",
+      "statement": "composition",
+      "params": [
+        "S000004266",
+        "2025-11"
+      ],
+      "budget": 2488,
+      "rows_in": 1244,
+      "note": "EEM 2025-11: 1244 holdings (day 1); budget 2 × holdings"
+    },
+    {
+      "id": "D2-comp-c2-2026-06",
+      "kind": "query",
+      "statement": "composition",
+      "params": [
+        "S000004308",
+        "2026-06"
+      ],
+      "budget": 496,
+      "rows_in": 248,
+      "note": "C2 fund S000004308 2026-06: 248 holdings (day 1); budget 2 × holdings"
+    },
+    {
+      "id": "D2-comp-c2-2026-03",
+      "kind": "query",
+      "statement": "composition",
+      "params": [
+        "S000004308",
+        "2026-03"
+      ],
+      "budget": 494,
+      "rows_in": 247,
+      "note": "C2 fund S000004308 2026-03: 247 holdings (day 1); budget 2 × holdings"
+    },
+    {
+      "id": "D2-comp-XLE-2026-06",
+      "kind": "query",
+      "statement": "composition",
+      "params": [
+        "S000006410",
+        "2026-06"
+      ],
+      "budget": 50,
+      "rows_in": 25,
+      "note": "XLE 2026-06: 25 holdings (day 1); budget 2 × holdings"
+    },
+    {
+      "id": "D2-comp-XLE-2026-03",
+      "kind": "query",
+      "statement": "composition",
+      "params": [
+        "S000006410",
+        "2026-03"
+      ],
+      "budget": 52,
+      "rows_in": 26,
+      "note": "XLE 2026-03: 26 holdings (day 1); budget 2 × holdings"
+    },
+    {
+      "id": "R-ONEQ",
+      "kind": "query",
+      "statement": "resolve-size",
+      "params": [
+        "S000006011",
         2
       ],
       "budget": 50,
-      "months_as": "C4",
-      "expect_months": {
-        "$": "input.c4_months"
-      }
+      "pick": {
+        "name": "same",
+        "window": [
+          1000,
+          1500
+        ],
+        "target_rows_in": 2500
+      },
+      "note": "3c size check: ONEQ’s two newest served months must both be 1,000–1,500 holdings, else the run stops here (no Changes step)"
     },
     {
-      "id": "R-BND",
-      "kind": "query",
-      "statement": "resolve-months",
-      "params": [
-        "S000002564",
-        2
-      ],
-      "budget": 50,
-      "months_as": "BND",
-      "expect_months": [
-        "2026-03",
-        "2025-12"
-      ]
-    },
-    {
-      "id": "R-AGG",
-      "kind": "query",
-      "statement": "resolve-months",
-      "params": [
-        "S000004362",
-        1
-      ],
-      "budget": 50,
-      "months_as": "AGG",
-      "expect_months": [
-        "2026-05"
-      ]
-    },
-    {
-      "id": "C4-changes",
+      "id": "C3s-changes",
       "kind": "query",
       "statement": "changes",
       "params": [
         {
-          "$": "input.c4_series"
+          "$": "same.series_id"
         },
         {
-          "$": "C4.months.0"
+          "$": "same.months.0"
         },
         {
-          "$": "C4.months.1"
+          "$": "same.months.1"
         },
         20001,
         20000,
         40001,
         40000
       ],
-      "budget": {
-        "$": "input.c4_budget_changes"
-      },
+      "budget": 150000,
       "rows_in": {
-        "$": "input.c4_rows_in"
-      }
+        "$": "same.rows_in"
+      },
+      "after_stop": {
+        "step": "C3-changes",
+        "reason": "DML-1217-4 / DAY2 Control item 3c: one same-size Changes rung (1,000–1,500 holdings per month, as EEM) to tell a data-driven from a size-driven ratio rise; projection from the stopped rung’s ratio 35.88"
+      },
+      "note": "3c: the shipped changes statement on the same-size fund; rows_in = a + b from the R-ONEQ pick (2,000–3,000)"
     },
     {
-      "id": "C4-overlap",
+      "id": "C3-overlap",
       "kind": "query",
       "statement": "overlap",
       "params": [
-        {
-          "$": "input.c4_series"
-        },
-        {
-          "$": "C4.months.0"
-        },
-        {
-          "$": "input.c4_series"
-        },
-        {
-          "$": "C4.months.1"
-        },
+        "S000004266",
+        "2026-02",
+        "S000004266",
+        "2025-11",
         20001,
         20000,
         40001,
         40000
       ],
-      "budget": {
-        "$": "input.c4_budget_overlap"
-      },
-      "rows_in": {
-        "$": "input.c4_rows_in"
-      }
+      "budget": 150000,
+      "rows_in": 2475,
+      "note": "3d: EEM vs its previous month; projection from C2-overlap"
     },
     {
-      "id": "C4-compare-fund",
+      "id": "C3-compare-fund",
       "kind": "query",
       "statement": "compare-fund",
       "params": [
-        {
-          "$": "input.c4_series"
-        },
-        {
-          "$": "C4.months.0"
-        },
+        "S000004266",
+        "2026-02",
         20001,
         20000
       ],
-      "budget": {
-        "$": "input.c4_budget_compare_fund"
-      },
-      "rows_in": {
-        "$": "input.c4_rows_new"
-      }
+      "budget": 150000,
+      "rows_in": 1231,
+      "note": "3d: EEM 2026-02; projection from C2-compare-fund"
     },
     {
-      "id": "C4-compare-pair",
+      "id": "C3-compare-pair",
       "kind": "query",
       "statement": "compare-pair",
       "params": [
-        {
-          "$": "input.c4_series"
-        },
-        {
-          "$": "C4.months.0"
-        },
-        {
-          "$": "input.c4_series"
-        },
-        {
-          "$": "C4.months.1"
-        },
+        "S000004266",
+        "2026-02",
+        "S000004266",
+        "2025-11",
         20001,
         20000,
         40001,
         40000
       ],
-      "budget": {
-        "$": "input.c4_budget_compare_pair"
-      },
-      "rows_in": {
-        "$": "input.c4_rows_in"
-      }
-    },
-    {
-      "id": "C5-changes",
-      "kind": "query",
-      "statement": "changes",
-      "params": [
-        "S000002564",
-        {
-          "$": "BND.months.0"
-        },
-        {
-          "$": "BND.months.1"
-        },
-        20001,
-        20000,
-        40001,
-        40000
-      ],
-      "budget": {
-        "$": "input.c5_budget"
-      },
-      "rows_in": 34857,
-      "largest": true
-    },
-    {
-      "id": "C5-overlap",
-      "kind": "query",
-      "statement": "overlap",
-      "params": [
-        "S000002564",
-        {
-          "$": "BND.months.0"
-        },
-        "S000004362",
-        {
-          "$": "AGG.months.0"
-        },
-        20001,
-        20000,
-        40001,
-        40000
-      ],
-      "budget": {
-        "$": "input.c5_budget"
-      },
-      "rows_in": 30637,
-      "largest": true
-    },
-    {
-      "id": "C5-compare-fund",
-      "kind": "query",
-      "statement": "compare-fund",
-      "params": [
-        "S000002564",
-        {
-          "$": "BND.months.0"
-        },
-        20001,
-        20000
-      ],
-      "budget": {
-        "$": "input.c5_budget"
-      },
-      "rows_in": 17368,
-      "largest": true
-    },
-    {
-      "id": "C5-compare-pair",
-      "kind": "query",
-      "statement": "compare-pair",
-      "params": [
-        "S000002564",
-        {
-          "$": "BND.months.0"
-        },
-        "S000004362",
-        {
-          "$": "AGG.months.0"
-        },
-        20001,
-        20000,
-        40001,
-        40000
-      ],
-      "budget": {
-        "$": "input.c5_budget"
-      },
-      "rows_in": 30637,
-      "largest": true
+      "budget": 150000,
+      "rows_in": 2475,
+      "note": "3d: EEM vs its previous month; projection from C2-compare-pair"
     }
   ]
 }

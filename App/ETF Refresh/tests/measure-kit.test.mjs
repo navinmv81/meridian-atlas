@@ -40,7 +40,8 @@ test('every statement and every rendered rung compiles under D1\'s limits (EXPLA
 });
 
 test('lint: the shipped statements are clean; the H1 and H2 variants carry exactly the construct they test', () => {
-  for (const n of ['changes', 'overlap', 'compare-fund', 'compare-pair', 'exposure-stock', 'exposure-one-series', 'exposure-e0-ticker', 'exposure-e0-name', 'r0-pick', 'resolve-months']) {
+  for (const n of ['changes', 'overlap', 'compare-fund', 'compare-pair', 'exposure-stock', 'exposure-one-series', 'exposure-e0-ticker', 'exposure-e0-name', 'r0-pick', 'resolve-months',
+    'size-distribution', 'composition', 'resolve-size']) {
     assert.deepEqual(lintViolations(statements[n]), [], n);
   }
   const h1 = lintViolations(statements['changes-h1-inlined']);
@@ -173,4 +174,84 @@ test('D1TOOL: the kit and the tool share one renderer (no second copy in build-k
   assert.ok(!/function render\s*\(/.test(src) && !/const lit\s*=/.test(src), 'build-kit.mjs defines no renderer of its own');
   assert.throws(() => render('SELECT ? , ?', ['a']), /no parameter/);
   assert.throws(() => render('SELECT ?1', ['a', 'b']), /not used/);
+});
+
+// ── MA-DEC-D1TOOL.DAY2 item 3: the day-2 statements (size distribution, composition, same-size look-up) ─────────────
+// W-4/D lint gap: the harness lint does not look inside GROUP BY, so this checks it directly — no subquery in any GROUP BY.
+const groupBySubqueries = (sql) => [...sql.matchAll(/GROUP\s+BY\b([\s\S]*?)(?=\bHAVING\b|\bORDER\b|\bLIMIT\b|\bWINDOW\b|\bUNION\b|\)|$)/gi)].filter((m) => /\(\s*(SELECT|WITH)\b/i.test(m[1]) || /\bSELECT\b/i.test(m[1])).map((m) => m[0]);
+test('DAY2: the three day-2 statements are read-only, lint-clean, with no subquery in any GROUP BY; resolve-size is the route\'s month pick plus two columns', () => {
+  for (const n of ['size-distribution', 'composition', 'resolve-size']) {
+    assert.deepEqual(lintViolations(statements[n]), [], n);
+    assert.deepEqual(groupBySubqueries(statements[n]), [], `${n}: no subquery in GROUP BY`);
+    assert.ok(shared.checkReadOnlySingle(statements[n].replaceAll('?1', "'S'").replaceAll('?2', "'M'").replaceAll('?', '1'), 'query'), n);
+    assert.ok(compoundTerms(statements[n]) <= 5, n);
+  }
+  assert.ok(groupBySubqueries('SELECT 1 FROM t GROUP BY (SELECT 1)').length === 1, 'the GROUP BY check itself finds one');
+  assert.equal(statements['resolve-size'], statements['resolve-months'].replace('SELECT s.report_month FROM', 'SELECT s.series_id, s.report_month, s.holdings_count FROM'));
+  assert.match(statements.composition, /FROM fund_holdings_monthly INDEXED BY idx_holdings_series_month\s+WHERE series_id = \?1 AND report_month = \?2/);
+  // the 3,500–6,000 window and the Control's band limits
+  for (const b of ['<= 500 THEN 1', '<= 1000 THEN 2', '<= 1500 THEN 3', '<= 2500 THEN 4', '<= 5000 THEN 5', '<= 10000 THEN 6']) assert.ok(statements['size-distribution'].includes(`holdings_count ${b}`), b);
+  assert.match(statements['size-distribution'], /BETWEEN 3500 AND 6000/);
+});
+
+test('DAY2: local plans — composition is one SEARCH on idx_holdings_series_month (no table scan); size-distribution reads the headers once and probes the status index', () => {
+  const db = buildFixture(':memory:', { only: [] });
+  const plan = (sql, p) => db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...p).map((x) => x.detail);
+  const c = plan(statements.composition, ['S', 'M']);
+  assert.deepEqual(c.filter((d) => /fund_holdings_monthly/.test(d)), ['SEARCH fund_holdings_monthly USING INDEX idx_holdings_series_month (series_id=? AND report_month=?)']);
+  assert.ok(!c.some((d) => /^SCAN fund_holdings_monthly|MATERIALIZE|CORRELATED/.test(d)), c.join(' | '));
+  const sd = plan(statements['size-distribution'], []);
+  assert.ok(sd.some((d) => /^SEARCH f EXISTS USING COVERING INDEX idx_holdings_status_series_month/.test(d)), sd.join(' | '));
+  assert.ok(!sd.some((d) => /fund_holdings_monthly/.test(d) && /^SCAN/.test(d)));
+  assert.ok(!sd.some((d) => /MATERIALIZE/.test(d)), 'no materialised CTE (each CTE is read once, as a co-routine)');
+  const rs = plan(statements['resolve-size'], ['S', 2]);
+  assert.ok(rs.some((d) => /SEARCH s USING (COVERING )?INDEX (idx_snapshot_series|sqlite_autoindex_fund_snapshot_monthly_1) \(series_id=\?\)/.test(d)), rs.join(' | '));
+});
+
+test('DAY2: composition counts NULL / \'\' / 000000000 CUSIPs, distinct and duplicate CUSIPs and the largest same-name no-CUSIP group (checked against a direct count)', () => {
+  const db = buildFixture(':memory:', { only: [] });
+  const ins = db.prepare(`INSERT INTO fund_holdings_monthly (series_id, report_month, ticker, security_name, cusip, weight_pct, snapshot_status) VALUES (?, ?, 'T', ?, ?, 1, 'complete')`);
+  const rows = [['A', 'C1'], ['A', 'C1'], ['A', 'C1'], ['B', 'C2'], ['B', 'C2'], ['C', 'C3'], ['FWD EUR', null], ['FWD EUR', null], ['FWD EUR', '000000000'], ['FWD EUR', ''],
+    ['CASH', null], ['CASH', '000000000'], [null, null], [null, ''], ['D', 'C4']];
+  for (const [n, c] of rows) ins.run('S1', '2026-01', n, c);
+  ins.run('S1', '2025-12', 'OTHER MONTH', null);
+  ins.run('S2', '2026-01', 'OTHER SERIES', null);
+  const got = { ...db.prepare(render(statements.composition, ['S1', '2026-01'])).get() };
+  assert.deepEqual(got, { total_rows: 15, null_cusip_rows: 4, blank_cusip_rows: 2, zero_cusip_rows: 2, no_cusip_rows: 8, distinct_cusips: 4, dup_cusip_rows: 5, dup_cusip_keys: 2,
+    largest_cusip_group: 3, largest_no_cusip_name_group: 4, no_cusip_null_name_rows: 2 });
+  // on the Changes fixture (real-shaped funds, with duplicates and NULL / '' / 000000000 keys) it equals a direct count
+  const f = buildFixture(':memory:', { scale: 0.05 });
+  for (const { series_id: s, report_month: m } of f.prepare('SELECT series_id, report_month FROM fund_snapshot_monthly').all()) {
+    const all = f.prepare('SELECT cusip, security_name FROM fund_holdings_monthly WHERE series_id = ? AND report_month = ?').all(s, m);
+    const nc = (c) => c === null || c === '' || c === '000000000';
+    const cus = new Map(); const names = new Map();
+    for (const r of all) { if (nc(r.cusip)) { if (r.security_name !== null) names.set(r.security_name, (names.get(r.security_name) || 0) + 1); } else cus.set(r.cusip, (cus.get(r.cusip) || 0) + 1); }
+    const g = f.prepare(render(statements.composition, [s, m])).get();
+    assert.equal(g.total_rows, all.length, `${s} ${m}`);
+    assert.equal(g.no_cusip_rows, all.filter((r) => nc(r.cusip)).length);
+    assert.equal(g.distinct_cusips, cus.size);
+    assert.equal(g.dup_cusip_rows, [...cus.values()].filter((n) => n > 1).reduce((a, n) => a + n, 0));
+    assert.equal(g.largest_no_cusip_name_group, names.size ? Math.max(...names.values()) : null);
+  }
+});
+
+test('DAY2: size-distribution uses each series\' newest SERVED header (complete rows), bands with running totals, and lists the 3,500–6,000 candidates', () => {
+  const db = buildFixture(':memory:', { only: [] });
+  const snap = db.prepare(`INSERT INTO fund_snapshot_monthly (series_id, report_month, ticker, holdings_count) VALUES (?, ?, 'T', ?)`);
+  const hold = db.prepare(`INSERT INTO fund_holdings_monthly (series_id, report_month, ticker, security_name, cusip, weight_pct, snapshot_status) VALUES (?, ?, 'T', 'x', 'c', 1, ?)`);
+  const fund = (s, months) => { for (const [m, n, status] of months) { snap.run(s, m, n); if (status !== 'none') hold.run(s, m, status); } };
+  fund('S1', [['2026-03', 400, 'complete'], ['2026-06', 9000, 'none']]);      // newest header has no rows → served is 2026-03 (400)
+  fund('S2', [['2026-06', 1200, 'complete']]);
+  fund('S3', [['2026-06', 4000, 'complete'], ['2026-03', 3900, 'complete']]); // candidate (newest 4000)
+  fund('S4', [['2026-06', 7000, null]]);                                      // NULL-status rows only → not served
+  fund('S5', [['2026-05', 5500, 'complete']]);                                // candidate
+  fund('S6', [['2026-05', 17000, 'complete']]);
+  fund('S7', [['2026-05', 1000, 'complete']]);
+  const rows = db.prepare(statements['size-distribution']).all().map((r) => ({ ...r }));
+  assert.deepEqual(rows.map((r) => [r.band, r.holdings, r.series, r.series_at_or_below]), [[1, '<=500', 1, 1], [2, '501-1000', 1, 2], [3, '1001-1500', 1, 3], [5, '2501-5000', 1, 4], [6, '5001-10000', 1, 5], [7, '>10000', 1, 6]]);
+  const cands = rows.map((r) => r.candidates_3500_6000).filter(Boolean).join(';').split(';').sort();
+  assert.deepEqual(cands, ['S3 2026-06 4000', 'S5 2026-05 5500']);
+  // resolve-size: the two newest served months with their holdings
+  assert.deepEqual(db.prepare(render(statements['resolve-size'], ['S1', 2])).all().map((r) => ({ ...r })), [{ series_id: 'S1', report_month: '2026-03', holdings_count: 400 }]);
+  assert.deepEqual(db.prepare(render(statements['resolve-size'], ['S3', 2])).all().map((r) => r.report_month), ['2026-06', '2026-03']);
 });

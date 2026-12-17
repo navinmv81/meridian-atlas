@@ -83,6 +83,13 @@ export function render(sql, params) {
     // literal X'41'; `a?1` → a different token). Refused.
     const prev = toks[i - 1];
     if (prev && prev.t === 'code' && /[A-Za-z0-9_$]$/.test(prev.s)) throw new Error(`render: placeholder ${x.s} directly after an identifier character ("${prev.s.slice(-10)}") — refused`);
+    // MA-DEC-D1TOOL.DAY2 N-2 (FIX.REVIEW R-2): a placeholder touching a string, a quoted identifier or another
+    // placeholder fuses with it (`?1?2` + 'a','b' → 'a''b', one string a'b; `'x'?1` → 'x''y'; `?1?2` + 1,2 → 12); so does
+    // one followed straight by a quote or an identifier character (`?1x`, `?1'x'`). Refused, whatever the parameters.
+    const next = toks[i + 1];
+    if (prev && ['str', 'ident', 'ph'].includes(prev.t)) throw new Error(`render: placeholder ${x.s} directly after a ${prev.t === 'ph' ? 'placeholder' : prev.t === 'str' ? 'string' : 'quoted identifier'} (${prev.s.slice(-10)}) — refused`);
+    if (next && ['str', 'ident', 'ph'].includes(next.t)) throw new Error(`render: placeholder ${x.s} directly before a ${next.t === 'ph' ? 'placeholder' : next.t === 'str' ? 'string' : 'quoted identifier'} (${next.s.slice(0, 10)}) — refused`);
+    if (next && next.t === 'code' && /^['"`[A-Za-z0-9_$]/.test(next.s)) throw new Error(`render: placeholder ${x.s} directly before "${next.s.slice(0, 10)}" (a quote or an identifier character) — refused`);
     const v = params[x.n - 1];
     if (v === undefined) throw new Error(`render: no parameter for ?${x.n} (${x.s})`);
     used.add(x.n);

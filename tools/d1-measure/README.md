@@ -5,6 +5,7 @@ with a plan file, so a Control names the tool and a plan instead of describing c
 
 ```
 node tools/d1-measure/d1m.mjs dry-run tools/d1-measure/plans/day1.json [--show-sql]     # no D1, no HTTP
+node tools/d1-measure/d1m.mjs dry-run tools/d1-measure/plans/day2.json --ledger <dir>   # + id collisions, after_stop and projections against <dir> (read only)
 node tools/d1-measure/d1m.mjs run tools/d1-measure/plans/day1.json --ledger /Users/navinkumar/MeridianAtlas-work/d1-measure/ledger
 ```
 
@@ -17,31 +18,44 @@ re-run guard, the day cap and every projection see every earlier run.
 
 ## What it enforces (each has a test in `test/d1m.test.mjs`)
 - **Transport:** the only command is `npx wrangler d1 execute meridian-etf --remote --json --command <sql>`; one statement
-  per call; `SELECT`, `WITH` or `EXPLAIN QUERY PLAN` only. Once per run it also reads `npx --no wrangler --version` (local,
-  `npm_config_offline`; "unknown" if it cannot), recorded in the ledger and summary.
+  per call; `SELECT`, `WITH` or `EXPLAIN QUERY PLAN` only. Once per run it also reads `npx --no -- wrangler --version` (local,
+  `npm_config_offline`; "unknown" if it cannot), recorded in the ledger and summary. The `--` matters: without it npx
+  answers `--version` itself with npm's version (MA-DEC-D1TOOL.DAY2 N-1).
 - **Rendering:** `render.mjs`, shared with the measurement kit (`App/ETF Refresh/tests/fixtures/measure-d1/build-kit.mjs`):
-  `?N` and bare `?`, quoted literals, no negative numbers, no placeholder straight after an identifier character, no
-  leftover placeholder, output re-checked against the statement, sha256 recorded.
+  `?N` and bare `?`, quoted literals, no negative numbers, no placeholder straight after an identifier character or
+  touching a string, quoted identifier or another placeholder, or straight before a quote or identifier character (N-2),
+  no leftover placeholder, output re-checked against the statement, sha256 recorded.
 - **Gates before each call:** account id; window (not Sunday; not 04:00–05:00, 05:50–07:10, 11:40–12:10, 17:40–18:10,
-  23:50–00:10Z, and not within 180 s — the wrangler timeout — before one); `d1-today` below the plan's threshold; spent today + budget ≤ day cap; projection (previous rung's ratio
+  23:50–00:10Z, and not within 180 s — the wrangler timeout — before one; checked again right before the spawn, after the
+  d1-today read, N-5); `d1-today` below the plan's threshold; spent today + budget ≤ day cap; projection (previous rung's ratio
   for the statement × rows_in; a first rung uses its budget) ≤ budget; rows_in ≤ 10 × previous rung; a `largest` rung
   only after the ratio held on two rungs in a row; a step id already in the ledger is never run again.
+- **After a stop (DAY2):** a later rung of a statement whose latest ledger rung stopped runs only with
+  `"after_stop": { "step": "<that rung>", "reason": "<text>" }` on the step (refused before any call otherwise, or if it
+  names another rung, or follows nothing that stopped). It is recorded in the ledger line, and the projection uses the
+  stopped rung's ratio (never an earlier, lower one); the 1.5× ratio rule and the 10 × rows_in rule apply against it.
 - **Stops after each call:** wrangler or D1 error; any write; rows_read > 2 × budget; ratio > 1.5 × previous rung; a step's
   `stop_at_rows_read`; M-S1 plan rules (plan's allowlist, Bloom notes ignored; a scan of an alias counts as a scan of the
-  table the statement gives it, e.g. `SCAN h` = `SCAN fund_holdings_monthly` in Exposure) and baseline trees (a sha stop
+  table the statement gives it, e.g. `SCAN h` = `SCAN fund_holdings_monthly` in Exposure; quoted, schema-qualified and
+  comma-joined names are read too, N-3) and baseline trees (a sha stop
   says whether it was Bloom-only); months that moved.
 - **Plan files** are strict: a field the tool does not know is refused; step ids must differ ignoring case; when a
   statement has more than one ladder rung (a query step that is not a pick or a month look-up), every rung needs `rows_in`.
 - **Ledger** (`ledger.jsonl`, `attempts.jsonl`, `out/`, `summary-<run>.json`) must be outside the repo (checked on the
-  on-disk path, so a case-variant path is caught); every line records `test_hooks`, `node_env` and `wrangler_version`.
+  on-disk path, so a case-variant path is caught, and by folder identity, so the `/System/Volumes/Data/…` firmlink is
+  caught too, N-4); every line records `test_hooks`, `node_env`, `wrangler_version` and `after_stop`.
 - **Test hooks** (`D1M_TEST_*`) need `NODE_ENV=test` and must be all set or none.
 
 ## Plans
 - `plans/day1.json` — runnable: M0 (8 shipped explains, trees must equal the MEASURE v2 D1 trees; the tree text is carried
   too), R0 (every header row; the ≈ 250 pick uses each series' two newest months),
   R (XLE, EEM, the pick), C1 → C2 → C3 for changes, overlap, compare-fund, compare-pair.
-- `plans/day2.json`, `plans/exposure.json` — drafts (`runnable: false`) with their inputs listed; not runnable until filled.
+- `plans/day2.json` — runnable (MA-DEC-D1TOOL.DAY2): served-size distribution (`size-distribution`), composition of six
+  fund-months (`composition`: EEM, the C2 fund, XLE), one same-size Changes rung on ONEQ after `R-ONEQ` confirms 1,000–1,500
+  holdings per month (`resolve-size` + pick; `after_stop` on C3-changes), then C3 for overlap, compare-fund, compare-pair.
+- `plans/exposure.json` — draft (`runnable: false`) with its inputs listed; not runnable until filled.
 
 ## Tests
 `node --test --no-warnings tools/d1-measure/test/*.test.mjs` — uses `test/fake-wrangler.mjs` (only through the test-only
-`D1M_TEST_*` variables, which the CLI refuses unless `NODE_ENV=test`) and recorded D1 plan JSON in `test/fixtures/d1-plans/`.
+`D1M_TEST_*` variables, which the CLI refuses unless `NODE_ENV=test`), recorded D1 plan JSON in `test/fixtures/d1-plans/`,
+and the day-1 ledger lines (MEASURE report Appendix B, verbatim) in `test/fixtures/day1-ledger/`.

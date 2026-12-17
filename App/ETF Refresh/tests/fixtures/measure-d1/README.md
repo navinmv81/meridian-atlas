@@ -48,6 +48,9 @@ same without `.explain`; record `meta.rows_read` of each call.
 | `statements/exposure-one-series.sql` | E1′: the stock statement with `lm` limited to one series (`?6`) |
 | `statements/exposure-e0-ticker.sql` | E0: index-seek sizing by ticker (idx_holdings_security) |
 | `statements/exposure-e0-name.sql` | E0: index-seek sizing by name (idx_holdings_security_name) |
+| `statements/size-distribution.sql` | day 2 (3a): series per holdings band of each series' newest served header, running totals, and the 3,500–6,000 candidate list |
+| `statements/composition.sql` | day 2 (3b): one fund-month's composition (no-CUSIP kinds, distinct and duplicate CUSIPs, largest same-name no-CUSIP group), bind (series, month) |
+| `statements/resolve-size.sql` | day 2 (3c): the route's month pick plus series and holdings_count, bind (series, 2) — the tool's pick confirms the size |
 
 ## Step R — served months (header rows only)
 

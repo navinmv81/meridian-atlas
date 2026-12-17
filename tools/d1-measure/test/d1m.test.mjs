@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { render, lit, tokenize, placeholders, checkRendered, checkReadOnlySingle, sha256 } from '../render.mjs';
 import { planNodes, treeSha, treeText, compareBaseline, mS1, aliasMap } from '../tree.mjs';
-import { blockedWindow, blockedWindowAhead, pickSeries, validatePlan, wranglerArgv, VERSION_ARGV, LEDGER_DIR, insideRepo, testHooks, REPO } from '../d1m.mjs';
+import { blockedWindow, blockedWindowAhead, pickSeries, validatePlan, wranglerArgv, VERSION_ARGV, LEDGER_DIR, insideRepo, testHooks, REPO, afterStopProblem } from '../d1m.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TOOL = path.resolve(HERE, '..');
@@ -88,7 +88,7 @@ test('transport: no tool source contains the import-API flag, and there is exact
   assert.ok(!/\bexec(Sync)?\(|execFile|\bfork\(/.test(src), 'no other child-process call');
   // D-8: the spawn site is called with exactly two argv shapes — the measurement and the local --version
   assert.deepEqual(src.match(/spawnWrangler\([^)]*\)/g).filter((x) => !x.startsWith('spawnWrangler(argv')).sort(), ['spawnWrangler(VERSION_ARGV, { env: { ...process.env, npm_config_offline: \'true\', WRANGLER_SEND_METRICS: \'false\' }, timeout: 30000 })', 'spawnWrangler(wranglerArgv(sql)'].sort());
-  assert.deepEqual(VERSION_ARGV, ['--no', 'wrangler', '--version']);
+  assert.deepEqual(VERSION_ARGV, ['--no', '--', 'wrangler', '--version']);   // DAY2 N-1
 });
 
 test('transport: one statement per call — a ; before the end, or a second statement, is refused (a trailing ; is fine)', () => {
@@ -508,7 +508,7 @@ test('D-8 / F-9: the ledger and the summary record `wrangler --version`, read on
   assert.equal(r.code, 0, r.err);
   const v = s.versionCalls();
   assert.equal(v.length, 1, 'once per run');
-  assert.deepEqual(v[0], { argv: ['--no', 'wrangler', '--version'], offline: 'true' });
+  assert.deepEqual(v[0], { argv: ['--no', '--', 'wrangler', '--version'], offline: 'true' });
   assert.equal(s.calls().length, 2, '--version is not a D1 call');
   assert.ok(s.ledgerRecs().every((x) => x.wrangler_version === '9.99.0-test'));
   assert.equal(s.summary().wrangler_version, '9.99.0-test');
@@ -786,8 +786,8 @@ test('day1.json: an end-to-end run on canned linear D1 answers completes; the sa
   assert.equal(sup.calls().length, 21);
 });
 
-test('day2.json and exposure.json: drafts — dry-run lists the unfilled inputs; run refuses them', () => {
-  for (const name of ['day2', 'exposure']) {
+test('exposure.json: still a draft — dry-run lists the unfilled inputs; run refuses it (day2.json is runnable since DAY2)', () => {
+  for (const name of ['exposure']) {
     const f = path.join(TOOL, `plans/${name}.json`);
     const plan = JSON.parse(fs.readFileSync(f, 'utf8'));
     assert.equal(plan.runnable, false);
@@ -804,4 +804,253 @@ test('day2.json and exposure.json: drafts — dry-run lists the unfilled inputs;
     const s2 = sandbox();
     assert.match(s2.run(s2.plan({ ...plan, runnable: true })).err, /unfilled inputs/);
   }
+});
+
+// =====================================================================================================================
+// MA-DEC-D1TOOL.DAY2 — follow-ups N-1…N-5 (FIX.REVIEW §5), after_stop, day2.json
+// =====================================================================================================================
+const DAY1_LEDGER = path.join(HERE, 'fixtures/day1-ledger');   // the day-1 ledger lines, verbatim from MEASURE report App. B
+const day2 = path.join(TOOL, 'plans/day2.json');
+const withDay1 = (s) => { fs.mkdirSync(s.ledger, { recursive: true }); fs.copyFileSync(path.join(DAY1_LEDGER, 'ledger.jsonl'), path.join(s.ledger, 'ledger.jsonl')); return s; };
+
+test('N-1 (F-9): the version argv is `npx --no -- wrangler --version`; the fake answers only that and refuses the old argv (npx reads it as npm\'s --version)', () => {
+  assert.deepEqual(VERSION_ARGV, ['--no', '--', 'wrangler', '--version']);
+  const env = { PATH: process.env.PATH };
+  const old = spawnSync(process.execPath, [FAKE, '--no', 'wrangler', '--version'], { env, encoding: 'utf8' });
+  assert.equal(old.status, 1, 'the fake fails the old argv, as real npx answers it with npm\'s version');
+  assert.match(old.stderr, /prints npm's version/);
+  const neu = spawnSync(process.execPath, [FAKE, ...VERSION_ARGV], { env, encoding: 'utf8' });
+  assert.equal(neu.status, 0);
+  assert.match(neu.stdout, /wrangler 9\.99\.0-test/);
+  // through the tool: the ledger records wrangler's version (would be "unknown" if the tool sent the old argv)
+  const s = sandbox({ responses: [d1([], 40)] });
+  assert.equal(s.run(s.plan(basePlan([changesStep('C1-changes', 3000, 51)]))).code, 0);
+  assert.deepEqual(s.versionCalls().map((v) => v.argv), [['--no', '--', 'wrangler', '--version']]);
+  assert.ok(!s.versionCalls().some((v) => v.refused));
+  assert.equal(s.ledgerRecs()[0].wrangler_version, '9.99.0-test');
+  assert.equal(s.summary().wrangler_version, '9.99.0-test');
+});
+
+test('N-2 (R-2): render refuses a placeholder next to a string, a quoted identifier or another placeholder, or followed by a quote / identifier character', () => {
+  const bad = [['SELECT ?1?2', ['a', 'b']], ['SELECT ?1?2', [1, 2]], ["SELECT 'x'?1", ['y']], ["SELECT ?1'x'", ['y']], ['SELECT ?1x', ['y']], ['SELECT ?1 , ?2?3', [1, 2, 3]],
+    ['SELECT "a"?1', ['y']], ['SELECT ?1"a"', ['y']], ['SELECT [a]?1', ['y']], ['SELECT ?1[a]', ['y']], ['SELECT `a`?1', ['y']], ['SELECT ?1_', ['y']], ['SELECT ?1$', ['y']], ['SELECT ??', ['a', 'b']]];
+  for (const [sql, p] of bad) assert.throws(() => render(sql, p), /refused/, sql);
+  for (const [sql, p] of [['SELECT ?1, ?2', ['a', 'b']], ['SELECT ?1 || ?2', ['a', 'b']], ["SELECT 'x' || ?1", ['y']], ['SELECT (?1)', ['y']], ['SELECT ?1 AS a', [1]], ['SELECT ?1\n', [1]], ['SELECT f(?1,?2)', [1, 2]]]) {
+    assert.ok(render(sql, p), sql);
+  }
+  // every kit statement still renders (no kit statement has such an adjacency)
+  for (const f of fs.readdirSync(path.join(REPO, KIT, 'statements'))) {
+    const toks = tokenize(fs.readFileSync(path.join(REPO, KIT, 'statements', f), 'utf8'));
+    toks.forEach((x, i) => {
+      if (x.t !== 'ph') return;
+      assert.ok(!['str', 'ident', 'ph'].includes(toks[i - 1]?.t) && !['str', 'ident', 'ph'].includes(toks[i + 1]?.t), `${f}: ${x.s}`);
+    });
+  }
+});
+
+test('N-3 (R-3): aliasMap reads quoted names, schema.table and comma joins (FROM clauses only); M-S1 catches SCAN <alias> for each form', () => {
+  const T = 'fund_holdings_monthly';
+  const forms = [`SELECT 1 FROM "${T}" h`, `SELECT 1 FROM \`${T}\` h`, `SELECT 1 FROM [${T}] AS h`, `SELECT 1 FROM main.${T} h`, `SELECT 1 FROM "main"."${T}" AS "h"`,
+    `SELECT 1 FROM etf_master m, ${T} h WHERE m.ticker = h.ticker`, `SELECT 1 FROM etf_master m, main.${T} AS h`, `SELECT 1 FROM etf_master m JOIN (SELECT 1) q ON 1, ${T} h`];
+  for (const sql of forms) {
+    const m = aliasMap(sql);
+    assert.deepEqual([...(m.get('h') || [])], [T], sql);
+    const hits = mS1(planNodes([{ id: 1, parent: 0, detail: 'SCAN h' }]), { forbid: [`SCAN ${T}`] }, sql);
+    assert.equal(hits.length, 1, sql);
+    assert.match(hits[0], /\(h = fund_holdings_monthly in the statement\)/);
+  }
+  // a comma outside a FROM clause is not a join: select lists, function arguments, window and GROUP BY lists
+  const m2 = aliasMap('SELECT a, b c, f(x, y) z FROM t1 q GROUP BY a, b ORDER BY a, b x');
+  assert.deepEqual([...m2.keys()], ['q']);
+  assert.deepEqual([...aliasMap(`SELECT 1 FROM ${T} INDEXED BY idx_holdings_series_month WHERE 1`).keys()], [], 'INDEXED BY is not an alias');
+  // the exposure statement maps exactly as before
+  const ex = aliasMap(fs.readFileSync(path.join(REPO, KIT, 'statements/exposure-stock.sql'), 'utf8'));
+  assert.deepEqual([...ex.keys()].sort(), ['c', 'f', 'h', 'm', 's', 't', 'x', 'y', 'z']);
+});
+
+const firmlink = path.join('/System/Volumes/Data', REPO);
+test('N-4 (R-4): a firmlink path to the repo (/System/Volumes/Data/…) is inside the repo — refused as a ledger, not created', { skip: !fs.existsSync(firmlink) && 'no /System/Volumes/Data firmlink here' }, () => {
+  const v = path.join(firmlink, 'tools', 'd1m-firmlink-ledger');
+  assert.equal(insideRepo(v), true);
+  assert.equal(insideRepo(path.join(firmlink, 'App')), true, 'an existing folder inside');
+  assert.equal(insideRepo(firmlink), true, 'the repo itself');
+  assert.equal(insideRepo(path.join('/System/Volumes/Data', path.dirname(REPO), 'd1m-sibling')), false, 'a sibling folder is outside');
+  assert.equal(insideRepo(os.tmpdir()), false);
+  assert.throws(() => validatePlan(basePlan([changesStep('A', 3000, 51)], { ledger: v })), /"ledger" .* is inside the repo/);
+  const s = sandbox({ responses: [d1([], 1)] });
+  const r = s.run(s.plan(basePlan([changesStep('A', 3000, 51)], { ledger: s.ledger })), ['--ledger', v]);
+  assert.equal(r.code, 2);
+  assert.match(r.err, /inside the repo — refused/);
+  assert.ok(!fs.existsSync(path.join(REPO, 'tools', 'd1m-firmlink-ledger')));
+  assert.equal(s.calls().length, 0);
+});
+
+test('N-5 (R-5): the window is checked again right before the spawn, after the d1-today read — a call that would start inside the 180 s margin stops', () => {
+  // the test clock moves 60 s at every read: run id 05:44, summary 05:45, the step's first gate 05:46 (05:46 + 180 s =
+  // 05:49, passes), the re-check after d1-today 05:47 (05:47 + 180 s = 05:50 — blocked)
+  const s = sandbox({ responses: [d1([], 1)], now: '2026-12-17T05:44:00Z@60000' });
+  const r = s.run(s.plan(basePlan([changesStep('C1-changes', 3000, 51)])));
+  assert.equal(r.code, 3);
+  assert.match(r.err, /C1-changes: window \(re-checked right before the call\) — 2026-12-17T05:47:00\.000Z is 180 s before a blocked window \(05:50–07:10Z\)/);
+  assert.equal(s.calls().length, 0, 'no call');
+  // the same steps with time to spare run
+  const ok = sandbox({ responses: [d1([], 1)], now: '2026-12-17T08:00:00Z@60000' });
+  assert.equal(ok.run(ok.plan(basePlan([changesStep('C1-changes', 3000, 51)]))).code, 0);
+  const src = fs.readFileSync(D1M, 'utf8');
+  assert.ok(src.indexOf('re-checked right before the call') > src.indexOf('await d1Today()') && src.indexOf('re-checked right before the call') < src.indexOf('callWrangler(rs.sql)'), 'between the d1-today read and the call');
+});
+
+test('after_stop: a later rung of a statement whose previous rung stopped is refused unless the plan says after_stop (0 calls)', () => {
+  const s = withDay1(sandbox({ responses: [d1([], 1)] }));
+  const st = (extra = {}) => ({ ...changesStep('C3s-changes', 150000, 2100), ...extra });
+  const r = s.run(s.plan(basePlan([st()])));
+  assert.equal(r.code, 2);
+  assert.match(r.err, /refused before any call — C3s-changes: the previous rung of changes, C3-changes, stopped \("ratio 35\.8828 rose > 1\.5× from C2-changes \(21\.1879\)"\) — a later rung needs "after_stop"/);
+  assert.equal(s.calls().length, 0);
+  // naming a different rung (the lower-ratio C2) is refused too
+  const r2 = s.run(s.plan(basePlan([st({ after_stop: { step: 'C2-changes', reason: 'wrong rung on purpose' } })])));
+  assert.equal(r2.code, 2);
+  assert.match(r2.err, /after_stop names C2-changes, but the changes rung that stopped is C3-changes/);
+  // after_stop where nothing stopped (overlap's latest rung C2-overlap did not stop)
+  const r3 = s.run(s.plan(basePlan([{ id: 'C3-overlap', kind: 'query', statement: 'overlap', params: ['S000004266', '2026-02', 'S000004266', '2025-11', 20001, 20000, 40001, 40000], budget: 150000, rows_in: 2475,
+    after_stop: { step: 'C2-overlap', reason: 'nothing stopped here' } }])));
+  assert.equal(r3.code, 2);
+  assert.match(r3.err, /after_stop names C2-overlap, but the latest overlap rung in the ledger \(C2-overlap\) did not stop/);
+  // a second rung of the same statement in one plan may not carry after_stop (it follows a rung of this run)
+  const r4 = s.run(s.plan(basePlan([st({ after_stop: { step: 'C3-changes', reason: 'the one allowed rung' } }), { ...changesStep('C4x-changes', 150000, 2200), after_stop: { step: 'C3-changes', reason: 'a second one' } }])));
+  assert.equal(r4.code, 2);
+  assert.match(r4.err, /C4x-changes: after_stop on a rung that follows an earlier changes rung of this plan/);
+  assert.equal(s.calls().length, 0);
+  // plan-file shape: after_stop needs step + reason, nothing else, and only on a ladder rung
+  for (const [bad, re] of [[{ step: 'C3-changes' }, /reason must say why/], [{ step: 'C3-changes', reason: 'long enough text', x: 1 }, /unknown field "x"/], ['C3-changes', /after_stop must be/], [{ step: 'C3 changes', reason: 'long enough text' }, /after_stop.step must be a step id/]]) {
+    assert.throws(() => validatePlan(basePlan([st({ after_stop: bad })])), re);
+  }
+  assert.throws(() => validatePlan(basePlan([{ id: 'R', kind: 'query', statement: 'resolve-months', params: ['S', 2], budget: 50, months_as: 'X', after_stop: { step: 'C3-changes', reason: 'long enough text' } }])), /after_stop applies to a ladder rung/);
+  // a rung that stopped on an error has no ratio: after_stop cannot project from it
+  const errRec = { step: 'E-changes', kind: 'query', statement: 'changes', rows_in: 100, rows_read: null, error: 'wrangler exited 1', stop: 'wrangler exited 1' };
+  assert.match(afterStopProblem([errRec], st({ after_stop: { step: 'E-changes', reason: 'after the error' } })), /stopped without a ratio .* nothing to project from/);
+  assert.match(afterStopProblem([errRec], st()), /a later rung needs "after_stop"/);
+});
+
+test('after_stop: the step runs, the ledger records the field, and the projection uses the stopped rung\'s ratio — never a lower one', () => {
+  const as = { step: 'C3-changes', reason: 'same-size comparison after the C3 stop' };
+  // rows_in 2,500, budget 60,000: from C2's 21.19 the projection would be 52,970 (≤ budget); from the stopped C3's 35.88 it is 89,708
+  const s = withDay1(sandbox({ responses: [d1([], 1)] }));
+  const r = s.run(s.plan(basePlan([{ ...changesStep('C3s-changes', 60000, 2500), after_stop: as }])));
+  assert.equal(r.code, 3);
+  assert.match(r.err, /C3s-changes: projection 89708 \(C3-changes ratio 35\.8828 \(the stopped rung; after_stop\) × rows_in 2500\) > budget 60000/);
+  assert.equal(s.calls().length, 0);
+  // inside the budget it runs; the record carries after_stop and the basis
+  const ok = withDay1(sandbox({ responses: [d1([], 2500 * 30)] }));
+  const r2 = ok.run(ok.plan(basePlan([{ ...changesStep('C3s-changes', 150000, 2500), after_stop: as }])));
+  assert.equal(r2.code, 0, r2.err);
+  const rec = ok.ledgerRecs().at(-1);
+  assert.equal(rec.step, 'C3s-changes');
+  assert.deepEqual(rec.after_stop, as);
+  assert.equal(rec.projection, Math.ceil(35.882828282828285 * 2500));
+  assert.match(rec.projection_basis, /^C3-changes ratio 35\.8828 \(the stopped rung; after_stop\) × rows_in 2500$/);
+  assert.equal(rec.ratio, 30);
+  // and the ratio rule still applies against the stopped rung: 1.5 × 35.88 = 53.8 → a ratio of 60 stops
+  const sup = withDay1(sandbox({ responses: [d1([], 2500 * 60)] }));
+  const r3 = sup.run(sup.plan(basePlan([{ ...changesStep('C3s-changes', 150000, 2500), after_stop: as }])));
+  assert.equal(r3.code, 3);
+  assert.match(r3.err, /ratio 60\.0000 rose > 1\.5× from C3-changes \(35\.8828\)/);
+  // a rung with no stop before it carries after_stop: null in its record
+  const plain = sandbox({ responses: [d1([], 40)] });
+  assert.equal(plain.run(plain.plan(basePlan([changesStep('C1-changes', 3000, 51)]))).code, 0);
+  assert.equal(plain.ledgerRecs()[0].after_stop, null);
+});
+
+test('day2.json: runnable; steps a → b → c → d as the Control orders them; budgets; no C4, C5 or Exposure step; after_stop only on C3s-changes', () => {
+  const plan = JSON.parse(fs.readFileSync(day2, 'utf8'));
+  assert.equal(plan.runnable, true);
+  assert.deepEqual(plan.inputs, {});
+  assert.equal(plan.ledger, LEDGER_DIR);
+  assert.equal(plan.day_cap_rows, 1000000);
+  assert.deepEqual(plan.steps.map((x) => x.id), ['D2-size', 'D2-comp-EEM-2026-02', 'D2-comp-EEM-2025-11', 'D2-comp-c2-2026-06', 'D2-comp-c2-2026-03', 'D2-comp-XLE-2026-06', 'D2-comp-XLE-2026-03',
+    'R-ONEQ', 'C3s-changes', 'C3-overlap', 'C3-compare-fund', 'C3-compare-pair']);
+  assert.ok(!plan.steps.some((x) => /^(C4|C5|E)/.test(x.id) || /exposure/.test(x.statement)));
+  assert.deepEqual(plan.steps.filter((x) => x.after_stop).map((x) => [x.id, x.after_stop.step]), [['C3s-changes', 'C3-changes']]);
+  const size = plan.steps[0];
+  assert.deepEqual([size.statement, size.budget, size.params], ['size-distribution', 1600, []]);
+  const comp = plan.steps.filter((x) => x.statement === 'composition');
+  assert.deepEqual(comp.map((x) => [x.params, x.rows_in]), [[['S000004266', '2026-02'], 1231], [['S000004266', '2025-11'], 1244], [['S000004308', '2026-06'], 248], [['S000004308', '2026-03'], 247], [['S000006410', '2026-06'], 25], [['S000006410', '2026-03'], 26]]);
+  for (const x of comp) assert.equal(x.budget, 2 * x.rows_in, x.id);
+  assert.ok(comp.filter((x) => x.params[0] === 'S000004266').every((x) => x.budget <= 3000), 'EEM ≤ 3,000');
+  const r = plan.steps.find((x) => x.id === 'R-ONEQ');
+  assert.deepEqual([r.statement, r.params, r.pick.window], ['resolve-size', ['S000006011', 2], [1000, 1500]]);
+  const c = plan.steps.find((x) => x.id === 'C3s-changes');
+  assert.deepEqual([c.statement, c.budget, c.rows_in], ['changes', 150000, { $: 'same.rows_in' }]);
+  for (const id of ['C3-overlap', 'C3-compare-fund', 'C3-compare-pair']) assert.equal(plan.steps.find((x) => x.id === id).budget, 150000, id);
+});
+
+test('day2.json: dry-run against the day-1 ledger (fixture copy of MEASURE report App. B) — no id collision, the right projections; a colliding id is caught', () => {
+  const lines = fs.readFileSync(path.join(DAY1_LEDGER, 'ledger.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(lines.length, 21);
+  assert.equal(lines.at(-1).step, 'C3-changes');
+  assert.match(lines.at(-1).stop, /ratio 35\.8828 rose/);
+  const r = spawnSync(process.execPath, [D1M, 'dry-run', day2, '--ledger', DAY1_LEDGER], { env: { PATH: process.env.PATH }, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const out = r.stdout;
+  assert.match(out, /runnable: yes/);
+  assert.match(out, /ledger check \(read only\): .*day1-ledger — 21 record\(s\); step-id collisions: none; after_stop: ok/);
+  assert.match(out, /C3s-changes .*\n.*\n    gates: .*after_stop C3-changes .*\n    projection: C3-changes ratio 35\.8828 \(stopped rung\) × rows_in 2000…3000 = 71,766…107,649 ≤ budget 150,000; rows_in ≤ 10 × 2475 ok → runs/);
+  assert.match(out, /C3-overlap .*\n.*\n.*\n    projection: C2-overlap ratio 22\.8848 × rows_in 2475 = 56,641 ≤ budget 150,000; rows_in ≤ 10 × 495 ok → runs/);
+  assert.match(out, /C3-compare-fund .*\n.*\n.*\n    projection: C2-compare-fund ratio 13\.1008 × rows_in 1231 = 16,128 ≤ budget 150,000; rows_in ≤ 10 × 248 ok → runs/);
+  assert.match(out, /C3-compare-pair .*\n.*\n.*\n    projection: C2-compare-pair ratio 8\.1030 × rows_in 2475 = 20,055 ≤ budget 150,000; rows_in ≤ 10 × 495 ok → runs/);
+  assert.match(out, /D2-comp-EEM-2026-02 .*\n.*\n.*\n    projection: budget 2,462 \(no previous rung in the ledger\)/);
+  assert.match(out, /D2-comp-EEM-2025-11 .*\n.*\n.*\n    projection: ratio of D2-comp-EEM-2026-02 \(measured earlier in this run\)/);
+  assert.match(out, /C3-overlap .* = kit rendered\/C3-overlap\.sql|C3-overlap .*\n    rendered: .* = kit rendered\/C3-overlap\.sql/);
+  assert.match(out, /planned maximum \(every step at budget\): 607,692 rows ≤ day cap 1,000,000/);
+  // the same numbers as run's own formula
+  assert.equal(Math.ceil(22.884848484848487 * 2475), 56641);
+  assert.equal(Math.ceil(13.100806451612904 * 1231), 16128);
+  assert.equal(Math.ceil(8.103030303030303 * 2475), 20055);
+  // a plan reusing a day-1 id (any case) is reported, and the CLI exits 2
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'd1m-d2-'));
+  const p = JSON.parse(fs.readFileSync(day2, 'utf8'));
+  p.steps[1].id = 'c3-OVERLAP-x'; p.steps[2].id = 'r-eem';
+  fs.writeFileSync(path.join(tmp, 'p.json'), JSON.stringify(p));
+  const bad = spawnSync(process.execPath, [D1M, 'dry-run', path.join(tmp, 'p.json'), '--ledger', DAY1_LEDGER], { env: { PATH: process.env.PATH }, encoding: 'utf8' });
+  assert.equal(bad.status, 2);
+  assert.match(bad.stdout, /step-id collisions: YES/);
+  assert.match(bad.stderr, /step id\(s\) already in the ledger: r-eem/);
+  // without after_stop the dry-run reports the refusal run would make
+  delete p.steps[1].id; p.steps[1].id = 'D2-comp-EEM-2026-02'; p.steps[2].id = 'D2-comp-EEM-2025-11';
+  delete p.steps.find((x) => x.id === 'C3s-changes').after_stop;
+  fs.writeFileSync(path.join(tmp, 'p.json'), JSON.stringify(p));
+  const noAs = spawnSync(process.execPath, [D1M, 'dry-run', path.join(tmp, 'p.json'), '--ledger', DAY1_LEDGER], { env: { PATH: process.env.PATH }, encoding: 'utf8' });
+  assert.equal(noAs.status, 2);
+  assert.match(noAs.stderr, /C3s-changes: the previous rung of changes, C3-changes, stopped/);
+});
+
+test('day2.json: end to end on canned answers over the day-1 ledger — completes; ONEQ outside 1,000–1,500 stops at R-ONEQ with no Changes call', () => {
+  const asIs = JSON.parse(fs.readFileSync(day2, 'utf8'));
+  const sizeRows = [{ band: 1, holdings: '<=500', series: 150, series_at_or_below: 150, min_holdings: 20, max_holdings: 500, candidates_3500_6000: null }];
+  const comp = (n) => d1([{ total_rows: n, null_cusip_rows: 0, blank_cusip_rows: 0, zero_cusip_rows: 0, no_cusip_rows: 0, distinct_cusips: n, dup_cusip_rows: 0, dup_cusip_keys: 0, largest_cusip_group: 1, largest_no_cusip_name_group: null, no_cusip_null_name_rows: 0 }], n + 1);
+  const head = [d1(sizeRows, 1490), comp(1231), comp(1244), comp(248), comp(247), comp(25), comp(26)];
+  const oneq = (a, b) => d1([{ series_id: 'S000006011', report_month: '2026-05', holdings_count: a }, { series_id: 'S000006011', report_month: '2026-02', holdings_count: b }], 4);
+  const s = withDay1(sandbox({ responses: [...head, oneq(1010, 1002), d1([], 2012 * 22), d1([], 2475 * 23), d1([], 1231 * 13), d1([], 2475 * 8)] }));
+  const r = s.run(s.plan({ ...asIs, ledger: s.ledger }));
+  assert.equal(r.code, 0, r.err + r.out);
+  assert.equal(s.calls().length, 12);
+  const recs = s.ledgerRecs().slice(21);
+  assert.equal(recs.length, 12);
+  const by = Object.fromEntries(recs.map((x) => [x.step, x]));
+  assert.deepEqual(by['R-ONEQ'].outputs.same, { series_id: 'S000006011', months: ['2026-05', '2026-02'], holdings: [1010, 1002], rows_in: 2012 });
+  assert.deepEqual(by['C3s-changes'].params, ['S000006011', '2026-05', '2026-02', 20001, 20000, 40001, 40000]);
+  assert.equal(by['C3s-changes'].projection, Math.ceil(35.882828282828285 * 2012));
+  assert.deepEqual(by['C3s-changes'].after_stop.step, 'C3-changes');
+  assert.equal(by['C3-overlap'].projection, 56641);
+  assert.equal(by['C3-compare-fund'].projection, 16128);
+  assert.equal(by['C3-compare-pair'].projection, 20055);
+  assert.equal(by['D2-comp-EEM-2025-11'].projection, Math.ceil((1232 / 1231) * 1244));
+  assert.equal(s.summary().status, 'complete');
+  // ONEQ's newest served month at 1,030 + an older one at 998: not both in 1,000–1,500 → stop at the pick, Changes never called
+  const out = withDay1(sandbox({ responses: [...head, oneq(1030, 998), d1([], 1)] }));
+  const r2 = out.run(out.plan({ ...asIs, ledger: out.ledger }));
+  assert.equal(r2.code, 3);
+  assert.match(r2.err, /R-ONEQ: pick same: no series in \[1000,1500\] with two months/);
+  assert.equal(out.calls().length, 8);
+  assert.ok(!out.ledgerRecs().some((x) => x.step === 'C3s-changes'));
 });
