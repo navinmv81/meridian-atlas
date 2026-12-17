@@ -24,20 +24,28 @@ re-run guard, the day cap and every projection see every earlier run.
 - **Rendering:** `render.mjs`, shared with the measurement kit (`App/ETF Refresh/tests/fixtures/measure-d1/build-kit.mjs`):
   `?N` and bare `?`, quoted literals, no negative numbers, no placeholder straight after an identifier character or
   touching a string, quoted identifier or another placeholder, or straight before a quote or identifier character (N-2),
+  or touching a `.` on either side (`?1.5`, `1.?1`; DAY2B H-5),
   no leftover placeholder, output re-checked against the statement, sha256 recorded.
 - **Gates before each call:** account id; window (not Sunday; not 04:00–05:00, 05:50–07:10, 11:40–12:10, 17:40–18:10,
   23:50–00:10Z, and not within 180 s — the wrangler timeout — before one; checked again right before the spawn, after the
   d1-today read, N-5); `d1-today` below the plan's threshold; spent today + budget ≤ day cap; projection (previous rung's ratio
-  for the statement × rows_in; a first rung uses its budget) ≤ budget; rows_in ≤ 10 × previous rung; a `largest` rung
-  only after the ratio held on two rungs in a row; a step id already in the ledger is never run again.
+  for the statement × rows_in, or the floor if higher — see below; a first rung uses its budget) ≤ budget; rows_in ≤ 10 ×
+  previous rung; a `largest` rung only after the ratio held on two rungs in a row; a step id already in the ledger or
+  attempts file is never run again (compared ignoring case, DAY2B H-3).
 - **After a stop (DAY2):** a later rung of a statement whose latest ledger rung stopped runs only with
   `"after_stop": { "step": "<that rung>", "reason": "<text>" }` on the step (refused before any call otherwise, or if it
   names another rung, or follows nothing that stopped). It is recorded in the ledger line, and the projection uses the
   stopped rung's ratio (never an earlier, lower one); the 1.5× ratio rule and the 10 × rows_in rule apply against it.
+  DAY2B: the rule covers every query step of the statement, with or without `rows_in` (H-1; a step without `rows_in`
+  cannot carry `after_stop`, so it is refused). An `after_stop` rung's `rows_in` (a number, or the most its pick can
+  give) may be at most the stopped rung's `rows_in` × `after_stop_max_factor` (plan field, default 1.25), else it is
+  refused before any call (H-2). After a stop the stopped ratio is a **floor**: every later rung of the statement is
+  projected from max(previous rung's ratio, floor) until a step's `"clear_floor": { "step": "<stopped rung>", "reason":
+  "…" }` names that rung (H-4).
 - **Stops after each call:** wrangler or D1 error; any write; rows_read > 2 × budget; ratio > 1.5 × previous rung; a step's
   `stop_at_rows_read`; M-S1 plan rules (plan's allowlist, Bloom notes ignored; a scan of an alias counts as a scan of the
   table the statement gives it, e.g. `SCAN h` = `SCAN fund_holdings_monthly` in Exposure; quoted, schema-qualified and
-  comma-joined names are read too, N-3) and baseline trees (a sha stop
+  comma-joined names are read too, N-3; forbid entries, aliases and their tables match ignoring case, H-6) and baseline trees (a sha stop
   says whether it was Bloom-only); months that moved.
 - **Plan files** are strict: a field the tool does not know is refused; step ids must differ ignoring case; when a
   statement has more than one ladder rung (a query step that is not a pick or a month look-up), every rung needs `rows_in`.
@@ -53,6 +61,11 @@ re-run guard, the day cap and every projection see every earlier run.
 - `plans/day2.json` — runnable (MA-DEC-D1TOOL.DAY2): served-size distribution (`size-distribution`), composition of six
   fund-months (`composition`: EEM, the C2 fund, XLE), one same-size Changes rung on ONEQ after `R-ONEQ` confirms 1,000–1,500
   holdings per month (`resolve-size` + pick; `after_stop` on C3-changes), then C3 for overlap, compare-fund, compare-pair.
+- `plans/day2b.json` — runnable (MA-DEC-D1TOOL.DAY2B): the day2.json steps that did not run (the v6 stop), with new
+  `D2b-` ids: five composition steps (budget 2 × holdings + 50; one ratio chain across EEM → C2 fund → XLE, explained in
+  the plan note), `D2b-R-ONEQ` (budget 100), `D2b-C3s-changes` (`after_stop` on C3-changes, `after_stop_max_factor` 1.2122
+  → rows_in ≤ 3,000), then C3 overlap, compare-fund, compare-pair on EEM. Dry-run it against
+  `test/fixtures/day2-ledger` (day-1 + day-2 ledger lines, verbatim from the two reports).
 - `plans/exposure.json` — draft (`runnable: false`) with its inputs listed; not runnable until filled.
 
 ## Tests

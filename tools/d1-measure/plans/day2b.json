@@ -1,0 +1,185 @@
+{
+  "plan": "day2b",
+  "description": "MA-DEC-D1TOOL.DAY2B item 2 (DML-1217-8): finish day 2 — the steps of day2.json (sha256 052d6fb5…3a29) that did not run, with corrected budgets: composition of EEM 2025-11, the C2 fund S000004308 2026-06/2026-03 and XLE 2026-06/2026-03 (budget 2 × holdings + 50); R-ONEQ (budget 100, same 1,000–1,500 gate); C3s-changes (after_stop on C3-changes); C3 on EEM for overlap, compare-fund and compare-pair. No size step (D2-size ran), no C4, C5 or Exposure step. New ids D2b-…",
+  "note": "Same ledger as day 1 and day 2 (21 + 2 records; the re-run guard, the day cap and every projection see them). Composition: one statement, so the tool keeps ONE ratio chain across the three funds, in step order; each rung is projected from, and its 1.5× rule compared with, the rung before it: EEM 2025-11 ← D2-comp-EEM-2026-02 (same fund), c2 2026-06 ← EEM 2025-11 (cross-fund), c2 2026-03 ← c2 2026-06 (same), XLE 2026-06 ← c2 2026-03 (cross-fund), XLE 2026-03 ← XLE 2026-06 (same). With a fixed overhead of k rows per call on 2 reads per row, the ratio is 2 + k/holdings, so the two cross-fund checks compare 2 + k/248 with 2 + k/1244, and 2 + k/25 with 2 + k/247. The 1.5× rule trips only if 2 + k/25 > 1.5 × (2 + k/247), i.e. k > 29.5 rows per call (EEM → C2: k > 334); day 2 measured k = 1. The budgets (2h + 50) hold the projection for any k ≤ 48 on every step (tightest: XLE 2026-03, 26 × (2 + k/25) ≤ 102). A real rise of ≥ 1.5× still stops. C3s-changes: after_stop_max_factor 1.2122 → an after_stop rung may have rows_in ≤ floor(1.2122 × 2,475) = 3,000, the most the R-ONEQ pick allows (2 × 1,500), and nothing larger (H-2).",
+  "kit": "App/ETF Refresh/tests/fixtures/measure-d1",
+  "ledger": "/Users/navinkumar/MeridianAtlas-work/d1-measure/ledger",
+  "runnable": true,
+  "inputs": {},
+  "day_cap_rows": 1000000,
+  "d1_today_max_rows_read": 2500000,
+  "after_stop_max_factor": 1.2122,
+  "m_s1": {
+    "forbid": [
+      "SCAN fund_holdings_monthly",
+      "CORRELATED"
+    ],
+    "inner_scan_allow": [
+      "fits -> x",
+      "fits -> sh",
+      "fits -> ca",
+      "fits -> h",
+      "fits -> pr"
+    ]
+  },
+  "steps": [
+    {
+      "id": "D2b-comp-EEM-2025-11",
+      "kind": "query",
+      "statement": "composition",
+      "params": [
+        "S000004266",
+        "2025-11"
+      ],
+      "budget": 2538,
+      "rows_in": 1244,
+      "note": "EEM 2025-11: 1244 holdings (day 1); budget 2 × holdings + 50 (day 2 measured 2 reads per row + 1 per call: EEM 2026-02 read 2,463 for 1,231); ratio check against D2-comp-EEM-2026-02 (ledger, same fund)"
+    },
+    {
+      "id": "D2b-comp-c2-2026-06",
+      "kind": "query",
+      "statement": "composition",
+      "params": [
+        "S000004308",
+        "2026-06"
+      ],
+      "budget": 546,
+      "rows_in": 248,
+      "note": "C2 fund S000004308 2026-06: 248 holdings (day 1); budget 2 × holdings + 50 (day 2 measured 2 reads per row + 1 per call: EEM 2026-02 read 2,463 for 1,231); ratio check against D2b-comp-EEM-2025-11 (cross-fund; see the plan note)"
+    },
+    {
+      "id": "D2b-comp-c2-2026-03",
+      "kind": "query",
+      "statement": "composition",
+      "params": [
+        "S000004308",
+        "2026-03"
+      ],
+      "budget": 544,
+      "rows_in": 247,
+      "note": "C2 fund S000004308 2026-03: 247 holdings (day 1); budget 2 × holdings + 50 (day 2 measured 2 reads per row + 1 per call: EEM 2026-02 read 2,463 for 1,231); ratio check against D2b-comp-c2-2026-06 (same fund)"
+    },
+    {
+      "id": "D2b-comp-XLE-2026-06",
+      "kind": "query",
+      "statement": "composition",
+      "params": [
+        "S000006410",
+        "2026-06"
+      ],
+      "budget": 100,
+      "rows_in": 25,
+      "note": "XLE 2026-06: 25 holdings (day 1); budget 2 × holdings + 50 (day 2 measured 2 reads per row + 1 per call: EEM 2026-02 read 2,463 for 1,231); ratio check against D2b-comp-c2-2026-03 (cross-fund; see the plan note)"
+    },
+    {
+      "id": "D2b-comp-XLE-2026-03",
+      "kind": "query",
+      "statement": "composition",
+      "params": [
+        "S000006410",
+        "2026-03"
+      ],
+      "budget": 102,
+      "rows_in": 26,
+      "note": "XLE 2026-03: 26 holdings (day 1); budget 2 × holdings + 50 (day 2 measured 2 reads per row + 1 per call: EEM 2026-02 read 2,463 for 1,231); ratio check against D2b-comp-XLE-2026-06 (same fund)"
+    },
+    {
+      "id": "D2b-R-ONEQ",
+      "kind": "query",
+      "statement": "resolve-size",
+      "params": [
+        "S000006011",
+        2
+      ],
+      "budget": 100,
+      "pick": {
+        "name": "same",
+        "window": [
+          1000,
+          1500
+        ],
+        "target_rows_in": 2500
+      },
+      "note": "3c size check: ONEQ’s two newest served months must both be 1,000–1,500 holdings, else the run stops here (no Changes step); budget 50 → 100 (DAY2B Control)"
+    },
+    {
+      "id": "D2b-C3s-changes",
+      "kind": "query",
+      "statement": "changes",
+      "params": [
+        {
+          "$": "same.series_id"
+        },
+        {
+          "$": "same.months.0"
+        },
+        {
+          "$": "same.months.1"
+        },
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": 150000,
+      "rows_in": {
+        "$": "same.rows_in"
+      },
+      "after_stop": {
+        "step": "C3-changes",
+        "reason": "DML-1217-4 / DAY2 Control item 3c: one same-size Changes rung (1,000–1,500 holdings per month, as EEM) to tell a data-driven from a size-driven ratio rise; projection from the stopped rung’s ratio 35.88"
+      },
+      "note": "3c: the shipped changes statement on the same-size fund; rows_in = a + b from the R-ONEQ pick (2,000–3,000)"
+    },
+    {
+      "id": "D2b-C3-overlap",
+      "kind": "query",
+      "statement": "overlap",
+      "params": [
+        "S000004266",
+        "2026-02",
+        "S000004266",
+        "2025-11",
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": 150000,
+      "rows_in": 2475,
+      "note": "3d: EEM vs its previous month; projection from C2-overlap"
+    },
+    {
+      "id": "D2b-C3-compare-fund",
+      "kind": "query",
+      "statement": "compare-fund",
+      "params": [
+        "S000004266",
+        "2026-02",
+        20001,
+        20000
+      ],
+      "budget": 150000,
+      "rows_in": 1231,
+      "note": "3d: EEM 2026-02; projection from C2-compare-fund"
+    },
+    {
+      "id": "D2b-C3-compare-pair",
+      "kind": "query",
+      "statement": "compare-pair",
+      "params": [
+        "S000004266",
+        "2026-02",
+        "S000004266",
+        "2025-11",
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": 150000,
+      "rows_in": 2475,
+      "note": "3d: EEM vs its previous month; projection from C2-compare-pair"
+    }
+  ]
+}

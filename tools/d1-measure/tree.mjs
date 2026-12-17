@@ -69,10 +69,13 @@ export function aliasMap(sql) {
     toks.push({ v, u: v.toUpperCase(), depth, word: /^[A-Za-z_]/.test(v) });
     if (v === '(') depth++;
   }
+  // MA-DEC-D1TOOL.DAY2B H-6 (DAY2.REVIEW N-3 residual): SQL names ignore case, so the alias key is kept in lower case
+  // (look it up with .toLowerCase()); the table name is kept as written and matched against forbid ignoring case (mS1)
   const add = (alias, name) => {
-    if (!alias || NOT_ALIAS.has(alias.toUpperCase()) || alias === name) return;
-    if (!map.has(alias)) map.set(alias, new Set());
-    map.get(alias).add(name);
+    if (!alias || NOT_ALIAS.has(alias.toUpperCase()) || alias.toLowerCase() === name.toLowerCase()) return;
+    const key = alias.toLowerCase();
+    if (!map.has(key)) map.set(key, new Set());
+    map.get(key).add(name);
   };
   // read one table reference starting at k: [schema .] name [[AS] alias]
   const ref = (k) => {
@@ -108,9 +111,11 @@ export function mS1(nodes, rules, sql) {
   const aliases = aliasMap(sql);
   const asTables = (t) => {
     const m = t.match(/^(SCAN|SEARCH) (\S+)(.*)$/);
-    if (!m || !aliases.has(m[2])) return [];
-    return [...aliases.get(m[2])].map((tbl) => ({ text: `${m[1]} ${tbl}${m[3]}`, alias: m[2] }));
+    if (!m || !aliases.has(m[2].toLowerCase())) return [];
+    return [...aliases.get(m[2].toLowerCase())].map((tbl) => ({ text: `${m[1]} ${tbl}${m[3]}`, alias: m[2] }));
   };
+  // H-6: a forbid entry matches a node (or the node read through an alias) ignoring case
+  const has = (text, f) => text.toLowerCase().includes(f.toLowerCase());
   const hits = [];
   const forbid = rules.forbid || [];
   const corrAllow = rules.correlated_allow || [];
@@ -119,12 +124,12 @@ export function mS1(nodes, rules, sql) {
   for (const n of nodes) { if (!kids.has(n.parent)) kids.set(n.parent, []); kids.get(n.parent).push(n); }
   for (const n of nodes) {
     for (const f of forbid) {
-      if (n.text.includes(f)) {
-        if (f === 'CORRELATED' && corrAllow.length && (kids.get(n.id) || []).some((k) => corrAllow.some((a) => k.text.includes(a)))) continue;
+      if (has(n.text, f)) {
+        if (f.toUpperCase() === 'CORRELATED' && corrAllow.length && (kids.get(n.id) || []).some((k) => corrAllow.some((a) => k.text.includes(a)))) continue;
         hits.push(`forbidden "${f}": ${n.text}`);
         continue;
       }
-      const via = asTables(n.text).find((r) => r.text.includes(f));
+      const via = asTables(n.text).find((r) => has(r.text, f));
       if (via) hits.push(`forbidden "${f}": ${n.text} (${via.alias} = ${via.text.split(' ')[1]} in the statement)`);
     }
   }

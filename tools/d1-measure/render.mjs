@@ -90,6 +90,10 @@ export function render(sql, params) {
     if (prev && ['str', 'ident', 'ph'].includes(prev.t)) throw new Error(`render: placeholder ${x.s} directly after a ${prev.t === 'ph' ? 'placeholder' : prev.t === 'str' ? 'string' : 'quoted identifier'} (${prev.s.slice(-10)}) — refused`);
     if (next && ['str', 'ident', 'ph'].includes(next.t)) throw new Error(`render: placeholder ${x.s} directly before a ${next.t === 'ph' ? 'placeholder' : next.t === 'str' ? 'string' : 'quoted identifier'} (${next.s.slice(0, 10)}) — refused`);
     if (next && next.t === 'code' && /^['"`[A-Za-z0-9_$]/.test(next.s)) throw new Error(`render: placeholder ${x.s} directly before "${next.s.slice(0, 10)}" (a quote or an identifier character) — refused`);
+    // MA-DEC-D1TOOL.DAY2B H-5 (DAY2.REVIEW N-2 residual): a '.' touching a placeholder fuses a number with it (`?1.5` + 3 →
+    // 3.5; `1.?1` + 3 → 1.3) or makes a qualified name; refused on either side, as an identifier character is.
+    if (prev && prev.t === 'code' && prev.s.endsWith('.')) throw new Error(`render: placeholder ${x.s} directly after "." ("${prev.s.slice(-10)}") — refused`);
+    if (next && next.t === 'code' && next.s.startsWith('.')) throw new Error(`render: placeholder ${x.s} directly before "." ("${next.s.slice(0, 10)}") — refused`);
     const v = params[x.n - 1];
     if (v === undefined) throw new Error(`render: no parameter for ?${x.n} (${x.s})`);
     used.add(x.n);

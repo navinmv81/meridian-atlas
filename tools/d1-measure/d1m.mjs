@@ -83,11 +83,14 @@ export function blockedWindowAhead(d, ms = WRANGLER_TIMEOUT_MS) {
 }
 
 // ---------- plan loading (strict: any field it does not understand → refuse) ----------
-const TOP = new Set(['plan', 'description', 'note', 'kit', 'ledger', 'runnable', 'inputs', 'day_cap_rows', 'd1_today_max_rows_read', 'm_s1', 'steps']);
+const TOP = new Set(['plan', 'description', 'note', 'kit', 'ledger', 'runnable', 'inputs', 'day_cap_rows', 'd1_today_max_rows_read', 'after_stop_max_factor', 'm_s1', 'steps']);
 const MS1 = new Set(['forbid', 'inner_scan_allow', 'correlated_allow']);
 const STEP = new Set(['id', 'kind', 'statement', 'params', 'budget', 'rows_in', 'largest', 'stop_at_rows_read', 'pick', 'months_as',
-  'expect_months', 'baseline_tree', 'baseline_tree_sha256', 'd1_today_max_rows_read', 'after_stop', 'note']);
+  'expect_months', 'baseline_tree', 'baseline_tree_sha256', 'd1_today_max_rows_read', 'after_stop', 'clear_floor', 'note']);
 const AFTER_STOP = new Set(['step', 'reason']);
+// MA-DEC-D1TOOL.DAY2B H-2 (DAY2.REVIEW B3): an after_stop rung's rows_in may be at most the stopped rung's rows_in × this
+// factor; a plan may declare its own (after_stop_max_factor)
+export const AFTER_STOP_FACTOR_DEFAULT = 1.25;
 const PICK = new Set(['name', 'window', 'target_rows_in', 'max_rows_in']);
 const INPUT = new Set(['value', 'description', 'from']);
 const isInt = (v) => Number.isSafeInteger(v) && v >= 0;
@@ -115,6 +118,7 @@ export function validatePlan(plan) {
   for (const k of ['plan', 'kit']) if (typeof plan[k] !== 'string' || !plan[k]) throw new Error(`plan: "${k}" is required`);
   if (typeof plan.runnable !== 'boolean') throw new Error('plan: "runnable" (true/false) is required');
   for (const k of ['day_cap_rows', 'd1_today_max_rows_read']) if (!isInt(plan[k]) || plan[k] === 0) throw new Error(`plan: "${k}" must be a positive integer`);
+  if (plan.after_stop_max_factor !== undefined && !(typeof plan.after_stop_max_factor === 'number' && Number.isFinite(plan.after_stop_max_factor) && plan.after_stop_max_factor > 0)) throw new Error('plan: "after_stop_max_factor" must be a positive number');
   const kit = path.resolve(REPO, plan.kit);
   if (path.isAbsolute(plan.kit) || !kit.startsWith(REPO + path.sep)) throw new Error('plan: "kit" must be a path inside the repo, relative to its root');
   // D-3: the plan names its ledger — absolute and outside the repo; `run` refuses any other --ledger
@@ -166,6 +170,14 @@ export function validatePlan(plan) {
       if (typeof s.after_stop.step !== 'string' || !/^[A-Za-z0-9._-]+$/.test(s.after_stop.step)) throw new Error(`plan: ${where} after_stop.step must be a step id`);
       if (typeof s.after_stop.reason !== 'string' || s.after_stop.reason.trim().length < 10) throw new Error(`plan: ${where} after_stop.reason must say why (text)`);
       if (s.kind !== 'query' || s.rows_in === undefined || s.pick !== undefined || s.months_as !== undefined) throw new Error(`plan: ${where}: after_stop applies to a ladder rung (a query step with rows_in)`);
+    }
+    // MA-DEC-D1TOOL.DAY2B H-4: clear_floor — the one way to drop a stopped rung's ratio as the floor of this step's projection
+    if (s.clear_floor !== undefined) {
+      if (!s.clear_floor || typeof s.clear_floor !== 'object' || Array.isArray(s.clear_floor)) throw new Error(`plan: ${where} clear_floor must be { "step": "<stopped step id>", "reason": "<text>" }`);
+      unknownKeys(s.clear_floor, AFTER_STOP, `${where} clear_floor`);
+      if (typeof s.clear_floor.step !== 'string' || !/^[A-Za-z0-9._-]+$/.test(s.clear_floor.step)) throw new Error(`plan: ${where} clear_floor.step must be a step id`);
+      if (typeof s.clear_floor.reason !== 'string' || s.clear_floor.reason.trim().length < 10) throw new Error(`plan: ${where} clear_floor.reason must say why (text)`);
+      if (s.kind !== 'query' || s.rows_in === undefined || s.pick !== undefined || s.months_as !== undefined) throw new Error(`plan: ${where}: clear_floor applies to a ladder rung (a query step with rows_in)`);
     }
     if (s.pick !== undefined) {
       if (!s.pick || typeof s.pick !== 'object') throw new Error(`plan: ${where} pick must be an object`);
@@ -259,8 +271,12 @@ const readJsonl = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\
 // stopped, the step runs only with after_stop naming exactly that rung, and only if that rung has a ratio (the projection
 // uses it; a rung that stopped on an error has none); a step with after_stop that does not follow a stopped rung is
 // refused too. Returns the problem as text, or null.
-export function afterStopProblem(records, step) {
-  if (step.kind !== 'query' || step.rows_in === undefined) return null;
+// MA-DEC-D1TOOL.DAY2B H-1 (DAY2.REVIEW B2): the rule applies to EVERY query step of the statement, with or without
+// rows_in — a step with no rows_in cannot carry after_stop (validatePlan), so after a stop it is refused.
+// H-2 (B3): with maxRowsIn (the step's rows_in, or the most a pick can give it) the after_stop rung may be at most the
+// stopped rung's rows_in × factor (the plan's after_stop_max_factor, default 1.25).
+export function afterStopProblem(records, step, { maxRowsIn = null, factor = AFTER_STOP_FACTOR_DEFAULT } = {}) {
+  if (step.kind !== 'query') return null;
   const last = records.filter((r) => r.kind === 'query' && r.statement === step.statement && isInt(r.rows_in)).at(-1) ?? null;
   const stopped = last && last.stop ? last : null;
   if (stopped && step.after_stop && step.after_stop.step === stopped.step && typeof stopped.ratio !== 'number') return `${step.id}: ${stopped.step} stopped without a ratio (${String(stopped.error ?? stopped.stop).slice(0, 120)}) — nothing to project from`;
@@ -268,7 +284,42 @@ export function afterStopProblem(records, step) {
   if (!step.after_stop) return null;
   if (!stopped) return `${step.id}: after_stop names ${step.after_stop.step}, but the latest ${step.statement} rung in the ledger (${last ? last.step : 'none'}) did not stop`;
   if (step.after_stop.step !== stopped.step) return `${step.id}: after_stop names ${step.after_stop.step}, but the ${step.statement} rung that stopped is ${stopped.step}`;
+  if (maxRowsIn === null || maxRowsIn === undefined) return `${step.id}: after_stop rung's rows_in is not bounded (a number, or a pick's window) — its size cannot be checked against ${stopped.step}`;
+  if (maxRowsIn > stopped.rows_in * factor) return `${step.id}: after_stop rung rows_in ${maxRowsIn} > ${factor} × the stopped rung ${stopped.step}'s rows_in ${stopped.rows_in} (${Math.floor(stopped.rows_in * factor)}) — an after_stop rung may not be larger`;
   return null;
+}
+
+// The most rows_in a step can have before the run: its number, or for {"$": "<pick>.rows_in"} the pick's bound
+// (2 × window high, or max_rows_in if lower). null if unknown.
+export function maxRowsInOf(plan, s) {
+  if (s.rows_in === undefined) return null;
+  if (isInt(s.rows_in)) return s.rows_in;
+  if (isRef(s.rows_in)) {
+    const pk = plan.steps.find((x) => x.pick && s.rows_in.$ === `${x.pick.name}.rows_in`);
+    if (pk) return Math.min(2 * pk.pick.window[1], pk.pick.max_rows_in ?? Infinity);
+  }
+  return null;
+}
+const factorOf = (plan) => plan.after_stop_max_factor ?? AFTER_STOP_FACTOR_DEFAULT;
+
+// MA-DEC-D1TOOL.DAY2B H-4 (DAY2.REVIEW B7): after a stop, the stopped rung's ratio is a floor for every later rung of the
+// statement — the projection uses max(previous rung's ratio, floor) — until a step's clear_floor names that stopped rung.
+// The floor is the highest ratio among the statement's stopped rungs in the ledger that the step does not clear.
+export function floorOf(records, step) {
+  if (step.kind !== 'query' || step.rows_in === undefined) return null;
+  let best = null;
+  for (const r of records) {
+    if (r.kind !== 'query' || r.statement !== step.statement || !isInt(r.rows_in) || !r.stop || typeof r.ratio !== 'number') continue;
+    if (step.clear_floor && step.clear_floor.step === r.step) continue;
+    if (!best || r.ratio > best.ratio) best = r;
+  }
+  return best;
+}
+// clear_floor must name a stopped rung of the statement in the ledger (with a ratio); returns the problem or null
+export function clearFloorProblem(records, step) {
+  if (!step.clear_floor) return null;
+  const hit = records.find((r) => r.kind === 'query' && r.statement === step.statement && r.step === step.clear_floor.step && r.stop && typeof r.ratio === 'number');
+  return hit ? null : `${step.id}: clear_floor names ${step.clear_floor.step}, which is not a stopped ${step.statement} rung with a ratio in the ledger`;
 }
 
 // ---------- d1-today ----------
@@ -363,15 +414,8 @@ export async function run(planFile, ledgerDir) {
   // against the ledger; a later rung of the same statement follows a rung of this run, which did not stop (a stop ends
   // the run), so it may not carry after_stop
   const startRecs = readJsonl(path.join(ledgerDir, 'ledger.jsonl'));
-  const seen = new Set();
-  for (const s of plan.steps) {
-    if (s.kind !== 'query' || s.rows_in === undefined) continue;
-    const problem = seen.has(s.statement)
-      ? (s.after_stop ? `${s.id}: after_stop on a rung that follows an earlier ${s.statement} rung of this plan` : null)
-      : afterStopProblem(startRecs, s);
-    seen.add(s.statement);
-    if (problem) throw new Error(`refused before any call — ${problem}`);
-  }
+  const problems = startProblems(plan, startRecs);
+  if (problems.length) throw new Error(`refused before any call — ${problems.join(' | ')}`);
 
   fs.mkdirSync(path.join(ledgerDir, 'out'), { recursive: true });
   const LEDGER = path.join(ledgerDir, 'ledger.jsonl'), ATTEMPTS = path.join(ledgerDir, 'attempts.jsonl');
@@ -404,7 +448,9 @@ export async function run(planFile, ledgerDir) {
       const w = blockedWindowAhead(t);
       if (w) stop(`${step.id}: window — ${t.toISOString()} is ${w}`);
       const prior = [...readJsonl(LEDGER), ...readJsonl(ATTEMPTS)];
-      if (prior.some((r) => r.step === step.id)) stop(`${step.id}: step id is already in the ledger — never re-run a step`);
+      // H-3 (DAY2.REVIEW B5): compared ignoring case, as validatePlan and the dry-run do (out/<id>.json is on a case-insensitive disk)
+      const dup = prior.find((r) => String(r.step).toLowerCase() === step.id.toLowerCase());
+      if (dup) stop(`${step.id}: step id is already in the ledger${dup.step === step.id ? '' : ` as ${dup.step} (ids are compared ignoring case)`} — never re-run a step`);
       const today = t.toISOString().slice(0, 10);
       const ledger = readJsonl(LEDGER);
       const spent = ledger.filter((r) => (r.t_start || '').slice(0, 10) === today).reduce((a, r) => a + (r.rows_read || 0), 0);
@@ -415,15 +461,20 @@ export async function run(planFile, ledgerDir) {
       if (dt?.ok !== true || !isInt(dt?.rowsRead)) stop(`${step.id}: d1-today reading is not usable: ${JSON.stringify(dt).slice(0, 200)}`);
       if (dt.date !== today) stop(`${step.id}: d1-today is for ${dt.date}, not ${today}`);
       if (dt.rowsRead >= limit) stop(`${step.id}: d1-today rowsRead ${dt.rowsRead} ≥ ${limit}`);
-      const asp = afterStopProblem(ledger, step);
+      const asp = afterStopProblem(ledger, step, { maxRowsIn: rowsIn, factor: factorOf(plan) }) ?? clearFloorProblem(ledger, step);
       if (asp) stop(asp);
       let projection = budget, basis = 'budget (no previous rung)';
       const hist = rows_inHistory(ledger, step);
       if (hist.prev) {
         // after_stop: hist.prev IS the stopped rung (afterStopProblem checked it), so the projection uses the stopped
-        // rung's ratio — never an earlier, lower one
-        projection = Math.ceil(hist.prev.ratio * rowsIn);
-        basis = `${hist.prev.step} ratio ${hist.prev.ratio.toFixed(4)}${step.after_stop ? ' (the stopped rung; after_stop)' : ''} × rows_in ${rowsIn}`;
+        // rung's ratio — never an earlier, lower one. H-4: any later rung uses at least the stopped rung's ratio (floor).
+        const fl = floorOf(ledger, step);
+        const useFloor = fl && fl.ratio > hist.prev.ratio;
+        const ratio = useFloor ? fl.ratio : hist.prev.ratio;
+        projection = Math.ceil(ratio * rowsIn);
+        basis = useFloor
+          ? `floor: ${fl.step} ratio ${fl.ratio.toFixed(4)} (stopped rung; previous rung ${hist.prev.step} ${hist.prev.ratio.toFixed(4)} is lower) × rows_in ${rowsIn}`
+          : `${hist.prev.step} ratio ${hist.prev.ratio.toFixed(4)}${step.after_stop ? ' (the stopped rung; after_stop)' : ''} × rows_in ${rowsIn}`;
         if (rowsIn > ROWS_IN_STEP_MAX * hist.prev.rows_in) stop(`${step.id}: rows_in ${rowsIn} > ${ROWS_IN_STEP_MAX} × previous rung ${hist.prev.step} (${hist.prev.rows_in})`);
       }
       if (projection > budget) stop(`${step.id}: projection ${projection} (${basis}) > budget ${budget}`);
@@ -522,6 +573,26 @@ export async function run(planFile, ledgerDir) {
   return summary;
 }
 
+// The checks made before any call, from the ledger as it stands (run and dry-run share them): after_stop (H-1: every query
+// step; H-2: the rung's size bound), clear_floor. The first rung of each statement in the plan is checked against the
+// ledger; a later rung of the same statement follows a rung of this run, which did not stop (a stop ends the run), so it
+// may not carry after_stop.
+export function startProblems(plan, recs) {
+  const out = [];
+  const seen = new Set();
+  for (const s of plan.steps) {
+    if (s.kind !== 'query') continue;
+    const pr = seen.has(s.statement)
+      ? (s.after_stop ? `${s.id}: after_stop on a rung that follows an earlier ${s.statement} rung of this plan` : null)
+      : afterStopProblem(recs, s, { maxRowsIn: maxRowsInOf(plan, s), factor: factorOf(plan) });
+    if (s.rows_in !== undefined || s.after_stop) seen.add(s.statement);
+    if (pr) out.push(pr);
+    const cf = clearFloorProblem(recs, s);
+    if (cf) out.push(cf);
+  }
+  return out;
+}
+
 function rows_inHistory(ledger, step) {
   if (step.kind !== 'query' || step.rows_in === undefined) return { prev: null, all: [] };
   const all = rungs(ledger, step.statement);
@@ -546,13 +617,7 @@ export function dryRunReport(planFile, { showSql = false, ledgerDir = null } = {
     const known = new Set([...recs, ...attempts].map((r) => String(r.step).toLowerCase()));
     const hit = plan.steps.filter((s) => known.has(s.id.toLowerCase())).map((s) => s.id);
     if (hit.length) problems.push(`step id(s) already in the ledger: ${hit.join(', ')}`);
-    const seen = new Set();
-    for (const s of plan.steps) {
-      if (s.kind !== 'query' || s.rows_in === undefined) continue;
-      const pr = seen.has(s.statement) ? (s.after_stop ? `${s.id}: after_stop on a rung that follows an earlier ${s.statement} rung of this plan` : null) : afterStopProblem(recs, s);
-      seen.add(s.statement);
-      if (pr) problems.push(pr);
-    }
+    problems.push(...startProblems(plan, recs));
   }
   const miss = missingInputs(plan);
   L.push(`d1m dry-run — plan ${plan.plan} (sha256 ${sha256(fs.readFileSync(planFile))})`);
@@ -607,13 +672,13 @@ export function dryRunReport(planFile, { showSql = false, ledgerDir = null } = {
 }
 
 // The projection `run` will compute before the step's call, from this ledger: the previous rung is the latest ledger rung
-// of the statement, unless this plan has an earlier rung of it (then its ratio is only known at run time). rows_in from a
-// pick is shown as the range the pick allows (each month in the window → rows_in in [2 × low, 2 × high]).
+// of the statement, unless this plan has an earlier rung of it (then its ratio is only known at run time; the preview
+// also shows the projection if that ratio equals the latest one measured — MA-DEC-D1TOOL.DAY2B). H-4: the projection
+// ratio is at least the floor (a stopped rung's ratio not cleared). rows_in from a pick is shown as the range the pick
+// allows (each month in the window → rows_in in [2 × low, 2 × high]). H-2: an after_stop rung shows its size bound.
 function projectionPreview(plan, s, recs, inPlan, values) {
   const b = resolveVal(s.budget, values);
-  if (inPlan.has(s.statement)) return `ratio of ${inPlan.get(s.statement).at(-1)} (measured earlier in this run) × rows_in — known at run time; budget ${isInt(b) ? b.toLocaleString('en-US') : '?'}`;
-  const prev = rungs(recs, s.statement).at(-1) ?? null;
-  if (!prev) return `budget ${isInt(b) ? b.toLocaleString('en-US') : '?'} (no previous rung in the ledger)`;
+  const B = isInt(b) ? b.toLocaleString('en-US') : '?';
   let lo, hi;
   const ri = isRef(s.rows_in) ? resolveRef(s.rows_in, values) : s.rows_in;
   if (isInt(ri)) lo = hi = ri;
@@ -621,12 +686,33 @@ function projectionPreview(plan, s, recs, inPlan, values) {
     const pk = plan.steps.find((x) => x.pick && x.pick.name === s.rows_in.$.split('.')[0]);
     if (pk && s.rows_in.$ === `${pk.pick.name}.rows_in`) { lo = 2 * pk.pick.window[0]; hi = Math.min(2 * pk.pick.window[1], pk.pick.max_rows_in ?? Infinity); }
   }
-  const tag = `${prev.step} ratio ${prev.ratio.toFixed(4)}${prev.stop ? ' (stopped rung)' : ''}`;
-  if (lo === undefined) return `${tag} × rows_in (known at run time); budget ${isInt(b) ? b.toLocaleString('en-US') : '?'}`;
-  const [pl, ph] = [Math.ceil(prev.ratio * lo), Math.ceil(prev.ratio * hi)];
+  const all = rungs(recs, s.statement);
+  const prev = all.at(-1) ?? null;
+  const fl = floorOf(recs, s);
+  if (inPlan.has(s.statement)) {
+    // assume the earlier rung of this plan measures the latest ratio in the ledger (or the floor, if higher)
+    const base = prev && fl && fl.ratio > prev.ratio ? fl : prev;
+    const head = `ratio of ${inPlan.get(s.statement).at(-1)} (measured earlier in this run) × rows_in — known at run time`;
+    if (!base || lo === undefined) return `${head}; budget ${B}`;
+    const ph = Math.ceil(base.ratio * hi);
+    return `${head}; if it equals ${base.step}'s ${base.ratio.toFixed(4)}${base === fl && fl !== prev ? ' (floor)' : ''}: × rows_in ${lo === hi ? lo : `${lo}…${hi}`} = ${lo === hi ? '' : `${Math.ceil(base.ratio * lo).toLocaleString('en-US')}…`}${ph.toLocaleString('en-US')} ${isInt(b) ? (ph <= b ? '≤' : '>') : ''} budget ${B} → ${isInt(b) && ph <= b ? 'runs' : 'STOPS before the call'}`;
+  }
+  if (!prev) return `budget ${B} (no previous rung in the ledger)`;
+  const useFloor = fl && fl.ratio > prev.ratio;
+  const r = useFloor ? fl : prev;
+  const tag = useFloor ? `floor: ${fl.step} ratio ${fl.ratio.toFixed(4)} (stopped rung; previous rung ${prev.step} ${prev.ratio.toFixed(4)} is lower)` : `${prev.step} ratio ${prev.ratio.toFixed(4)}${prev.stop ? ' (stopped rung)' : ''}`;
+  if (lo === undefined) return `${tag} × rows_in (known at run time); budget ${B}`;
+  const [pl, ph] = [Math.ceil(r.ratio * lo), Math.ceil(r.ratio * hi)];
   const range = lo === hi ? `${tag} × rows_in ${lo} = ${pl.toLocaleString('en-US')}` : `${tag} × rows_in ${lo}…${hi} = ${pl.toLocaleString('en-US')}…${ph.toLocaleString('en-US')}`;
-  const ok = isInt(b) && ph <= b && hi <= ROWS_IN_STEP_MAX * prev.rows_in;
-  return `${range} ${isInt(b) ? (ph <= b ? '≤' : '>') : ''} budget ${isInt(b) ? b.toLocaleString('en-US') : '?'}; rows_in ≤ 10 × ${prev.rows_in} ${hi <= ROWS_IN_STEP_MAX * prev.rows_in ? 'ok' : 'NO'} → ${ok ? 'runs' : 'STOPS before the call'}`;
+  const tenOk = hi <= ROWS_IN_STEP_MAX * prev.rows_in;
+  let sizeTxt = '', sizeOk = true;
+  if (s.after_stop && prev.stop) {
+    const f = factorOf(plan);
+    sizeOk = hi <= prev.rows_in * f;
+    sizeTxt = `; after_stop size: rows_in ≤ ${f} × ${prev.rows_in} = ${Math.floor(prev.rows_in * f)} ${sizeOk ? 'ok' : 'NO'}`;
+  }
+  const ok = isInt(b) && ph <= b && tenOk && sizeOk;
+  return `${range} ${isInt(b) ? (ph <= b ? '≤' : '>') : ''} budget ${B}; rows_in ≤ 10 × ${prev.rows_in} ${tenOk ? 'ok' : 'NO'}${sizeTxt} → ${ok ? 'runs' : 'STOPS before the call'}`;
 }
 
 // ---------- CLI ----------
