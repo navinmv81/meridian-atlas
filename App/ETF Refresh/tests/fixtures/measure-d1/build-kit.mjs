@@ -109,6 +109,30 @@ FROM (SELECT CASE WHEN cusip IS NULL OR cusip IN ('', '000000000') THEN 1 ELSE 0
       WHERE series_id = ?1 AND report_month = ?2
       GROUP BY nc, k)`;
 
+// MA-DEC-D1TOOL.DAY2C 2a: coverage of a size limit — for each series' newest SERVED header (the same nh CTE as
+// size-distribution, byte for byte), the number of series with holdings ≤ 500, 550, 600, 650, 700 and 1,000, and every
+// series with 450–750 holdings, with its ticker(s) from etf_master (joined by series_id; '?' if etf_master has none).
+// One read of fund_snapshot_monthly plus one status-index probe per header (as D2-size, 1,740 rows) and one read of
+// etf_master (grouped once, then joined); one row.
+const NH_CTE = SIZE_DISTRIBUTION_SQL.slice(0, SIZE_DISTRIBUTION_SQL.indexOf('\nb AS ('));
+export const COVERAGE_SQL = `${NH_CTE}
+tk AS (
+  SELECT series_id, GROUP_CONCAT(ticker, '/') AS tickers
+  FROM etf_master
+  WHERE series_id IS NOT NULL
+  GROUP BY series_id)
+SELECT COUNT(*) AS series,
+       SUM(CASE WHEN nh.holdings_count IS NULL THEN 1 ELSE 0 END) AS unknown_holdings,
+       SUM(CASE WHEN nh.holdings_count <= 500 THEN 1 ELSE 0 END) AS le_500,
+       SUM(CASE WHEN nh.holdings_count <= 550 THEN 1 ELSE 0 END) AS le_550,
+       SUM(CASE WHEN nh.holdings_count <= 600 THEN 1 ELSE 0 END) AS le_600,
+       SUM(CASE WHEN nh.holdings_count <= 650 THEN 1 ELSE 0 END) AS le_650,
+       SUM(CASE WHEN nh.holdings_count <= 700 THEN 1 ELSE 0 END) AS le_700,
+       SUM(CASE WHEN nh.holdings_count <= 1000 THEN 1 ELSE 0 END) AS le_1000,
+       SUM(CASE WHEN nh.holdings_count BETWEEN 450 AND 750 THEN 1 ELSE 0 END) AS n_450_750,
+       GROUP_CONCAT(CASE WHEN nh.holdings_count BETWEEN 450 AND 750 THEN COALESCE(tk.tickers, '?') || ' ' || nh.series_id || ' ' || nh.report_month || ' ' || nh.holdings_count END, ';') AS series_450_750
+FROM nh LEFT JOIN tk ON tk.series_id = nh.series_id`;
+
 function rungs() {
   const R = [];
   const changes = (step, f, budget, note) => R.push({ step, statement: 'changes', params: [f.series, f.months[0], f.months[1], LIM1, CAP, PLIM1, PCAP], fund: f, budget, note });
@@ -192,6 +216,8 @@ export async function buildKit() {
     // 3c: the route's own month pick with the header's series and holdings_count added (one exact, checked substitution),
     // so the tool's pick can confirm the same-size fund's two newest served months are both 1,000–1,500 holdings
     'resolve-size': sub(I.COMPLETE_MONTHS_SQL, 'SELECT s.report_month FROM fund_snapshot_monthly s', 'SELECT s.series_id, s.report_month, s.holdings_count FROM fund_snapshot_monthly s'),
+    // MA-DEC-D1TOOL.DAY2C 2a: coverage counts at 500–1,000 and the 450–750 list with tickers
+    coverage: COVERAGE_SQL,
   };
   const ladder = rungs().map((r) => {
     const statement = r.step.endsWith('-h1-inlined') ? 'changes-h1-inlined' : r.step.endsWith('-h2-notin') ? 'changes-h2-notin' : r.statement;
@@ -282,6 +308,7 @@ function readme(statements, ladder) {
     'size-distribution': 'day 2 (3a): series per holdings band of each series\' newest served header, running totals, and the 3,500–6,000 candidate list',
     composition: 'day 2 (3b): one fund-month\'s composition (no-CUSIP kinds, distinct and duplicate CUSIPs, largest same-name no-CUSIP group), bind (series, month)',
     'resolve-size': 'day 2 (3c): the route\'s month pick plus series and holdings_count, bind (series, 2) — the tool\'s pick confirms the size',
+    coverage: 'day 2c (2a): each series\' newest served header (size-distribution\'s nh CTE) — series with ≤ 500, 550, 600, 650, 700 and 1,000 holdings, and every 450–750 series with its etf_master ticker(s); one row',
   };
   for (const n of Object.keys(statements)) L.push(`| \`statements/${n}.sql\` | ${what[n]} |`);
   L.push('', '## Step R — served months (header rows only)', '', '| Step | File | Fund | Status | Source |', '|---|---|---|---|---|');

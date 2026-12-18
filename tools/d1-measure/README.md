@@ -42,11 +42,17 @@ re-run guard, the day cap and every projection see every earlier run.
   refused before any call (H-2). After a stop the stopped ratio is a **floor**: every later rung of the statement is
   projected from max(previous rung's ratio, floor) until a step's `"clear_floor": { "step": "<stopped rung>", "reason":
   "…" }` names that rung (H-4).
-- **Stops after each call:** wrangler or D1 error; any write; rows_read > 2 × budget; ratio > 1.5 × previous rung; a step's
+- **Stops after each call:** wrangler or D1 error; any write; rows_read > 2 × budget; ratio > 1.5 × previous rung (or the
+  step's `max_ratio_rise`, see below); a step's
   `stop_at_rows_read`; M-S1 plan rules (plan's allowlist, Bloom notes ignored; a scan of an alias counts as a scan of the
   table the statement gives it, e.g. `SCAN h` = `SCAN fund_holdings_monthly` in Exposure; quoted, schema-qualified and
   comma-joined names are read too, N-3; forbid entries, aliases and their tables match ignoring case, H-6) and baseline trees (a sha stop
   says whether it was Bloom-only); months that moved.
+- **Ratio tolerance (DAY2C):** a ladder rung (a query step with `rows_in`, not a pick or month look-up, not `largest`) may
+  declare `"max_ratio_rise": <1.5…3.0>`; it replaces 1.5 in that step's ratio stop only, and is recorded in its ledger line
+  and the summary (every line records the value used, 1.5 by default). A value outside 1.5–3.0 is refused before any call.
+  Every other stop and gate is unchanged (rows_read > 2 × budget, errors, writes, M-S1, projection ≤ budget, after_stop and
+  the floor, and the `largest` gate's 1.5× history check).
 - **Plan files** are strict: a field the tool does not know is refused; step ids must differ ignoring case; when a
   statement has more than one ladder rung (a query step that is not a pick or a month look-up), every rung needs `rows_in`.
 - **Ledger** (`ledger.jsonl`, `attempts.jsonl`, `out/`, `summary-<run>.json`) must be outside the repo (checked on the
@@ -66,6 +72,11 @@ re-run guard, the day cap and every projection see every earlier run.
   the plan note), `D2b-R-ONEQ` (budget 100), `D2b-C3s-changes` (`after_stop` on C3-changes, `after_stop_max_factor` 1.2122
   → rows_in ≤ 3,000), then C3 overlap, compare-fund, compare-pair on EEM. Dry-run it against
   `test/fixtures/day2-ledger` (day-1 + day-2 ledger lines, verbatim from the two reports).
+- `plans/day2c.json` — runnable (MA-DEC-D1TOOL.DAY2C): all four tabs on IVV/VOO (S&P 500) plus coverage at 500–1,000.
+  `D2c-coverage` (`coverage`: series ≤ 500/550/600/650/700/1,000 holdings and the 450–750 list with etf_master tickers),
+  `D2c-R-IVV`/`D2c-R-VOO` (`resolve-size`, window 450–750), compare-fund IVV then VOO, compare-pair and overlap IVV vs VOO,
+  Changes IVV (`after_stop` on `D2b-C3s-changes`) then VOO; `max_ratio_rise` 3.0 on every rung. Dry-run it against
+  `test/fixtures/day2c-ledger` (day-1, day-2 and v7 ledger lines; byte-identical to the real ledger after v7).
 - `plans/exposure.json` — draft (`runnable: false`) with its inputs listed; not runnable until filled.
 
 ## Tests

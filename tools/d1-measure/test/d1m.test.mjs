@@ -1325,3 +1325,208 @@ test('day2b.json: end to end on canned answers over the day-2 ledger (2 reads pe
   assert.match(r2.err, /D2b-R-ONEQ: pick same: no series in \[1000,1500\] with two months/);
   assert.equal(out.calls().length, 6);
 });
+
+// =====================================================================================================================
+// MA-DEC-D1TOOL.DAY2C item 1: max_ratio_rise — a plan-declared ratio tolerance (1.5 to 3.0) replacing 1.5 for one step
+// =====================================================================================================================
+test('DAY2C max_ratio_rise: validation — a number from 1.5 to 3.0, on a ladder rung only, never on a largest rung', () => {
+  for (const ok of [1.5, 2, 2.75, 3, 3.0]) validatePlan(basePlan([changesStep('A', 3000, 51, { max_ratio_rise: ok })]));
+  for (const bad of [1.49, 3.01, 0, -2, 1, 10, Infinity, null, '2', true, [2]]) {
+    assert.throws(() => validatePlan(basePlan([changesStep('A', 3000, 51, { max_ratio_rise: bad })])), /A max_ratio_rise must be a number from 1\.5 to 3/, String(bad));
+  }
+  // not on a step without rows_in, a pick, a month look-up or an explain step
+  assert.throws(() => validatePlan(basePlan([{ id: 'B', kind: 'query', statement: 'changes', params: [], budget: 1, max_ratio_rise: 2 }])), /B: max_ratio_rise applies to a ladder rung/);
+  assert.throws(() => validatePlan(basePlan([{ id: 'R', kind: 'query', statement: 'resolve-size', params: ['S', 2], budget: 100, rows_in: 5, pick: { name: 'p', window: [1, 2], target_rows_in: 2 }, max_ratio_rise: 2 }])), /R: max_ratio_rise applies to a ladder rung/);
+  assert.throws(() => validatePlan(basePlan([{ id: 'M', kind: 'query', statement: 'resolve-months', params: ['S', 2], budget: 100, rows_in: 5, months_as: 'm', max_ratio_rise: 2 }])), /M: max_ratio_rise applies to a ladder rung/);
+  assert.throws(() => validatePlan(basePlan([{ id: 'E', kind: 'explain', statement: 'changes', params: [], budget: 0, max_ratio_rise: 2 }])), /E: max_ratio_rise applies to a ladder rung/);
+  assert.throws(() => validatePlan(basePlan([changesStep('L', 3000, 51, { largest: true, max_ratio_rise: 2 })])), /L: max_ratio_rise may not be set on a largest rung/);
+  // the CLI refuses such a plan before any call
+  const s = sandbox({ responses: [d1([], 1)] });
+  const r = s.run(s.plan(basePlan([changesStep('A', 3000, 51, { max_ratio_rise: 3.5 })])));
+  assert.equal(r.code, 2);
+  assert.match(r.err, /REFUSED: plan: step A max_ratio_rise must be a number from 1\.5 to 3/);
+  assert.equal(s.calls().length, 0);
+});
+
+test('DAY2C max_ratio_rise: a 2.5× rise passes under 3.0 and is recorded; a 3.2× rise stops; without the field 1.5 still applies', () => {
+  // C1 ratio 2.0 → C2 ratio 5.0 (2.5×) → C3 ratio 16.0 (3.2×)
+  const s = sandbox({ responses: [d1([], 102), d1([], 2500), d1([], 2475 * 16)] });
+  const r = s.run(s.plan(basePlan([changesStep('C1', 3000, 51), changesStep('C2', 30000, 500, { max_ratio_rise: 3 }), changesStep('C3', 150000, 2475, { max_ratio_rise: 3 })])));
+  assert.equal(r.code, 3);
+  assert.match(r.err, /STOP: C3: ratio 16\.0000 rose > 3× from C2 \(5\.0000\) \(max_ratio_rise declared by the plan\)/);
+  assert.equal(s.calls().length, 3);
+  const recs = s.ledgerRecs();
+  assert.deepEqual(recs.map((x) => [x.step, x.max_ratio_rise, x.stop === null]), [['C1', 1.5, true], ['C2', 3, true], ['C3', 3, false]]);
+  assert.deepEqual(s.summary().steps.map((x) => x.max_ratio_rise), [1.5, 3, 3]);
+  // the same 2.5× rise with no max_ratio_rise stops at 1.5× (default unchanged, message unchanged)
+  const d = sandbox({ responses: [d1([], 102), d1([], 2500)] });
+  const r2 = d.run(d.plan(basePlan([changesStep('C1', 3000, 51), changesStep('C2', 30000, 500)])));
+  assert.equal(r2.code, 3);
+  assert.match(r2.err, /STOP: C2: ratio 5\.0000 rose > 1\.5× from C1 \(2\.0000\)$/m);
+  assert.equal(d.ledgerRecs()[1].max_ratio_rise, 1.5);
+  // exactly 3.0× is not a rise above the tolerance
+  const e = sandbox({ responses: [d1([], 102), d1([], 3000)] });
+  assert.equal(e.run(e.plan(basePlan([changesStep('C1', 3000, 51), changesStep('C2', 30000, 500, { max_ratio_rise: 3 })]))).code, 0);
+});
+
+test('DAY2C max_ratio_rise: every other stop is unchanged — rows_read > 2 × budget, projection > budget, writes, errors, after_stop; the largest gate keeps 1.5', () => {
+  // ratio 5.0 is inside 3 × 2.0, but 2,500 > 2 × budget 1,000 → stop
+  const o = sandbox({ responses: [d1([], 102), d1([], 2500)] });
+  const r = o.run(o.plan(basePlan([changesStep('C1', 3000, 51), changesStep('C2', 1000, 500, { max_ratio_rise: 3 })])));
+  assert.equal(r.code, 3);
+  assert.match(r.err, /STOP: C2: rows_read 2500 > 2 × budget 1000$/m);
+  // the projection gate still stops before the call (2.0 × 500 = 1,000 > 900)
+  const p = sandbox({ responses: [d1([], 102), d1([], 1)] });
+  assert.match(p.run(p.plan(basePlan([changesStep('C1', 3000, 51), changesStep('C2', 900, 500, { max_ratio_rise: 3 })]))).err, /C2: projection 1000 \(C1 ratio 2\.0000 × rows_in 500\) > budget 900/);
+  assert.equal(p.calls().length, 1);
+  // a write still stops
+  const w = sandbox({ responses: [d1([], 10, { rows_written: 1 })] });
+  assert.match(w.run(w.plan(basePlan([changesStep('C1', 3000, 51, { max_ratio_rise: 3 })]))).err, /rows_written 1/);
+  // a D1 error still stops
+  const x = sandbox({ responses: [{ json: [{ success: false, error: 'boom' }] }] });
+  assert.match(x.run(x.plan(basePlan([changesStep('C1', 3000, 51, { max_ratio_rise: 3 })]))).err, /D1 error/);
+  // after a stop, max_ratio_rise does not replace after_stop
+  const a = withDay1(sandbox({ responses: [d1([], 1)] }));
+  const ra = a.run(a.plan(basePlan([changesStep('C3s', 150000, 2000, { max_ratio_rise: 3 })])));
+  assert.equal(ra.code, 2);
+  assert.match(ra.err, /a later rung needs "after_stop"/);
+  assert.equal(a.calls().length, 0);
+  // the largest gate's history check still uses RATIO_RISE_MAX (1.5); only the post-call ratio stop reads the step's value
+  const src = fs.readFileSync(D1M, 'utf8');
+  assert.match(src, /const held = \(k\) => k >= 1 && h\[k\]\.ratio <= RATIO_RISE_MAX \* h\[k - 1\]\.ratio;/);
+  assert.match(src, /const rise = ratioRiseOf\(step\);/);
+  assert.equal((src.match(/RATIO_RISE_MAX \*/g) || []).length, 1, 'RATIO_RISE_MAX multiplies only in the largest gate');
+});
+
+// =====================================================================================================================
+// MA-DEC-D1TOOL.DAY2C item 2: plans/day2c.json — IVV/VOO on all four tabs + coverage
+// =====================================================================================================================
+const DAY2C_LEDGER = path.join(HERE, 'fixtures/day2c-ledger');   // day-1 + day-2 lines (day2-ledger) + v7 stop report §10 lines 24–30
+const day2c = path.join(TOOL, 'plans/day2c.json');
+const withDay2c = (s) => { fs.mkdirSync(s.ledger, { recursive: true }); fs.copyFileSync(path.join(DAY2C_LEDGER, 'ledger.jsonl'), path.join(s.ledger, 'ledger.jsonl')); return s; };
+const FRI = '2026-12-18T08:00:00Z';
+
+test('day2c fixture ledger: the day2b fixture verbatim, then the seven v7 lines of the stop report §10; its sha256 is the real ledger\'s after v7', () => {
+  const d2 = fs.readFileSync(path.join(DAY2_LEDGER, 'ledger.jsonl'), 'utf8');
+  const d2c = fs.readFileSync(path.join(DAY2C_LEDGER, 'ledger.jsonl'), 'utf8');
+  assert.ok(d2c.startsWith(d2));
+  const tail = d2c.slice(d2.length).trim().split('\n');
+  assert.equal(tail.length, 7);
+  const rep = fs.readFileSync(path.join(REPO, 'claude/packets/MA-DEC-DIFF.MEASURE_Report_v7stop.md'), 'utf8');
+  for (const l of tail) assert.ok(rep.includes(`\n${l}\n`), 'line is verbatim in the v7 stop report');
+  assert.deepEqual(tail.map((l) => JSON.parse(l)).map((x) => [x.step, x.rows_read]).at(-1), ['D2b-C3s-changes', 119192]);
+  // the v7 report §2 gives the real ledger's sha256 after the run (30 lines): the fixture is byte-identical to it
+  assert.equal(sha256(d2c), '612d45521ba5aac0fa87466bbcebc726c510c4439676735f6132f7710b176b98');
+  assert.ok(rep.includes('sha256 `612d45521ba5aac0fa87466bbcebc726c510c4439676735f6132f7710b176b98`'));
+});
+
+test('day2c.json: runnable; coverage → R-IVV, R-VOO → compare-fund IVV, VOO → compare-pair → overlap → Changes IVV, VOO; budgets as the Control; no other step', () => {
+  const p = JSON.parse(fs.readFileSync(day2c, 'utf8'));
+  const b = JSON.parse(fs.readFileSync(day2b, 'utf8'));
+  assert.deepEqual([p.plan, p.runnable, p.ledger, p.day_cap_rows, p.after_stop_max_factor], ['day2c', true, LEDGER_DIR, 1000000, undefined]);
+  assert.deepEqual([p.kit, p.m_s1, p.d1_today_max_rows_read, p.inputs], [b.kit, b.m_s1, b.d1_today_max_rows_read, {}]);
+  assert.deepEqual(p.steps.map((x) => [x.id, x.statement, x.budget]), [
+    ['D2c-coverage', 'coverage', 2500], ['D2c-R-IVV', 'resolve-size', 100], ['D2c-R-VOO', 'resolve-size', 100],
+    ['D2c-compare-fund-IVV', 'compare-fund', 30000], ['D2c-compare-fund-VOO', 'compare-fund', 30000],
+    ['D2c-compare-pair-IVV-VOO', 'compare-pair', 60000], ['D2c-overlap-IVV-VOO', 'overlap', 100000],
+    ['D2c-changes-IVV', 'changes', 100000], ['D2c-changes-VOO', 'changes', 100000]]);
+  assert.equal(p.steps.reduce((a, x) => a + x.budget, 0), 422700);
+  assert.deepEqual(p.steps[0].params, []);
+  // R: IVV S000004310 and VOO S000002839, two newest served months, window [450, 750]
+  assert.deepEqual(p.steps.slice(1, 3).map((x) => [x.params, x.pick.name, x.pick.window, x.pick.max_rows_in]), [[['S000004310', 2], 'ivv', [450, 750], undefined], [['S000002839', 2], 'voo', [450, 750], undefined]]);
+  // every rung has max_ratio_rise 3.0; coverage and R have none
+  assert.deepEqual(p.steps.map((x) => x.max_ratio_rise ?? null), [null, null, null, 3, 3, 3, 3, 3, 3]);
+  // params: newest month of each fund; Changes the fund's two newest months
+  const r = (x) => ({ $: x });
+  assert.deepEqual(p.steps[3].params, [r('ivv.series_id'), r('ivv.months.0'), 20001, 20000]);
+  assert.deepEqual(p.steps[4].params, [r('voo.series_id'), r('voo.months.0'), 20001, 20000]);
+  for (const i of [5, 6]) assert.deepEqual(p.steps[i].params, [r('ivv.series_id'), r('ivv.months.0'), r('voo.series_id'), r('voo.months.0'), 20001, 20000, 40001, 40000]);
+  assert.deepEqual(p.steps[7].params, [r('ivv.series_id'), r('ivv.months.0'), r('ivv.months.1'), 20001, 20000, 40001, 40000]);
+  assert.deepEqual(p.steps[8].params, [r('voo.series_id'), r('voo.months.0'), r('voo.months.1'), 20001, 20000, 40001, 40000]);
+  assert.deepEqual(p.steps.map((x) => x.rows_in ?? null), [null, null, null, 507, 519, 1026, 1026, r('ivv.rows_in'), r('voo.rows_in')]);
+  // after_stop only on Changes IVV, naming the latest stopped changes rung; Changes VOO follows a rung of this run
+  assert.deepEqual(p.steps.filter((x) => x.after_stop).map((x) => [x.id, x.after_stop.step]), [['D2c-changes-IVV', 'D2b-C3s-changes']]);
+  // no other step: no C4, C5, Exposure, composition or size step; no rung above ≈ 1,100 rows per side
+  assert.ok(!p.steps.some((x) => /exposure|composition|size-distribution/.test(x.statement) || /C4|C5/.test(x.id)));
+  assert.ok(p.steps.slice(1, 3).every((x) => x.pick.window[1] <= 1100));
+  for (const x of p.steps) assert.ok(/^D2c-/.test(x.id));
+  validatePlan(JSON.parse(fs.readFileSync(day2c, 'utf8')));
+  // no id used before (ledger, or any earlier plan), ignoring case
+  const used = new Set(fs.readFileSync(path.join(DAY2C_LEDGER, 'ledger.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l).step.toLowerCase()));
+  for (const f of ['day1.json', 'day2.json', 'day2b.json', 'exposure.json']) for (const x of JSON.parse(fs.readFileSync(path.join(TOOL, 'plans', f), 'utf8')).steps) used.add(x.id.toLowerCase());
+  assert.ok(p.steps.every((x) => !used.has(x.id.toLowerCase())));
+});
+
+test('day2c.json: dry-run against the day2c fixture ledger — no collision, after_stop ok, every projection ≤ its budget, planned maximum 422,700', () => {
+  const res = dryRunCli(day2c, DAY2C_LEDGER);
+  assert.equal(res.status, 0, res.stderr);
+  const out = res.stdout;
+  assert.match(out, /runnable: yes/);
+  assert.match(out, /day2c-ledger — 30 record\(s\); step-id collisions: none; after_stop: ok/);
+  assert.match(out, /D2c-compare-fund-IVV .*\n.*\n.*\n    projection: C2-compare-fund ratio 13\.1008 × rows_in 507 = 6,643 ≤ budget 30,000; rows_in ≤ 10 × 248 ok → runs/);
+  assert.match(out, /D2c-compare-fund-VOO .*\n.*\n.*\n    projection: ratio of D2c-compare-fund-IVV \(measured earlier in this run\) × rows_in — known at run time; if it equals C2-compare-fund's 13\.1008: × rows_in 519 = 6,800 ≤ budget 30,000 → runs/);
+  assert.match(out, /D2c-compare-pair-IVV-VOO .*\n.*\n.*\n    projection: C2-compare-pair ratio 8\.1030 × rows_in 1026 = 8,314 ≤ budget 60,000; rows_in ≤ 10 × 495 ok → runs/);
+  assert.match(out, /D2c-overlap-IVV-VOO .*\n.*\n.*\n    projection: C2-overlap ratio 22\.8848 × rows_in 1026 = 23,480 ≤ budget 100,000; rows_in ≤ 10 × 495 ok → runs/);
+  assert.match(out, /D2c-changes-IVV .*\n.*\n.*after_stop D2b-C3s-changes .*\n    projection: D2b-C3s-changes ratio 58\.1708 \(stopped rung\) × rows_in 900…1500 = 52,354…87,257 ≤ budget 100,000; rows_in ≤ 10 × 2049 ok; after_stop size: rows_in ≤ 1\.25 × 2049 = 2561 ok → runs/);
+  assert.match(out, /D2c-changes-VOO .*\n.*\n.*\n    projection: ratio of D2c-changes-IVV \(measured earlier in this run\) × rows_in — known at run time; if it equals D2b-C3s-changes's 58\.1708: × rows_in 900…1500 = 52,354…87,257 ≤ budget 100,000 → runs/);
+  assert.equal((out.match(/→ runs/g) || []).length, 6);
+  assert.ok(!/STOPS before the call/.test(out));
+  assert.equal((out.match(/max_ratio_rise 3 \(ratio stop at > 3× the previous rung, not 1\.5×\)/g) || []).length, 6);
+  assert.match(out, /planned maximum \(every step at budget\): 422,700 rows ≤ day cap 1,000,000/);
+  // with today's 122,782 (v7) the day stays under the cap: 545,482
+  const fri = fs.readFileSync(path.join(DAY2C_LEDGER, 'ledger.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x.t_start.startsWith('2026-12-18'));
+  assert.equal(fri.reduce((a, x) => a + x.rows_read, 0), 122782);
+  assert.ok(122782 + 422700 <= 1000000);
+  // after_stop on Changes VOO too would be refused (it follows a rung of this run)
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'd1m-d2c-'));
+  const q = JSON.parse(fs.readFileSync(day2c, 'utf8'));
+  q.steps[8].after_stop = q.steps[7].after_stop;
+  fs.writeFileSync(path.join(tmp, 'q.json'), JSON.stringify(q));
+  assert.match(dryRunCli(path.join(tmp, 'q.json'), DAY2C_LEDGER).stderr, /D2c-changes-VOO: after_stop on a rung that follows an earlier changes rung of this plan/);
+  // and Changes IVV without after_stop would be refused (the latest changes rung stopped)
+  const n = JSON.parse(fs.readFileSync(day2c, 'utf8'));
+  delete n.steps[7].after_stop;
+  fs.writeFileSync(path.join(tmp, 'n.json'), JSON.stringify(n));
+  assert.match(dryRunCli(path.join(tmp, 'n.json'), DAY2C_LEDGER).stderr, /D2c-changes-IVV: the previous rung of changes, D2b-C3s-changes, stopped/);
+});
+
+test('day2c.json: end to end on canned answers over the day2c ledger — completes; projections and max_ratio_rise recorded; IVV outside 450–750 stops at R-IVV', () => {
+  const asIs = JSON.parse(fs.readFileSync(day2c, 'utf8'));
+  const cov = d1([{ series: 245, unknown_holdings: 0, le_500: 165, le_550: 168, le_600: 170, le_650: 172, le_700: 175, le_1000: 187, n_450_750: 6, series_450_750: 'IVV S000004310 2026-06 507;VOO S000002839 2026-06 519' }], 1800);
+  const size = (s, a, b) => d1([{ series_id: s, report_month: '2026-06', holdings_count: a }, { series_id: s, report_month: '2026-03', holdings_count: b }], 4);
+  const answers = [cov, size('S000004310', 507, 506), size('S000002839', 519, 518),
+    d1([], 507 * 14), d1([], 519 * 15), d1([], 1026 * 9), d1([], 1026 * 25), d1([], 1013 * 60), d1([], 1037 * 62)];
+  const s = withDay2c(sandbox({ responses: answers, now: FRI, d1today: { ok: true, date: '2026-12-18', rowsRead: 200000 } }));
+  const r = s.run(s.plan({ ...asIs, ledger: s.ledger }));
+  assert.equal(r.code, 0, r.err + r.out);
+  assert.equal(s.calls().length, 9);
+  const recs = s.ledgerRecs().slice(30);
+  const by = Object.fromEntries(recs.map((x) => [x.step, x]));
+  assert.deepEqual(Object.keys(by), asIs.steps.map((x) => x.id));
+  assert.ok(recs.every((x) => x.stop === null && x.projection <= x.budget));
+  assert.equal(by['D2c-coverage'].running_total, 122782 + 1800);
+  assert.deepEqual([by['D2c-compare-fund-IVV'].projection, by['D2c-compare-pair-IVV-VOO'].projection, by['D2c-overlap-IVV-VOO'].projection], [6643, 8314, 23480]);
+  assert.equal(by['D2c-compare-fund-VOO'].projection, Math.ceil(14 * 519));
+  // Changes IVV: rows_in from the pick (507 + 506), projection from the stopped rung's ratio, after_stop recorded
+  assert.equal(by['D2c-changes-IVV'].rows_in, 1013);
+  assert.equal(by['D2c-changes-IVV'].projection, Math.ceil(58.17081503172279 * 1013));
+  assert.equal(by['D2c-changes-IVV'].after_stop.step, 'D2b-C3s-changes');
+  // Changes VOO: IVV measured 60 > the 58.17 floor → projection from IVV's ratio; no after_stop
+  assert.equal(by['D2c-changes-VOO'].rows_in, 1037);
+  assert.equal(by['D2c-changes-VOO'].projection, Math.ceil(60 * 1037));
+  assert.equal(by['D2c-changes-VOO'].after_stop, null);
+  assert.deepEqual(recs.map((x) => x.max_ratio_rise), [1.5, 1.5, 1.5, 3, 3, 3, 3, 3, 3]);
+  assert.deepEqual(by['D2c-changes-VOO'].params.slice(0, 3), ['S000002839', '2026-06', '2026-03']);
+  assert.deepEqual(by['D2c-overlap-IVV-VOO'].params.slice(0, 4), ['S000004310', '2026-06', 'S000002839', '2026-06']);
+  // a compare-fund ratio 2.75× C2's (the v7 C2 → ONEQ spread) passes under 3.0; 1.5× would have stopped it
+  const k = withDay2c(sandbox({ responses: [cov, size('S000004310', 507, 506), size('S000002839', 519, 518), d1([], Math.round(507 * 13.1008 * 2.75)), d1([], 1)], now: FRI, d1today: { ok: true, date: '2026-12-18', rowsRead: 200000 } }));
+  const rk = k.run(k.plan({ ...asIs, ledger: k.ledger }));
+  assert.ok(k.ledgerRecs()[33].stop === null, 'compare-fund IVV at 2.75× did not stop');
+  assert.notEqual(rk.code, 2);
+  // IVV's newest served month at 760 → stop at the pick; nothing after it runs
+  const out = withDay2c(sandbox({ responses: [cov, size('S000004310', 760, 506)], now: FRI, d1today: { ok: true, date: '2026-12-18', rowsRead: 200000 } }));
+  const r2 = out.run(out.plan({ ...asIs, ledger: out.ledger }));
+  assert.equal(r2.code, 3);
+  assert.match(r2.err, /D2c-R-IVV: pick ivv: no series in \[450,750\] with two months/);
+  assert.equal(out.calls().length, 2);
+});

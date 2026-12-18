@@ -41,7 +41,7 @@ test('every statement and every rendered rung compiles under D1\'s limits (EXPLA
 
 test('lint: the shipped statements are clean; the H1 and H2 variants carry exactly the construct they test', () => {
   for (const n of ['changes', 'overlap', 'compare-fund', 'compare-pair', 'exposure-stock', 'exposure-one-series', 'exposure-e0-ticker', 'exposure-e0-name', 'r0-pick', 'resolve-months',
-    'size-distribution', 'composition', 'resolve-size']) {
+    'size-distribution', 'composition', 'resolve-size', 'coverage']) {
     assert.deepEqual(lintViolations(statements[n]), [], n);
   }
   const h1 = lintViolations(statements['changes-h1-inlined']);
@@ -255,3 +255,71 @@ test('DAY2: size-distribution uses each series\' newest SERVED header (complete 
   assert.deepEqual(db.prepare(render(statements['resolve-size'], ['S1', 2])).all().map((r) => ({ ...r })), [{ series_id: 'S1', report_month: '2026-03', holdings_count: 400 }]);
   assert.deepEqual(db.prepare(render(statements['resolve-size'], ['S3', 2])).all().map((r) => r.report_month), ['2026-06', '2026-03']);
 });
+
+// ── MA-DEC-D1TOOL.DAY2C item 2a: the coverage statement (counts at 500–1,000 and the 450–750 list with tickers) ───────
+test('DAY2C: coverage is read-only, lint-clean, no subquery in GROUP BY, and uses size-distribution\'s nh CTE byte for byte', () => {
+  const c = statements.coverage;
+  assert.deepEqual(lintViolations(c), []);
+  assert.deepEqual(groupBySubqueries(c), []);
+  assert.ok(shared.checkReadOnlySingle(c, 'query'));
+  assert.ok(compoundTerms(c) <= 5);
+  assert.deepEqual(shared.placeholders(c), [], 'no parameters');
+  const nh = statements['size-distribution'].slice(0, statements['size-distribution'].indexOf('\nb AS ('));
+  assert.ok(nh.startsWith('WITH nh AS (') && nh.endsWith('GROUP BY s.series_id),'));
+  assert.ok(c.startsWith(`${nh}\ntk AS (`), 'the same newest-served-header rule as D2-size');
+  for (const n of [500, 550, 600, 650, 700, 1000]) assert.ok(c.includes(`SUM(CASE WHEN nh.holdings_count <= ${n} THEN 1 ELSE 0 END) AS le_${n},`), String(n));
+  assert.equal((c.match(/BETWEEN 450 AND 750/g) || []).length, 2);
+  assert.match(c, /FROM etf_master\n  WHERE series_id IS NOT NULL\n  GROUP BY series_id\)/);
+});
+
+test('DAY2C: coverage local plan — headers read once with the status-index probe, etf_master scanned once (grouped, then an index), no scan of fund_holdings_monthly', () => {
+  const db = buildFixture(':memory:', { only: [] });
+  const d = db.prepare(`EXPLAIN QUERY PLAN ${statements.coverage}`).all().map((x) => x.detail);
+  assert.ok(d.some((x) => /^SEARCH f EXISTS USING COVERING INDEX idx_holdings_status_series_month/.test(x)), d.join(' | '));
+  assert.ok(!d.some((x) => /^SCAN (f|fund_holdings_monthly)\b/.test(x)), d.join(' | '));
+  assert.equal(d.filter((x) => /^SCAN etf_master\b/.test(x)).length, 1, d.join(' | '));
+  assert.equal(d.filter((x) => /^SCAN s\b/.test(x)).length, 1, d.join(' | '));
+  assert.ok(!d.some((x) => /CORRELATED/.test(x)), d.join(' | '));
+});
+
+test('DAY2C: coverage counts each series\' newest SERVED header at ≤ 500 … ≤ 1,000 and lists every 450–750 series with its ticker(s) (checked against a direct count)', () => {
+  const db = buildFixture(':memory:', { only: [] });
+  db.exec('DELETE FROM etf_master; DELETE FROM fund_snapshot_monthly; DELETE FROM fund_holdings_monthly;');
+  const snap = db.prepare(`INSERT INTO fund_snapshot_monthly (series_id, report_month, ticker, holdings_count) VALUES (?, ?, 'T', ?)`);
+  const hold = db.prepare(`INSERT INTO fund_holdings_monthly (series_id, report_month, ticker, security_name, cusip, weight_pct, snapshot_status) VALUES (?, ?, 'T', 'x', 'c', 1, ?)`);
+  const em = db.prepare(`INSERT INTO etf_master (ticker, name, series_id) VALUES (?, 'n', ?)`);
+  const fund = (s, months, tickers = []) => { for (const [m, n, status] of months) { snap.run(s, m, n); if (status !== 'none') hold.run(s, m, status); } for (const t of tickers) em.run(t, s); };
+  fund('S1', [['2026-06', 449, 'complete']], ['A1']);
+  fund('S2', [['2026-06', 450, 'complete']], ['A2']);                                   // window low edge
+  fund('S3', [['2026-05', 507, 'complete'], ['2026-08', 900, 'none']], ['IVV']);       // newest header not served → 507
+  fund('S4', [['2026-06', 519, 'complete'], ['2026-03', 518, 'complete']], ['VOO', 'VFIAX']);   // two tickers on one series
+  fund('S5', [['2026-06', 550, 'complete']]);                                           // no etf_master row → '?'
+  fund('S6', [['2026-06', 601, 'complete']], ['A6']);
+  fund('S7', [['2026-06', 700, 'complete']], ['A7']);
+  fund('S8', [['2026-06', 750, 'complete']], ['A8']);                                   // window high edge
+  fund('S9', [['2026-06', 751, 'complete']], ['A9']);
+  fund('S10', [['2026-06', 1000, 'complete']], ['A10']);
+  fund('S11', [['2026-06', 1001, 'complete']], ['A11']);
+  fund('S12', [['2026-06', null, 'complete']], ['A12']);                                // unknown size
+  fund('S13', [['2026-06', 500, null]], ['A13']);                                       // NULL-status rows only → not served
+  em.run('ORPHAN', 'S99');                                                              // etf_master row with no header
+  em.run('NOSERIES', null);
+  const r = { ...db.prepare(statements.coverage).get() };
+  const list = r.series_450_750.split(';').sort();
+  delete r.series_450_750;
+  assert.deepEqual(r, { series: 12, unknown_holdings: 1, le_500: 2, le_550: 5, le_600: 5, le_650: 6, le_700: 7, le_1000: 10, n_450_750: 7 });
+  assert.equal(list.length, 7);
+  assert.deepEqual(list.map((x) => x.split(' ').slice(1).join(' ')).sort((x, y) => Number(x.split(' ')[2]) - Number(y.split(' ')[2])), ['S2 2026-06 450', 'S3 2026-05 507', 'S4 2026-06 519', 'S5 2026-06 550', 'S6 2026-06 601', 'S7 2026-06 700', 'S8 2026-06 750']);
+  assert.equal(list.find((x) => / S3 /.test(x)).split(' ')[0], 'IVV');
+  assert.deepEqual(list.find((x) => / S4 /.test(x)).split(' ')[0].split('/').sort(), ['VFIAX', 'VOO']);
+  assert.equal(list.find((x) => / S5 /.test(x)).split(' ')[0], '?');
+  // the counts equal a direct count over size-distribution's own rule on a real-shaped fixture
+  const f = buildFixture(':memory:', { scale: 0.05 });
+  const served = f.prepare(`SELECT s.series_id, MAX(s.report_month) AS m, s.holdings_count AS n FROM fund_snapshot_monthly s
+    WHERE EXISTS (SELECT 1 FROM fund_holdings_monthly h WHERE h.snapshot_status = 'complete' AND h.series_id = s.series_id AND h.report_month = s.report_month) GROUP BY s.series_id`).all();
+  const g = f.prepare(statements.coverage).get();
+  assert.equal(g.series, served.length);
+  for (const n of [500, 550, 600, 650, 700, 1000]) assert.equal(g[`le_${n}`], served.filter((x) => x.n !== null && x.n <= n).length, String(n));
+  assert.equal(g.n_450_750, served.filter((x) => x.n >= 450 && x.n <= 750).length);
+});
+

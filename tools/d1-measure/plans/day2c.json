@@ -1,0 +1,220 @@
+{
+  "plan": "day2c",
+  "description": "MA-DEC-D1TOOL.DAY2C item 2 (DML-1218-3): all four tabs on IVV/VOO (S&P 500, ≈ 510 holdings) and coverage at 500–1,000, to set the size limit that includes the S&P 500 funds (≈ 600; DML-1217-4). Steps: a coverage count; R-IVV, R-VOO (window 450–750); compare-fund IVV then VOO; compare-pair IVV vs VOO; overlap IVV vs VOO; Changes IVV then VOO. No other step: no C4, C5 or Exposure step, no rung above ≈ 1,100 rows per side. New ids D2c-…",
+  "note": "Same ledger as day 1, day 2 and v7 (30 records; the re-run guard, the day cap and every projection see them; today 2026-12-18 already holds 122,782 rows). Planned maximum 422,700 + 122,782 = 545,482 ≤ 1,000,000. max_ratio_rise 3.0 on every rung (DAY2C item 1): v7 showed the cost per row varies by fund up to 2.75× (C2 → ONEQ), and every rung here compares with a different fund (or the other S&P fund); all other stops are unchanged (rows_read > 2 × budget, errors, writes, M-S1, projection ≤ budget, after_stop). rows_in: Changes uses the R pick (a + b of the fund’s two newest served months, exact). compare-fund, compare-pair and overlap use the November sizes (IVV 507, VOO 519; 1,026 for a pair) as literals, because a rows_in can name only one value from a pick (and the dry-run then shows each projection); the R window [450, 750] bounds the true size, so a literal is off by at most 750/507 = 1.48× (< 3.0) — the report recomputes each ratio from the R outputs (newest month’s holdings). after_stop: only D2c-changes-IVV carries it (naming D2b-C3s-changes, the latest stopped changes rung, H-1/H-2). D2c-changes-VOO follows a rung of this run, which the tool forbids to carry after_stop (startProblems); the H-4 floor (D2b-C3s-changes ratio 58.17) still applies to it.",
+  "kit": "App/ETF Refresh/tests/fixtures/measure-d1",
+  "ledger": "/Users/navinkumar/MeridianAtlas-work/d1-measure/ledger",
+  "runnable": true,
+  "inputs": {},
+  "day_cap_rows": 1000000,
+  "d1_today_max_rows_read": 2500000,
+  "m_s1": {
+    "forbid": [
+      "SCAN fund_holdings_monthly",
+      "CORRELATED"
+    ],
+    "inner_scan_allow": [
+      "fits -> x",
+      "fits -> sh",
+      "fits -> ca",
+      "fits -> h",
+      "fits -> pr"
+    ]
+  },
+  "steps": [
+    {
+      "id": "D2c-coverage",
+      "kind": "query",
+      "statement": "coverage",
+      "params": [],
+      "budget": 2500,
+      "note": "2a: for each series’ newest served header (D2-size’s rule, which read 1,740 rows): series with ≤ 500, 550, 600, 650, 700 and 1,000 holdings, and every 450–750 series with its etf_master ticker(s); one row. Budget 2,500 (D2-size 1,740 + one read of etf_master)."
+    },
+    {
+      "id": "D2c-R-IVV",
+      "kind": "query",
+      "statement": "resolve-size",
+      "params": [
+        "S000004310",
+        2
+      ],
+      "budget": 100,
+      "pick": {
+        "name": "ivv",
+        "window": [
+          450,
+          750
+        ],
+        "target_rows_in": 1014
+      },
+      "note": "2b: IVV S000004310 — its two newest served months must both be 450–750 holdings, else the run stops here (no later step). November: latest 2026-03, 507 holdings (UNCONFIRMED for the served months; MA-NOV-DIAG.HEALTH_Report.md:19). Budget 100."
+    },
+    {
+      "id": "D2c-R-VOO",
+      "kind": "query",
+      "statement": "resolve-size",
+      "params": [
+        "S000002839",
+        2
+      ],
+      "budget": 100,
+      "pick": {
+        "name": "voo",
+        "window": [
+          450,
+          750
+        ],
+        "target_rows_in": 1038
+      },
+      "note": "2b: VOO S000002839 — its two newest served months must both be 450–750 holdings, else the run stops here (no later step). November: latest 2026-03, 519 holdings (UNCONFIRMED for the served months; MA-NOV-DIAG.HEALTH_Report.md:19). Budget 100."
+    },
+    {
+      "id": "D2c-compare-fund-IVV",
+      "kind": "query",
+      "statement": "compare-fund",
+      "params": [
+        {
+          "$": "ivv.series_id"
+        },
+        {
+          "$": "ivv.months.0"
+        },
+        20001,
+        20000
+      ],
+      "budget": 30000,
+      "rows_in": 507,
+      "max_ratio_rise": 3,
+      "note": "2c: IVV, newest served month; rows_in 507 (November; the true size is R-IVV’s newest month, 450–750); projection from C2-compare-fund 13.10 × 507 = 6,643"
+    },
+    {
+      "id": "D2c-compare-fund-VOO",
+      "kind": "query",
+      "statement": "compare-fund",
+      "params": [
+        {
+          "$": "voo.series_id"
+        },
+        {
+          "$": "voo.months.0"
+        },
+        20001,
+        20000
+      ],
+      "budget": 30000,
+      "rows_in": 519,
+      "max_ratio_rise": 3,
+      "note": "2c: VOO, newest served month; rows_in 519 (November; true size from R-VOO); projection from D2c-compare-fund-IVV’s ratio"
+    },
+    {
+      "id": "D2c-compare-pair-IVV-VOO",
+      "kind": "query",
+      "statement": "compare-pair",
+      "params": [
+        {
+          "$": "ivv.series_id"
+        },
+        {
+          "$": "ivv.months.0"
+        },
+        {
+          "$": "voo.series_id"
+        },
+        {
+          "$": "voo.months.0"
+        },
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": 60000,
+      "rows_in": 1026,
+      "max_ratio_rise": 3,
+      "note": "2d: IVV vs VOO, newest served month of each; rows_in 1,026 (507 + 519, November); projection from C2-compare-pair 8.10 × 1,026 = 8,314"
+    },
+    {
+      "id": "D2c-overlap-IVV-VOO",
+      "kind": "query",
+      "statement": "overlap",
+      "params": [
+        {
+          "$": "ivv.series_id"
+        },
+        {
+          "$": "ivv.months.0"
+        },
+        {
+          "$": "voo.series_id"
+        },
+        {
+          "$": "voo.months.0"
+        },
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": 100000,
+      "rows_in": 1026,
+      "max_ratio_rise": 3,
+      "note": "2e: IVV vs VOO, newest served months; rows_in 1,026 (507 + 519, November); projection from C2-overlap 22.88 × 1,026 = 23,480"
+    },
+    {
+      "id": "D2c-changes-IVV",
+      "kind": "query",
+      "statement": "changes",
+      "params": [
+        {
+          "$": "ivv.series_id"
+        },
+        {
+          "$": "ivv.months.0"
+        },
+        {
+          "$": "ivv.months.1"
+        },
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": 100000,
+      "rows_in": {
+        "$": "ivv.rows_in"
+      },
+      "max_ratio_rise": 3,
+      "after_stop": {
+        "step": "D2b-C3s-changes",
+        "reason": "DML-1218-3 / DAY2C Control item 2f: Changes on the S&P 500 fund IVV (≈ 1,014 rows in) to cover a size limit of ≈ 600; projection from the stopped rung’s full-path ratio 58.17 (H-4 floor); rows_in ≤ 1.25 × 2,049 (H-2)"
+      },
+      "note": "2f: IVV, its two newest served months; rows_in = a + b from the R-IVV pick (900–1,500), exact; projection 58.17 × rows_in ≈ 59k at 1,014"
+    },
+    {
+      "id": "D2c-changes-VOO",
+      "kind": "query",
+      "statement": "changes",
+      "params": [
+        {
+          "$": "voo.series_id"
+        },
+        {
+          "$": "voo.months.0"
+        },
+        {
+          "$": "voo.months.1"
+        },
+        20001,
+        20000,
+        40001,
+        40000
+      ],
+      "budget": 100000,
+      "rows_in": {
+        "$": "voo.rows_in"
+      },
+      "max_ratio_rise": 3,
+      "note": "2f: VOO, its two newest served months; rows_in = a + b from the R-VOO pick, exact; projection from max(D2c-changes-IVV’s ratio, the 58.17 floor) — no after_stop: it follows a rung of this run (the tool refuses after_stop there)"
+    }
+  ]
+}

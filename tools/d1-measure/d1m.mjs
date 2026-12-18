@@ -31,6 +31,10 @@ const WRANGLER_CWD = path.join(REPO, 'App/ETF Refresh');          // the folder 
 export const DATABASE = 'meridian-etf';
 export const D1_TODAY_URL = 'https://meridian-ops.navinmv1981.workers.dev/api/ops/cf/d1-today';   // anonymous, 0 D1
 const RATIO_RISE_MAX = 1.5, OVER_BUDGET_MAX = 2, ROWS_IN_STEP_MAX = 10;
+// MA-DEC-D1TOOL.DAY2C: a step may declare its own ratio tolerance (max_ratio_rise), from RATIO_RISE_MAX up to this; it
+// replaces RATIO_RISE_MAX for that step's ratio stop only. Every other stop is unchanged.
+export const RATIO_RISE_LIMIT = 3.0;
+export const ratioRiseOf = (step) => step.max_ratio_rise ?? RATIO_RISE_MAX;
 export const WRANGLER_TIMEOUT_MS = 180000;   // one call can block this long; the window gate looks this far ahead (D-6)
 export const TEST_HOOKS = ['D1M_TEST_WRANGLER', 'D1M_TEST_D1_TODAY', 'D1M_TEST_NOW'];
 // MA-DEC-D1TOOL.FIX D-3: the ONE ledger every runnable plan writes to (Main Lane decision; absolute, outside the repo,
@@ -86,7 +90,7 @@ export function blockedWindowAhead(d, ms = WRANGLER_TIMEOUT_MS) {
 const TOP = new Set(['plan', 'description', 'note', 'kit', 'ledger', 'runnable', 'inputs', 'day_cap_rows', 'd1_today_max_rows_read', 'after_stop_max_factor', 'm_s1', 'steps']);
 const MS1 = new Set(['forbid', 'inner_scan_allow', 'correlated_allow']);
 const STEP = new Set(['id', 'kind', 'statement', 'params', 'budget', 'rows_in', 'largest', 'stop_at_rows_read', 'pick', 'months_as',
-  'expect_months', 'baseline_tree', 'baseline_tree_sha256', 'd1_today_max_rows_read', 'after_stop', 'clear_floor', 'note']);
+  'expect_months', 'baseline_tree', 'baseline_tree_sha256', 'd1_today_max_rows_read', 'after_stop', 'clear_floor', 'max_ratio_rise', 'note']);
 const AFTER_STOP = new Set(['step', 'reason']);
 // MA-DEC-D1TOOL.DAY2B H-2 (DAY2.REVIEW B3): an after_stop rung's rows_in may be at most the stopped rung's rows_in × this
 // factor; a plan may declare its own (after_stop_max_factor)
@@ -178,6 +182,13 @@ export function validatePlan(plan) {
       if (typeof s.clear_floor.step !== 'string' || !/^[A-Za-z0-9._-]+$/.test(s.clear_floor.step)) throw new Error(`plan: ${where} clear_floor.step must be a step id`);
       if (typeof s.clear_floor.reason !== 'string' || s.clear_floor.reason.trim().length < 10) throw new Error(`plan: ${where} clear_floor.reason must say why (text)`);
       if (s.kind !== 'query' || s.rows_in === undefined || s.pick !== undefined || s.months_as !== undefined) throw new Error(`plan: ${where}: clear_floor applies to a ladder rung (a query step with rows_in)`);
+    }
+    // MA-DEC-D1TOOL.DAY2C: max_ratio_rise — a plan-declared ratio tolerance for this rung, 1.5 to 3.0 (default 1.5). Only on
+    // a ladder rung (the ratio rule needs rows_in), and not on a "largest" rung (its gate keeps the 1.5× history check).
+    if (s.max_ratio_rise !== undefined) {
+      if (typeof s.max_ratio_rise !== 'number' || !Number.isFinite(s.max_ratio_rise) || s.max_ratio_rise < RATIO_RISE_MAX || s.max_ratio_rise > RATIO_RISE_LIMIT) throw new Error(`plan: ${where} max_ratio_rise must be a number from ${RATIO_RISE_MAX} to ${RATIO_RISE_LIMIT}`);
+      if (s.kind !== 'query' || s.rows_in === undefined || s.pick !== undefined || s.months_as !== undefined) throw new Error(`plan: ${where}: max_ratio_rise applies to a ladder rung (a query step with rows_in)`);
+      if (s.largest) throw new Error(`plan: ${where}: max_ratio_rise may not be set on a largest rung`);
     }
     if (s.pick !== undefined) {
       if (!s.pick || typeof s.pick !== 'object') throw new Error(`plan: ${where} pick must be an object`);
@@ -498,6 +509,7 @@ export async function run(planFile, ledgerDir) {
       const m = res.meta || {};
       const rec = { run_id: runId, plan: plan.plan, test_hooks: hooks, node_env: nodeEnv, wrangler_version: wv, step: step.id, kind: step.kind, statement: step.statement, file: rs.st.file, statement_sha256: rs.st.sha256,
         params: rs.params, sha256: rs.sha256, t_start: t0, t_end: t1, budget, rows_in: rowsIn, projection, projection_basis: basis, after_stop: step.after_stop ?? null,
+        max_ratio_rise: ratioRiseOf(step),
         rows_read: m.rows_read ?? null, rows_written: m.rows_written ?? null, duration_ms: m.duration ?? null, served_by: m.served_by_region ?? null,
         n_results: res.results?.length ?? null, d1_today_rows_read: dt.rowsRead, error: res.error ?? null };
       rec.running_total = spent + (rec.rows_read || 0);
@@ -508,7 +520,8 @@ export async function run(planFile, ledgerDir) {
       else {
         if (m.rows_written > 0 || (m.changes ?? 0) > 0 || m.changed_db === true) stops.push(`rows_written ${m.rows_written} (changes ${m.changes}, changed_db ${m.changed_db}) — a measurement must write nothing`);
         if (m.rows_read > OVER_BUDGET_MAX * budget) stops.push(`rows_read ${m.rows_read} > ${OVER_BUDGET_MAX} × budget ${budget}`);
-        if (hist.prev && rec.ratio > RATIO_RISE_MAX * hist.prev.ratio) stops.push(`ratio ${rec.ratio.toFixed(4)} rose > ${RATIO_RISE_MAX}× from ${hist.prev.step} (${hist.prev.ratio.toFixed(4)})`);
+        const rise = ratioRiseOf(step);   // DAY2C: the step's max_ratio_rise, or 1.5
+        if (hist.prev && rec.ratio > rise * hist.prev.ratio) stops.push(`ratio ${rec.ratio.toFixed(4)} rose > ${rise}× from ${hist.prev.step} (${hist.prev.ratio.toFixed(4)})${step.max_ratio_rise !== undefined ? ' (max_ratio_rise declared by the plan)' : ''}`);
         if (step.stop_at_rows_read !== undefined && m.rows_read >= step.stop_at_rows_read) stops.push(`rows_read ${m.rows_read} ≥ stop_at_rows_read ${step.stop_at_rows_read}`);
         if (step.kind === 'explain') {
           try {
@@ -554,7 +567,7 @@ export async function run(planFile, ledgerDir) {
       }
       rec.stop = stops.length ? stops.join(' | ') : null;
       fs.appendFileSync(LEDGER, `${JSON.stringify(rec)}\n`);
-      summary.steps.push({ step: step.id, rows_read: rec.rows_read, rows_written: rec.rows_written, projection, ratio: rec.ratio ?? null, running_total: rec.running_total, outputs: rec.outputs ?? null, stop: rec.stop });
+      summary.steps.push({ step: step.id, rows_read: rec.rows_read, rows_written: rec.rows_written, projection, ratio: rec.ratio ?? null, max_ratio_rise: rec.max_ratio_rise, running_total: rec.running_total, outputs: rec.outputs ?? null, stop: rec.stop });
       writeSummary();
       say(`  ${step.id}: rows_read ${rec.rows_read} rows_written ${rec.rows_written} duration ${rec.duration_ms} ms running total ${rec.running_total}${rec.ratio !== undefined ? ` ratio ${rec.ratio.toFixed(4)}` : ''}`);
       if (rec.stop) stop(`${step.id}: ${rec.stop}`);
@@ -627,7 +640,7 @@ export function dryRunReport(planFile, { showSql = false, ledgerDir = null } = {
   L.push('gates before every call: CLOUDFLARE_ACCOUNT_ID set · window (not Sunday; not 04:00–05:00, 05:50–07:10, 11:40–12:10, 17:40–18:10, 23:50–00:10Z; not within 180 s before one) · step id not in the ledger · d1-today below the threshold · spent today + budget ≤ day cap · projection ≤ budget · rows_in ≤ 10 × previous rung · largest rung only after two held rungs');
   L.push(`once per run: wrangler --version (npx ${VERSION_ARGV.join(' ')}, local; "unknown" if it cannot be read) · test hooks all or none, recorded with NODE_ENV in every ledger line`);
   if (recs) L.push(`ledger check (read only): ${ledgerDir} — ${recs.length} record(s); step-id collisions: ${problems.some((p) => p.startsWith('step id')) ? 'YES' : 'none'}; after_stop: ${problems.some((p) => !p.startsWith('step id')) ? 'PROBLEM' : 'ok'}`);
-  L.push(`stops after every call: wrangler/D1 error · rows_written > 0 · rows_read > 2 × budget · ratio > 1.5 × previous rung · M-S1 hit (explain; forbid ${JSON.stringify(plan.m_s1.forbid || [])}, aliases resolved from the statement; inner-SCAN allow ${JSON.stringify(plan.m_s1.inner_scan_allow || [])}${plan.m_s1.correlated_allow ? `; CORRELATED allowed over ${JSON.stringify(plan.m_s1.correlated_allow)}` : ''}; Bloom notes ignored) · baseline tree differs · step stop rules`);
+  L.push(`stops after every call: wrangler/D1 error · rows_written > 0 · rows_read > 2 × budget · ratio > 1.5 × previous rung (or the step's max_ratio_rise, 1.5–3.0) · M-S1 hit (explain; forbid ${JSON.stringify(plan.m_s1.forbid || [])}, aliases resolved from the statement; inner-SCAN allow ${JSON.stringify(plan.m_s1.inner_scan_allow || [])}${plan.m_s1.correlated_allow ? `; CORRELATED allowed over ${JSON.stringify(plan.m_s1.correlated_allow)}` : ''}; Bloom notes ignored) · baseline tree differs · step stop rules`);
   L.push('');
   const values = { input: Object.fromEntries(Object.entries(plan.inputs ?? {}).map(([k, v]) => [k, v.value])) };
   const kitRendered = path.join(REPO, plan.kit, 'rendered');
@@ -654,6 +667,7 @@ export function dryRunReport(planFile, { showSql = false, ledgerDir = null } = {
     const g = [`budget ${isInt(b) ? b.toLocaleString('en-US') : `{${s.budget.$}} (unfilled)`}`, `rows_in ${rowsIn}`];
     if (s.kind === 'query' && s.rows_in !== undefined) g.push('projection = previous rung ratio × rows_in (first rung: budget)');
     if (s.after_stop) g.push(`after_stop ${s.after_stop.step} ("${s.after_stop.reason}")`);
+    if (s.max_ratio_rise !== undefined) g.push(`max_ratio_rise ${s.max_ratio_rise} (ratio stop at > ${s.max_ratio_rise}× the previous rung, not 1.5×)`);
     if (s.largest) g.push('LARGEST: only after the ratio held on two rungs in a row');
     if (s.d1_today_max_rows_read !== undefined) g.push(`d1-today < ${s.d1_today_max_rows_read.toLocaleString('en-US')}`);
     if (s.stop_at_rows_read !== undefined) g.push(`stop if rows_read ≥ ${s.stop_at_rows_read}`);
