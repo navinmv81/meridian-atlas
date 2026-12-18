@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { kitFiles, buildKit, render } from './fixtures/measure-d1/build-kit.mjs';
 import * as shared from '../../../tools/d1-measure/render.mjs';
+import { planNodes, mS1 } from '../../../tools/d1-measure/tree.mjs';
 import { compileUnderD1Limits, lintViolations, compoundTerms } from './d1-limits.mjs';
 import { buildFixture, LIVE_SCHEMA } from './fixtures/etf-changes/fixture.mjs';
 import { makeDb as exposureDb } from './fixtures/etf-exposure/fixture.mjs';
@@ -333,3 +334,105 @@ test('DAY2C: coverage counts each series\' newest SERVED header at ≤ 500 … �
   assert.equal(g.n_450_750, served.filter((x) => x.n >= 450 && x.n <= 750).length);
 });
 
+
+// ── MA-DEC-D1TOOL.EXPO item 1a: the pairs counts of Changes, Overlap and Compare pair ─────────────────────────────────
+const PAIRS = [
+  { name: 'changes-pairs', shipped: 'changes', cut: '\nwc AS (', cte: 'pairs' },
+  { name: 'overlap-pairs', shipped: 'overlap', cut: '\nsh AS (', cte: 'pairs' },
+  { name: 'compare-pair-pairs', shipped: 'compare-pair', cut: '\npo AS (', cte: 'pr' },
+];
+// the shipped join semantics, written out: Changes matches by CUSIP unless the CUSIP is NULL or '000000000' ('' is a
+// CUSIP there, so '' rows pair with every '' row), with no weight filter; Overlap and Compare pair also treat '' as
+// no-CUSIP and keep only rows with weight > 0 on both sides. Name matches need a non-NULL name (SQL equality).
+function directPairs(kind, xs, ys) {
+  let n = 0;
+  for (const x of xs) {
+    if (kind !== 'changes' && !(x.weight_pct > 0)) continue;
+    const byCusip = kind === 'changes' ? x.cusip !== null && x.cusip !== '000000000' : x.cusip !== null && x.cusip !== '000000000' && x.cusip !== '';
+    for (const y of ys) {
+      if (kind !== 'changes' && !(y.weight_pct > 0)) continue;
+      if (byCusip ? y.cusip === x.cusip : x.security_name !== null && y.security_name === x.security_name) n++;
+    }
+  }
+  return n;
+}
+
+test('EXPO: each pairs statement is its shipped statement up to the pairs CTE byte for byte, then one count; same placeholders, read-only, lint-clean', () => {
+  for (const p of PAIRS) {
+    const s = statements[p.name], shipped = statements[p.shipped];
+    const head = shipped.slice(0, shipped.indexOf(p.cut));
+    assert.ok(head.endsWith('),'), p.name);
+    assert.ok(s.startsWith(`${head.slice(0, -1)}\nSELECT COUNT(*) AS pairs,`), `${p.name}: the shipped text up to the ${p.cte} CTE`);
+    assert.ok(s.endsWith(`\nFROM ${p.cte}`), p.name);
+    assert.equal((s.match(/\bAS MATERIALIZED \(/g) || []).length, (head.match(/\bAS MATERIALIZED \(/g) || []).length, `${p.name}: no CTE added`);
+    assert.deepEqual([...new Set(shared.placeholders(s))].sort(), [...new Set(shared.placeholders(shipped))].sort(), `${p.name}: the shipped bind order`);
+    assert.deepEqual(lintViolations(s), [], p.name);
+    assert.ok(shared.checkReadOnlySingle(shared.render(s, p.shipped === 'changes' ? ['S', 'M', 'N', 20001, 700, 40001, 1400] : ['S', 'M', 'T', 'N', 20001, 700, 40001, 1400]), 'query'), p.name);
+    assert.ok(compoundTerms(s) <= 5, p.name);
+  }
+  assert.match(files['README.md'], /`statements\/changes-pairs\.sql`/);
+});
+
+test('EXPO: the pairs counts equal a direct count of the shipped join, \'\' CUSIPs and zero weights included, and the gate equals the shipped statement\'s', () => {
+  const db = buildFixture(':memory:', { scale: 0.05 });
+  // an adversarial fund-month pair: '' CUSIPs (Changes cross-joins them), zero and negative weights, NULL names, 000000000
+  const ins = db.prepare(`INSERT INTO fund_holdings_monthly (series_id, report_month, ticker, security_name, cusip, weight_pct, snapshot_status) VALUES ('SX', ?, 'X', ?, ?, ?, 'complete')`);
+  for (const m of ['2026-02', '2026-01']) {
+    for (const [n, c, w] of [['A', '', 1], ['B', '', 1], ['C', '', 0], ['D', 'C1', 1], ['D', 'C1', 0], ['E', '000000000', 1], ['E', null, 2], [null, null, 1], [null, '', 1], ['F', 'C2', -1], ['G', 'C3', 1]]) ins.run(m, n, c, w);
+  }
+  const rows = (s, m) => db.prepare('SELECT cusip, security_name, weight_pct FROM fund_holdings_monthly WHERE series_id = ? AND report_month = ?').all(s, m);
+  const fm = db.prepare('SELECT DISTINCT series_id, report_month FROM fund_holdings_monthly ORDER BY series_id, report_month DESC').all().map((r) => [r.series_id, r.report_month]);
+  const bySeries = new Map();
+  for (const [s, m] of fm) { if (!bySeries.has(s)) bySeries.set(s, []); bySeries.get(s).push(m); }
+  const cases = [];
+  for (const [s, ms] of bySeries) if (ms.length >= 2) cases.push([s, ms[0], s, ms[1]]);
+  const newest = [...bySeries].map(([s, ms]) => [s, ms[0]]);
+  for (let i = 0; i < newest.length; i++) for (let j = i + 1; j < newest.length; j++) cases.push([...newest[i], ...newest[j]]);
+  assert.ok(cases.length >= 15 && cases.some(([s]) => s === 'SX'), String(cases.length));
+  let seenTooMany = 0, seenBlank = 0, seenBig = 0;
+  for (const [sa, ma, sb, mb] of cases) {
+    const [xa, xb] = [rows(sa, ma), rows(sb, mb)];
+    for (const p of PAIRS) {
+      const kind = p.shipped === 'changes' ? 'changes' : 'other';
+      if (kind === 'changes' && sa !== sb) continue;   // Changes compares two months of one series
+      const want = directPairs(kind, xa, xb);
+      for (const pairsCap of [1400, Math.max(want - 1, 0)]) {
+        const params = kind === 'changes' ? [sa, ma, mb, 20001, 700, 40001, pairsCap] : [sa, ma, sb, mb, 20001, 700, 40001, pairsCap];
+        const got = db.prepare(render(statements[p.name], params)).get();
+        const label = `${p.name} ${sa} ${ma} / ${sb} ${mb} cap ${pairsCap}`;
+        assert.equal(got.pairs, want, label);
+        assert.deepEqual([got.a_rows, got.b_rows], [xa.length, xb.length], label);
+        assert.equal(got.pairs_fit, want <= pairsCap ? 1 : 0, label);
+        assert.equal(got.rows_fit, xa.length <= 700 && xb.length <= 700 ? 1 : 0, label);
+        if (kind !== 'changes') assert.equal(got.zero_weight_pairs ?? 0, 0, label);
+        if (got.blank_cusip_pairs) seenBlank++;
+        // the shipped statement's own gate (its `fits.ok`, as it reports it) equals rows_fit AND pairs_fit
+        const out = db.prepare(render(statements[p.shipped], params)).all();
+        const ok = p.shipped === 'changes' ? out.find((r) => r.k === 'z').d : p.shipped === 'overlap' ? out.find((r) => r.k === 'z').asset_cat : out[0].n2;
+        assert.equal(ok, got.rows_fit && got.pairs_fit ? 1 : 0, label);
+        if (!got.pairs_fit) seenTooMany++;
+        if (!got.rows_fit) seenBig++;
+      }
+    }
+  }
+  assert.ok(seenTooMany > 0 && seenBig > 0 && seenBlank > 0, 'both gates\' outcomes and \'\'-CUSIP pairs were exercised');
+  // SX by hand (Changes): 4 '' rows per month (A, B, zero-weight C, NULL-name) pair by CUSIP '' → 4 × 4 = 16; C1 2 × 2 = 4;
+  // C2 1 (negative weight kept); C3 1; name branch: E (000000000) and E (NULL) match both E rows → 2 × 2 = 4; the NULL-name
+  // NULL-CUSIP row matches nothing → 16 + 4 + 1 + 1 + 4 = 26
+  const sx = db.prepare(render(statements['changes-pairs'], ['SX', '2026-02', '2026-01', 20001, 700, 40001, 1400])).get();
+  assert.deepEqual([sx.pairs, sx.blank_cusip_pairs, sx.name_pairs], [26, 16, 4]);
+  assert.equal(directPairs('changes', rows('SX', '2026-02'), rows('SX', '2026-01')), 26);
+});
+
+test('EXPO: local plans — each pairs count reads its sides through idx_holdings_series_month, never scans fund_holdings_monthly, and passes expo.json\'s M-S1', () => {
+  const db = buildFixture(':memory:', { only: [] });
+  const expo = JSON.parse(fs.readFileSync(path.join(HERE, '../../../tools/d1-measure/plans/expo.json'), 'utf8'));
+  for (const st of expo.steps.filter((x) => x.kind === 'explain' && /-pairs$/.test(x.statement))) {
+    const sql = render(statements[st.statement], st.params);
+    const rows = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all().map((x) => ({ ...x }));
+    const d = rows.map((x) => x.detail);
+    assert.equal(d.filter((x) => /^SEARCH fund_holdings_monthly USING INDEX idx_holdings_series_month \(series_id=\? AND report_month=\?\)/.test(x)).length, 2, `${st.id}: ${d.join(' | ')}`);
+    assert.ok(!d.some((x) => /^SCAN fund_holdings_monthly/.test(x)), st.id);
+    assert.deepEqual(mS1(planNodes(rows), expo.m_s1, sql), [], st.id);
+  }
+});

@@ -1530,3 +1530,141 @@ test('day2c.json: end to end on canned answers over the day2c ledger — complet
   assert.match(r2.err, /D2c-R-IVV: pick ivv: no series in \[450,750\] with two months/);
   assert.equal(out.calls().length, 2);
 });
+
+// =====================================================================================================================
+// MA-DEC-D1TOOL.EXPO: plans/expo.json — S&P 500 pairs counts (IVV / VOO / SPY; Overlap + Compare pair IVV vs VOO) and
+// Exposure's first rungs (M0, E0, E1′). E1 is out (it cannot fit today's day cap at an evidence-based budget).
+// =====================================================================================================================
+const EXPO_LEDGER = path.join(HERE, 'fixtures/expo-ledger');   // the real ledger after MEASURE v8, byte for byte (39 lines)
+const expo = path.join(TOOL, 'plans/expo.json');
+const withExpo = (s) => { fs.mkdirSync(s.ledger, { recursive: true }); fs.copyFileSync(path.join(EXPO_LEDGER, 'ledger.jsonl'), path.join(s.ledger, 'ledger.jsonl')); return s; };
+const EXPO_SPENT = 206333;   // today's (2026-12-18) rows before this plan: MEASURE v8 report §2
+
+test('expo fixture ledger: the day2c fixture verbatim, then the nine v8 lines; sha256 f94a21fb… (39 lines); today holds 206,333 rows', () => {
+  const d2c = fs.readFileSync(path.join(DAY2C_LEDGER, 'ledger.jsonl'), 'utf8');
+  const ex = fs.readFileSync(path.join(EXPO_LEDGER, 'ledger.jsonl'), 'utf8');
+  assert.equal(sha256(ex), 'f94a21fbceb65e2197733ee98b8f87934b1a4a91a3bbc447c014b0bccfaf40e0');
+  assert.ok(ex.startsWith(d2c));
+  const recs = ex.trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(recs.length, 39);
+  assert.deepEqual(recs.slice(30).map((x) => x.step), ['D2c-coverage', 'D2c-R-IVV', 'D2c-R-VOO', 'D2c-compare-fund-IVV', 'D2c-compare-fund-VOO',
+    'D2c-compare-pair-IVV-VOO', 'D2c-overlap-IVV-VOO', 'D2c-changes-IVV', 'D2c-changes-VOO']);
+  assert.equal(recs.filter((x) => x.t_start.startsWith('2026-12-18')).reduce((a, x) => a + x.rows_read, 0), EXPO_SPENT);
+  // the IVV / VOO months and sizes the plan's literals come from
+  const out = Object.fromEntries(recs.filter((x) => x.outputs).map((x) => [x.step, x.outputs]));
+  assert.deepEqual(out['D2c-R-IVV'].ivv, { series_id: 'S000004310', months: ['2026-03', '2025-12'], holdings: [507, 507], rows_in: 1014 });
+  assert.deepEqual(out['D2c-R-VOO'].voo, { series_id: 'S000002839', months: ['2026-03', '2025-12'], holdings: [519, 518], rows_in: 1037 });
+});
+
+test('expo.json: runnable; pairs counts (IVV, VOO, Overlap, Compare pair, then SPY last) and M0 / E0 / E1′; no E1, E2 or E3; budgets from the measured full statements', () => {
+  const p = JSON.parse(fs.readFileSync(expo, 'utf8'));
+  const ex = JSON.parse(fs.readFileSync(path.join(TOOL, 'plans/exposure.json'), 'utf8'));
+  assert.deepEqual([p.plan, p.runnable, p.ledger, p.day_cap_rows, p.d1_today_max_rows_read, p.inputs, p.kit], ['expo', true, LEDGER_DIR, 1000000, 2500000, {}, KIT]);
+  assert.deepEqual(p.m_s1, ex.m_s1, 'the exposure M-S1 exemptions, unchanged');
+  assert.deepEqual(p.steps.map((x) => [x.id, x.kind, x.statement, x.budget]), [
+    ['E-M0-changes-pairs', 'explain', 'changes-pairs', 0], ['E-M0-overlap-pairs', 'explain', 'overlap-pairs', 0], ['E-M0-compare-pair-pairs', 'explain', 'compare-pair-pairs', 0],
+    ['E-changes-pairs-IVV', 'query', 'changes-pairs', 23000], ['E-changes-pairs-VOO', 'query', 'changes-pairs', 23000],
+    ['E-overlap-pairs-IVV-VOO', 'query', 'overlap-pairs', 22000], ['E-compare-pair-pairs-IVV-VOO', 'query', 'compare-pair-pairs', 8000],
+    ['E-M0-E0-ticker', 'explain', 'exposure-e0-ticker', 0], ['E-M0-E0-name', 'explain', 'exposure-e0-name', 0],
+    ['E-M0-E1p', 'explain', 'exposure-one-series', 0], ['E-M0-E1', 'explain', 'exposure-stock', 0],
+    ['E-E0-ticker-NVDA', 'query', 'exposure-e0-ticker', 20000], ['E-E0-name-APPLE', 'query', 'exposure-e0-name', 20000], ['E-E1p-NVDA-IVV', 'query', 'exposure-one-series', 20000],
+    ['E-R-SPY', 'query', 'resolve-size', 100], ['E-changes-pairs-SPY', 'query', 'changes-pairs', 23000]]);
+  const total = p.steps.reduce((a, x) => a + x.budget, 0);
+  assert.equal(total, 159100);
+  assert.ok(EXPO_SPENT + total <= 1000000, 'today\'s worst case 365,433 ≤ 1,000,000');
+  // E1 is out: no query on the full exposure statement (its hit scan is ≈ 2 × up to 362,593 rows; 206,333 + 159,100 + 725,186 > 1M)
+  assert.ok(!p.steps.some((x) => x.kind === 'query' && x.statement === 'exposure-stock'));
+  assert.ok(EXPO_SPENT + total + 2 * 362593 > 1000000);
+  // no E2 (term APPLE) or E3 (term CORP) on either exposure statement
+  assert.ok(!p.steps.some((x) => /^exposure-(stock|one-series)$/.test(x.statement) && ['APPLE', 'CORP'].includes(x.params[0])));
+  // binds: IVV / VOO as the Control (2026-03 / 2025-12); the row LIMIT and pairs LIMIT MEASURE bound; the shipped caps 700 / 1,400 for the gate
+  const lim = [20001, 700, 40001, 1400];
+  assert.deepEqual(p.steps[3].params, ['S000004310', '2026-03', '2025-12', ...lim]);
+  assert.deepEqual(p.steps[4].params, ['S000002839', '2026-03', '2025-12', ...lim]);
+  for (const i of [1, 2, 5, 6]) assert.deepEqual(p.steps[i].params, ['S000004310', '2026-03', 'S000002839', '2026-03', ...lim]);
+  assert.deepEqual(p.steps[0].params, p.steps[3].params);
+  assert.deepEqual(p.steps.map((x) => x.rows_in ?? null), [null, null, null, 1014, 1037, 1026, 1026, null, null, null, null, null, null, null, null, { $: 'spy.rows_in' }]);
+  assert.deepEqual(p.steps.map((x) => x.max_ratio_rise ?? null), [null, null, null, null, 2, null, null, null, null, null, null, null, null, null, null, 3]);
+  // SPY: the R step resolves its two newest served months; its rung is the last step
+  assert.deepEqual([p.steps[14].params, p.steps[14].pick], [['C0000884394', 2], { name: 'spy', window: [400, 700], target_rows_in: 1008 }]);
+  assert.deepEqual(p.steps[15].params, [{ $: 'spy.series_id' }, { $: 'spy.months.0' }, { $: 'spy.months.1' }, ...lim]);
+  // exposure binds: the route's (topN 50, hit gate 1,000, trend cusip cap 13,000); E1′ on IVV
+  assert.deepEqual(p.steps[13].params, ['NVDA', '%NVDA%', 50, 1000, 13000, 'S000004310']);
+  assert.deepEqual(p.steps[10].params, ['NVDA', '%NVDA%', 50, 1000, 13000]);
+  assert.deepEqual([p.steps[11].params, p.steps[12].params], [['NVDA'], ['APPLE INC']]);
+  // every explain precedes the queries of its statement
+  for (const [i, s] of p.steps.entries()) if (s.kind === 'query' && s.statement !== 'resolve-size') assert.ok(p.steps.slice(0, i).some((x) => x.kind === 'explain' && x.statement === s.statement), s.id);
+  // a later Changes rung's projection stays ≤ its budget whatever the count reads up to the full statement's measured ratio
+  const recs = fs.readFileSync(path.join(EXPO_LEDGER, 'ledger.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const full = Object.fromEntries(recs.map((x) => [x.step, x]));
+  assert.ok(Math.ceil(full['D2c-changes-IVV'].ratio * 1037) <= 23000);
+  assert.ok(Math.ceil(full['D2c-changes-VOO'].ratio * 1400) <= 23000);
+  assert.ok(full['D2c-changes-IVV'].rows_read <= 23000 && full['D2c-overlap-IVV-VOO'].rows_read <= 22000 && full['D2c-compare-pair-IVV-VOO'].rows_read <= 8000);
+  // ids: E- prefix, unused anywhere (ledger, every other plan), ignoring case
+  for (const x of p.steps) assert.ok(/^E-/.test(x.id), x.id);
+  const used = new Set(recs.map((x) => x.step.toLowerCase()));
+  for (const f of ['day1.json', 'day2.json', 'day2b.json', 'day2c.json', 'exposure.json']) for (const x of JSON.parse(fs.readFileSync(path.join(TOOL, 'plans', f), 'utf8')).steps) used.add(x.id.toLowerCase());
+  assert.ok(p.steps.every((x) => !used.has(x.id.toLowerCase())));
+  validatePlan(JSON.parse(fs.readFileSync(expo, 'utf8')));
+});
+
+test('expo.json: dry-run against the expo fixture ledger — no collision, after_stop ok, every projection ≤ its budget, planned maximum 159,100', () => {
+  const res = dryRunCli(expo, EXPO_LEDGER);
+  assert.equal(res.status, 0, res.stderr);
+  const out = res.stdout;
+  assert.match(out, /runnable: yes/);
+  assert.match(out, /expo-ledger — 39 record\(s\); step-id collisions: none; after_stop: ok/);
+  for (const [id, b] of [['E-changes-pairs-IVV', '23,000'], ['E-overlap-pairs-IVV-VOO', '22,000'], ['E-compare-pair-pairs-IVV-VOO', '8,000']]) {
+    assert.match(out, new RegExp(`${id} .*\\n.*\\n.*\\n    projection: budget ${b} \\(no previous rung in the ledger\\)`), id);
+  }
+  assert.match(out, /E-changes-pairs-VOO .*\n.*\n.*\n    projection: ratio of E-changes-pairs-IVV \(measured earlier in this run\) × rows_in — known at run time; budget 23,000/);
+  assert.match(out, /E-changes-pairs-SPY .*\n.*DEFERRED.*\n.*\n    projection: ratio of E-changes-pairs-VOO \(measured earlier in this run\) × rows_in — known at run time; budget 23,000/);
+  assert.ok(!/STOPS before the call|LEDGER PROBLEMS/.test(out));
+  assert.match(out, /planned maximum \(every step at budget\): 159,100 rows ≤ day cap 1,000,000/);
+  // the E0 and E1′ / E1 explains and queries render to the kit's committed files
+  for (const f of ['E0-ticker.explain.sql', 'E0-name.explain.sql', 'E1p-exposure-one-series.explain.sql', 'E1-exposure.explain.sql', 'E0-ticker.sql', 'E0-name.sql', 'E1p-exposure-one-series.sql']) {
+    assert.ok(out.includes(`= kit rendered/${f} (+ ";\\n")`), f);
+  }
+});
+
+test('expo.json: end to end on canned answers over the expo ledger — completes from 206,333; VOO / SPY projected from the earlier rung; a SPY with one served month stops at E-R-SPY after Exposure ran', () => {
+  const asIs = JSON.parse(fs.readFileSync(expo, 'utf8'));
+  const tree = (...d) => ({ json: [{ results: d.map((detail, i) => ({ id: i + 2, parent: 0, notused: 0, detail })), success: true, meta: { rows_read: 0, rows_written: 0 } }] });
+  const pairsTree = tree('SCAN pairs');
+  const count = (pairs, a, b) => [{ pairs, name_pairs: 0, blank_cusip_pairs: 0, zero_weight_pairs: 0, a_rows: a, b_rows: b, rows_fit: 1, pairs_fit: pairs <= 1400 ? 1 : 0 }];
+  const spy = (rows) => d1(rows.map(([m, n]) => ({ series_id: 'C0000884394', report_month: m, holdings_count: n })), 4);
+  const head = [pairsTree, pairsTree, tree('SCAN pr'),
+    d1(count(1380, 507, 507), 6000), d1(count(610, 519, 518), 5000), d1(count(640, 507, 519), 9000), d1(count(640, 507, 519), 4000),
+    tree('SEARCH fund_holdings_monthly USING INDEX idx_holdings_security (security_ticker=?)'),
+    tree('SEARCH fund_holdings_monthly USING INDEX idx_holdings_security_name (<expr>=?)'),
+    tree('SEARCH s USING INDEX idx_snapshot_series (series_id=?)'), tree('SCAN s'),
+    d1([{ n: 900, cusips: 2 }], 1800), d1([{ n: 400, cusips: 12 }], 800), d1([{ k: 'a' }], 9000)];
+  const s = withExpo(sandbox({ responses: [...head, spy([['2026-09', 504], ['2026-06', 503]]), d1(count(1100, 504, 503), 5500)], now: FRI, d1today: { ok: true, date: '2026-12-18', rowsRead: 300000 } }));
+  const r = s.run(s.plan({ ...asIs, ledger: s.ledger }));
+  assert.equal(r.code, 0, r.err + r.out);
+  assert.equal(s.calls().length, 16);
+  const recs = s.ledgerRecs().slice(39);
+  const by = Object.fromEntries(recs.map((x) => [x.step, x]));
+  assert.deepEqual(Object.keys(by), asIs.steps.map((x) => x.id));
+  assert.ok(recs.every((x) => x.stop === null && x.projection <= x.budget));
+  assert.equal(by['E-changes-pairs-IVV'].running_total, EXPO_SPENT + 6000);
+  assert.equal(by['E-changes-pairs-VOO'].projection, Math.ceil((6000 / 1014) * 1037));
+  assert.equal(by['E-changes-pairs-SPY'].rows_in, 1007);
+  assert.equal(by['E-changes-pairs-SPY'].projection, Math.ceil((5000 / 1037) * 1007));
+  assert.deepEqual(by['E-changes-pairs-SPY'].params, ['C0000884394', '2026-09', '2026-06', 20001, 700, 40001, 1400]);
+  assert.deepEqual(recs.map((x) => x.max_ratio_rise), [1.5, 1.5, 1.5, 1.5, 2, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 1.5, 3]);
+  assert.ok(recs.at(-1).running_total <= 1000000);
+  // SPY with one served month: the pick stops the run at E-R-SPY — every pairs and Exposure step already ran
+  const one = withExpo(sandbox({ responses: [...head, spy([['2026-09', 504]])], now: FRI, d1today: { ok: true, date: '2026-12-18', rowsRead: 300000 } }));
+  const r2 = one.run(one.plan({ ...asIs, ledger: one.ledger }));
+  assert.equal(r2.code, 3);
+  assert.match(r2.err, /E-R-SPY: pick spy: no series in \[400,700\] with two months/);
+  assert.equal(one.calls().length, 15);
+  assert.ok(one.ledgerRecs().slice(39, 53).every((x) => x.stop === null));
+  // an E0 plan that scans the table stops at its explain, before any E0 read
+  const scan = withExpo(sandbox({ responses: [...head.slice(0, 7), tree('SCAN fund_holdings_monthly')], now: FRI, d1today: { ok: true, date: '2026-12-18', rowsRead: 300000 } }));
+  const r3 = scan.run(scan.plan({ ...asIs, ledger: scan.ledger }));
+  assert.equal(r3.code, 3);
+  assert.match(r3.err, /E-M0-E0-ticker: M-S1: forbidden "SCAN fund_holdings_monthly"/);
+  assert.equal(scan.calls().length, 8);
+});

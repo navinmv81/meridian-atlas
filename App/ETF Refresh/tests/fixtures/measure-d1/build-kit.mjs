@@ -136,6 +136,29 @@ SELECT COUNT(*) AS series,
        GROUP_CONCAT(CASE WHEN nh.holdings_count BETWEEN 450 AND 750 THEN COALESCE(tk.tickers, '?') || ' ' || nh.series_id || ' ' || nh.report_month || ' ' || nh.holdings_count END, ';') AS series_450_750
 FROM nh LEFT JOIN tk ON tk.series_id = nh.series_id`;
 
+// MA-DEC-D1TOOL.EXPO 1a: the pairs count of a shipped diff statement — its text up to and including the pairs CTE, byte
+// for byte (so the pairs set is built with exactly the shipped join semantics: '' CUSIP, zero weights, NULL names, the row
+// and pairs LIMITs), then ONE aggregate pass over that CTE instead of the route's output. Returns the count (never the
+// rows): pairs; the name-branch pairs (the route's own no-CUSIP test); pairs whose x CUSIP is ''; pairs with a weight
+// ≤ 0 on either side; the two sides' row counts; and the route's gate with the caps bound at rowsCap / pairsCap
+// (rows_fit, pairs_fit). `cut` is the line that follows the pairs CTE in the shipped text; the CTE list's trailing comma
+// is dropped. Every placeholder of the shipped statement stays in use (the gate's caps), so the bind order is unchanged.
+export function pairsCountSql(sql, { cut, cte, a, b, rowsCap, pairsCap, noCusip }) {
+  if (sql.split(cut).length !== 2) throw new Error(`kit: expected one "${cut.trim()}"`);
+  const head = sql.slice(0, sql.indexOf(cut));
+  if (!head.endsWith('),') || !head.includes(`\n${cte} AS MATERIALIZED (`)) throw new Error(`kit: the text before "${cut.trim()}" does not end with the ${cte} CTE`);
+  return `${head.slice(0, -1)}
+SELECT COUNT(*) AS pairs,
+       SUM(CASE WHEN ${noCusip} THEN 1 ELSE 0 END) AS name_pairs,
+       SUM(CASE WHEN cusip = '' THEN 1 ELSE 0 END) AS blank_cusip_pairs,
+       SUM(CASE WHEN xw <= 0 OR yw <= 0 THEN 1 ELSE 0 END) AS zero_weight_pairs,
+       (SELECT COUNT(*) FROM ${a}) AS a_rows,
+       (SELECT COUNT(*) FROM ${b}) AS b_rows,
+       CASE WHEN (SELECT COUNT(*) FROM ${a}) <= ${rowsCap} AND (SELECT COUNT(*) FROM ${b}) <= ${rowsCap} THEN 1 ELSE 0 END AS rows_fit,
+       CASE WHEN COUNT(*) <= ${pairsCap} THEN 1 ELSE 0 END AS pairs_fit
+FROM ${cte}`;
+}
+
 function rungs() {
   const R = [];
   const changes = (step, f, budget, note) => R.push({ step, statement: 'changes', params: [f.series, f.months[0], f.months[1], LIM1, CAP, PLIM1, PCAP], fund: f, budget, note });
@@ -221,6 +244,13 @@ export async function buildKit() {
     'resolve-size': sub(I.COMPLETE_MONTHS_SQL, 'SELECT s.report_month FROM fund_snapshot_monthly s', 'SELECT s.series_id, s.report_month, s.holdings_count FROM fund_snapshot_monthly s'),
     // MA-DEC-D1TOOL.DAY2C 2a: coverage counts at 500–1,000 and the 450–750 list with tickers
     coverage: COVERAGE_SQL,
+    // MA-DEC-D1TOOL.EXPO 1a: the exact pairs set of the shipped Changes, Overlap and Compare-pair statements, counted
+    'changes-pairs': pairsCountSql(I.CHANGES_SQL, { cut: '\nwc AS (', cte: 'pairs', a: 'cur', b: 'prv', rowsCap: '?5', pairsCap: '?7',
+      noCusip: "cusip IS NULL OR cusip IN ('000000000')" }),
+    'overlap-pairs': pairsCountSql(I.OVERLAP_SQL, { cut: '\nsh AS (', cte: 'pairs', a: 'ha', b: 'hb', rowsCap: '?6', pairsCap: '?8',
+      noCusip: "cusip IS NULL OR cusip IN ('000000000', '')" }),
+    'compare-pair-pairs': pairsCountSql(pair.sql, { cut: '\npo AS (', cte: 'pr', a: 'ha', b: 'hb', rowsCap: '?6', pairsCap: '?8',
+      noCusip: "cusip IS NULL OR cusip IN ('000000000', '')" }),
   };
   const ladder = rungs().map((r) => {
     const statement = r.step.endsWith('-h1-inlined') ? 'changes-h1-inlined' : r.step.endsWith('-h2-notin') ? 'changes-h2-notin' : r.statement;
@@ -314,6 +344,9 @@ function readme(statements, ladder) {
     composition: 'day 2 (3b): one fund-month\'s composition (no-CUSIP kinds, distinct and duplicate CUSIPs, largest same-name no-CUSIP group), bind (series, month)',
     'resolve-size': 'day 2 (3c): the route\'s month pick plus series and holdings_count, bind (series, 2) — the tool\'s pick confirms the size',
     coverage: 'day 2c (2a): each series\' newest served header (size-distribution\'s nh CTE) — series with ≤ 500, 550, 600, 650, 700 and 1,000 holdings, and every 450–750 series with its etf_master ticker(s); one row',
+    'changes-pairs': 'EXPO (1a): `changes.sql` up to and including its `pairs` CTE, byte for byte, then one count over it — pairs, name-branch / `\'\'`-CUSIP / zero-weight pairs, rows per side, the gate at the bound caps (?5, ?7); one row, same bind order as `changes.sql`',
+    'overlap-pairs': 'EXPO (1a): `overlap.sql` up to and including its `pairs` CTE, byte for byte, then the same count (gate ?6, ?8); same bind order as `overlap.sql`',
+    'compare-pair-pairs': 'EXPO (1a): `compare-pair.sql` up to and including its `pr` CTE, byte for byte, then the same count (gate ?6, ?8); same bind order as `compare-pair.sql`',
   };
   for (const n of Object.keys(statements)) L.push(`| \`statements/${n}.sql\` | ${what[n]} |`);
   L.push('', '## Step R — served months (header rows only)', '', '| Step | File | Fund | Status | Source |', '|---|---|---|---|---|');

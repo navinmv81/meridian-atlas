@@ -77,6 +77,12 @@ re-run guard, the day cap and every projection see every earlier run.
   `D2c-R-IVV`/`D2c-R-VOO` (`resolve-size`, window 450–750), compare-fund IVV then VOO, compare-pair and overlap IVV vs VOO,
   Changes IVV (`after_stop` on `D2b-C3s-changes`) then VOO; `max_ratio_rise` 3.0 on every rung. Dry-run it against
   `test/fixtures/day2c-ledger` (day-1, day-2 and v7 ledger lines; byte-identical to the real ledger after v7).
+- `plans/expo.json` — runnable (MA-DEC-D1TOOL.EXPO): the exact pairs counts of the shipped Changes statement for IVV, VOO and
+  SPY (`E-R-SPY` resolves SPY's two newest served months; its rung runs last) and of Overlap and Compare pair for IVV vs VOO
+  (kit statements `changes-pairs`, `overlap-pairs`, `compare-pair-pairs`: the shipped text up to the pairs CTE, then one
+  count), then Exposure's first rungs: M0 explains, E0 (NVDA, APPLE INC), E1′ (IVV, NVDA). No E1 (it cannot fit the day cap
+  beside today's spend at an evidence-based budget), no E2/E3. Dry-run it against `test/fixtures/expo-ledger` (the real
+  ledger after MEASURE v8, 39 lines, sha256 `f94a21fb…`).
 - `plans/exposure.json` — draft (`runnable: false`) with its inputs listed; not runnable until filled.
 
 ## Tests

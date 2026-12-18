@@ -54,6 +54,9 @@ same without `.explain`; record `meta.rows_read` of each call.
 | `statements/composition.sql` | day 2 (3b): one fund-month's composition (no-CUSIP kinds, distinct and duplicate CUSIPs, largest same-name no-CUSIP group), bind (series, month) |
 | `statements/resolve-size.sql` | day 2 (3c): the route's month pick plus series and holdings_count, bind (series, 2) — the tool's pick confirms the size |
 | `statements/coverage.sql` | day 2c (2a): each series' newest served header (size-distribution's nh CTE) — series with ≤ 500, 550, 600, 650, 700 and 1,000 holdings, and every 450–750 series with its etf_master ticker(s); one row |
+| `statements/changes-pairs.sql` | EXPO (1a): `changes.sql` up to and including its `pairs` CTE, byte for byte, then one count over it — pairs, name-branch / `''`-CUSIP / zero-weight pairs, rows per side, the gate at the bound caps (?5, ?7); one row, same bind order as `changes.sql` |
+| `statements/overlap-pairs.sql` | EXPO (1a): `overlap.sql` up to and including its `pairs` CTE, byte for byte, then the same count (gate ?6, ?8); same bind order as `overlap.sql` |
+| `statements/compare-pair-pairs.sql` | EXPO (1a): `compare-pair.sql` up to and including its `pr` CTE, byte for byte, then the same count (gate ?6, ?8); same bind order as `compare-pair.sql` |
 
 ## Step R — served months (header rows only)
 

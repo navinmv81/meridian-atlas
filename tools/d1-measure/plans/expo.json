@@ -1,0 +1,171 @@
+{
+  "plan": "expo",
+  "description": "MA-DEC-D1TOOL.EXPO (DML-1218-9): (a) the exact pairs counts of the shipped Changes statement for IVV, VOO and SPY (two newest served months), and of the shipped Overlap and Compare-pair statements for IVV vs VOO (2026-03), to decide whether DIFF_MAX_PAIRS stays at 1,400 (SWITCHON.REVIEW F-1); (b) Exposure's first rungs, smallest first (BUILD.REVIEW §6): M0 explains, E0 index-seek sizing (NVDA, APPLE INC), E1′ (one series, IVV, NVDA). E1 is NOT in this plan (see note). No E2/E3. New ids E-…",
+  "note": "Same ledger as day 1, day 2, v7 and v8 (39 records, sha256 f94a21fb…; today 2026-12-18 already holds 206,333 rows). Planned maximum 159,100; with today's 206,333 the worst case is 365,433 ≤ 1,000,000. E1 (the full exposure call) is left out (Control C-5): its hit scan reads every row of every series' newest served month — 165,804 ≤ Σ holdings ≤ 362,593 by the D2-size bands (245 series) — at ≈ 2 reads per row, i.e. up to ≈ 725k rows, which is EXPOSURE_CLAIM_RESERVE's ≈ 0.72M broad-term figure; 206,333 + 159,100 + 725,186 > 1,000,000, so E1 cannot fit today at an evidence-based budget. Mon 21 gets its own plan, with E1's budget set from E1′ (its tcn/cand/tr part) plus 2 × Σ holdings plus lm. Pairs counts: changes-pairs / overlap-pairs / compare-pair-pairs are the shipped statements' text up to and including their pairs CTE, byte for byte (kit build-kit.mjs pairsCountSql), then one count. Binds: row LIMIT 20001 and pairs LIMIT 40001 (the values MEASURE v1–v8 bound; the pairs set equals the shipped route's for months ≤ 700 rows, and the count is exact up to 40,000), and the shipped caps 700 / 1,400 for the gate flags rows_fit / pairs_fit. Budgets: each count is a prefix of a full statement already measured on the same fund-months (Changes IVV 22,287, VOO 16,547; Overlap IVV-VOO 21,060; Compare pair IVV-VOO 7,554), so a count reads at most about that: budgets 23,000 / 23,000 / 22,000 / 8,000, and every later Changes rung's projection (previous ratio ≤ 21.98 × rows_in ≤ 1,037) stays ≤ 23,000. SPY C0000884394 (newest served 2026-09, 504 holdings, D2c-coverage): its months come from E-R-SPY (window 400–700), and its rung runs last so a pick stop costs nothing else. max_ratio_rise: 2.0 on VOO (its full Changes ratio was 0.73× IVV's), 3.0 on SPY (another source: the UIT feed). Exposure: M-S1 exemptions as exposure.json (the lm EXISTS probe; agg → hit and tcn → tc); E0/E1′ budgets 20,000 each (BUILD.REVIEW §6 caps): E0 is one index seek over ≤ 744 fund-months' NVDA / APPLE INC rows plus their table rows; E1′ reads IVV's newest month (507 rows) plus NVDA's rows across all months through tcn/cand/tr. Explains (0 rows) come first for every statement, including the new pairs statements and E0 (BUILD.REVIEW M-1: M0 for every statement).",
+  "kit": "App/ETF Refresh/tests/fixtures/measure-d1",
+  "ledger": "/Users/navinkumar/MeridianAtlas-work/d1-measure/ledger",
+  "runnable": true,
+  "inputs": {},
+  "day_cap_rows": 1000000,
+  "d1_today_max_rows_read": 2500000,
+  "m_s1": {
+    "forbid": [
+      "SCAN fund_holdings_monthly",
+      "CORRELATED"
+    ],
+    "correlated_allow": [
+      "idx_holdings_status_series_month"
+    ],
+    "inner_scan_allow": [
+      "agg -> hit",
+      "tcn -> tc"
+    ]
+  },
+  "steps": [
+    {
+      "id": "E-M0-changes-pairs",
+      "kind": "explain",
+      "statement": "changes-pairs",
+      "params": ["S000004310", "2026-03", "2025-12", 20001, 700, 40001, 1400],
+      "budget": 0,
+      "note": "M0 for the new Changes pairs count (IVV binds); M-S1 must pass"
+    },
+    {
+      "id": "E-M0-overlap-pairs",
+      "kind": "explain",
+      "statement": "overlap-pairs",
+      "params": ["S000004310", "2026-03", "S000002839", "2026-03", 20001, 700, 40001, 1400],
+      "budget": 0,
+      "note": "M0 for the new Overlap pairs count (IVV vs VOO binds)"
+    },
+    {
+      "id": "E-M0-compare-pair-pairs",
+      "kind": "explain",
+      "statement": "compare-pair-pairs",
+      "params": ["S000004310", "2026-03", "S000002839", "2026-03", 20001, 700, 40001, 1400],
+      "budget": 0,
+      "note": "M0 for the new Compare-pair pairs count (IVV vs VOO binds)"
+    },
+    {
+      "id": "E-changes-pairs-IVV",
+      "kind": "query",
+      "statement": "changes-pairs",
+      "params": ["S000004310", "2026-03", "2025-12", 20001, 700, 40001, 1400],
+      "budget": 23000,
+      "rows_in": 1014,
+      "note": "1a: IVV 2026-03 / 2025-12 (507 / 507, D2c-R-IVV); the shipped Changes pairs set, counted. First rung of changes-pairs: projection = budget. Bound: the full Changes statement on these months read 22,287 (D2c-changes-IVV)"
+    },
+    {
+      "id": "E-changes-pairs-VOO",
+      "kind": "query",
+      "statement": "changes-pairs",
+      "params": ["S000002839", "2026-03", "2025-12", 20001, 700, 40001, 1400],
+      "budget": 23000,
+      "rows_in": 1037,
+      "max_ratio_rise": 2,
+      "note": "1a: VOO 2026-03 / 2025-12 (519 / 518, D2c-R-VOO); projection = E-changes-pairs-IVV's ratio × 1,037. Bound: full Changes on these months read 16,547 (D2c-changes-VOO)"
+    },
+    {
+      "id": "E-overlap-pairs-IVV-VOO",
+      "kind": "query",
+      "statement": "overlap-pairs",
+      "params": ["S000004310", "2026-03", "S000002839", "2026-03", 20001, 700, 40001, 1400],
+      "budget": 22000,
+      "rows_in": 1026,
+      "note": "1a: IVV vs VOO 2026-03 (507 + 519); the shipped Overlap pairs set, counted. Bound: full Overlap on these months read 21,060 (D2c-overlap-IVV-VOO)"
+    },
+    {
+      "id": "E-compare-pair-pairs-IVV-VOO",
+      "kind": "query",
+      "statement": "compare-pair-pairs",
+      "params": ["S000004310", "2026-03", "S000002839", "2026-03", 20001, 700, 40001, 1400],
+      "budget": 8000,
+      "rows_in": 1026,
+      "note": "1a: IVV vs VOO 2026-03; the shipped Compare-pair pr set, counted. Bound: the full Compare pair on these months read 7,554 (D2c-compare-pair-IVV-VOO; pre-W-2 form — the pr CTE is unchanged by W-2)"
+    },
+    {
+      "id": "E-M0-E0-ticker",
+      "kind": "explain",
+      "statement": "exposure-e0-ticker",
+      "params": ["NVDA"],
+      "budget": 0,
+      "note": "M0 for E0 (expected: SEARCH fund_holdings_monthly USING INDEX idx_holdings_security); a table scan stops here, before any E0 read"
+    },
+    {
+      "id": "E-M0-E0-name",
+      "kind": "explain",
+      "statement": "exposure-e0-name",
+      "params": ["APPLE INC"],
+      "budget": 0,
+      "note": "M0 for E0 by name (expected: the UPPER(TRIM(security_name)) expression index)"
+    },
+    {
+      "id": "E-M0-E1p",
+      "kind": "explain",
+      "statement": "exposure-one-series",
+      "params": ["NVDA", "%NVDA%", 50, 1000, 13000, "S000004310"],
+      "budget": 0,
+      "note": "M0 for E1′ with the alias-aware M-S1 check (SCAN h = SCAN fund_holdings_monthly)"
+    },
+    {
+      "id": "E-M0-E1",
+      "kind": "explain",
+      "statement": "exposure-stock",
+      "params": ["NVDA", "%NVDA%", 50, 1000, 13000],
+      "budget": 0,
+      "note": "M0 for E1 (the shipped EXPOSURE_STOCK_SQL as committed, the route's binds 50 / 1,000 / 13,000); explain only — E1 itself is not in this plan"
+    },
+    {
+      "id": "E-E0-ticker-NVDA",
+      "kind": "query",
+      "statement": "exposure-e0-ticker",
+      "params": ["NVDA"],
+      "budget": 20000,
+      "note": "1b E0: COUNT(*) and COUNT(DISTINCT cusip) of rows with security_ticker 'NVDA' (all months) — a lower bound of |tc|"
+    },
+    {
+      "id": "E-E0-name-APPLE",
+      "kind": "query",
+      "statement": "exposure-e0-name",
+      "params": ["APPLE INC"],
+      "budget": 20000,
+      "note": "1b E0: the same by UPPER(TRIM(security_name)) = 'APPLE INC'"
+    },
+    {
+      "id": "E-E1p-NVDA-IVV",
+      "kind": "query",
+      "statement": "exposure-one-series",
+      "params": ["NVDA", "%NVDA%", 50, 1000, 13000, "S000004310"],
+      "budget": 20000,
+      "note": "1b E1′: the full exposure statement with lm limited to IVV S000004310, term NVDA — isolates tcn / cand / tr (series-independent) at low cost; Mon 21's E1 projection = this rows_read − IVV's hit / lm share + 2 × Σ holdings + lm"
+    },
+    {
+      "id": "E-R-SPY",
+      "kind": "query",
+      "statement": "resolve-size",
+      "params": ["C0000884394", 2],
+      "budget": 100,
+      "pick": {
+        "name": "spy",
+        "window": [400, 700],
+        "target_rows_in": 1008
+      },
+      "note": "1a: SPY C0000884394 — its two newest served months (D2c-coverage: newest 2026-09, 504 holdings); both must be 400–700 holdings, else the run stops here (only the SPY rung is after it). Budget 100 (R-IVV / R-VOO read 4)"
+    },
+    {
+      "id": "E-changes-pairs-SPY",
+      "kind": "query",
+      "statement": "changes-pairs",
+      "params": [
+        { "$": "spy.series_id" },
+        { "$": "spy.months.0" },
+        { "$": "spy.months.1" },
+        20001, 700, 40001, 1400
+      ],
+      "budget": 23000,
+      "rows_in": { "$": "spy.rows_in" },
+      "max_ratio_rise": 3,
+      "note": "1a: SPY, its two newest served months (E-R-SPY); rows_in = a + b from the pick (800–1,400), exact; projection = E-changes-pairs-VOO's ratio × rows_in"
+    }
+  ]
+}
