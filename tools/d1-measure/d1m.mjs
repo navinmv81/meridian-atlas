@@ -90,8 +90,15 @@ export function blockedWindowAhead(d, ms = WRANGLER_TIMEOUT_MS) {
 const TOP = new Set(['plan', 'description', 'note', 'kit', 'ledger', 'runnable', 'inputs', 'day_cap_rows', 'd1_today_max_rows_read', 'after_stop_max_factor', 'm_s1', 'steps']);
 const MS1 = new Set(['forbid', 'inner_scan_allow', 'correlated_allow']);
 const STEP = new Set(['id', 'kind', 'statement', 'params', 'budget', 'rows_in', 'largest', 'stop_at_rows_read', 'pick', 'months_as',
-  'expect_months', 'baseline_tree', 'baseline_tree_sha256', 'd1_today_max_rows_read', 'after_stop', 'clear_floor', 'max_ratio_rise', 'note']);
+  'expect_months', 'baseline_tree', 'baseline_tree_sha256', 'd1_today_max_rows_read', 'after_stop', 'clear_floor', 'max_ratio_rise',
+  'project_from', 'require_rows', 'note']);
 const AFTER_STOP = new Set(['step', 'reason']);
+// MA-DEC-D1TOOL.E1C (DML-1218-14): project_from — a two-part projection (per-row part + fixed part) from steps of this run
+const PROJECT_FROM = new Set(['steps', 'per_row', 'plus']);
+const REQUIRE_ROW = new Set(['k', 'min']);
+// The one-series Exposure statement: its rows_read with zero hits is the pure hit scan (lm + the series' newest month),
+// so its ratio is the floor for a project_from step's per_row (E1C item 1).
+export const ONE_SERIES_STATEMENT = 'exposure-one-series';
 // MA-DEC-D1TOOL.DAY2B H-2 (DAY2.REVIEW B3): an after_stop rung's rows_in may be at most the stopped rung's rows_in × this
 // factor; a plan may declare its own (after_stop_max_factor)
 export const AFTER_STOP_FACTOR_DEFAULT = 1.25;
@@ -189,6 +196,38 @@ export function validatePlan(plan) {
       if (typeof s.max_ratio_rise !== 'number' || !Number.isFinite(s.max_ratio_rise) || s.max_ratio_rise < RATIO_RISE_MAX || s.max_ratio_rise > RATIO_RISE_LIMIT) throw new Error(`plan: ${where} max_ratio_rise must be a number from ${RATIO_RISE_MAX} to ${RATIO_RISE_LIMIT}`);
       if (s.kind !== 'query' || s.rows_in === undefined || s.pick !== undefined || s.months_as !== undefined) throw new Error(`plan: ${where}: max_ratio_rise applies to a ladder rung (a query step with rows_in)`);
       if (s.largest) throw new Error(`plan: ${where}: max_ratio_rise may not be set on a largest rung`);
+    }
+    // MA-DEC-D1TOOL.E1C item 1: project_from — projection = per_row × rows_in + max(rows_read of the named steps) + plus.
+    // The named steps must be earlier query steps of this plan (at run time: run earlier in this same run, in the ledger).
+    if (s.project_from !== undefined) {
+      const pf = s.project_from;
+      if (!pf || typeof pf !== 'object' || Array.isArray(pf)) throw new Error(`plan: ${where} project_from must be { "steps": [...], "per_row": <number ≥ 1>, "plus": <int ≥ 0> }`);
+      unknownKeys(pf, PROJECT_FROM, `${where} project_from`);
+      if (!Array.isArray(pf.steps) || pf.steps.length === 0 || pf.steps.some((x) => typeof x !== 'string')) throw new Error(`plan: ${where} project_from.steps must be a non-empty list of step ids`);
+      if (new Set(pf.steps).size !== pf.steps.length) throw new Error(`plan: ${where} project_from.steps names a step twice`);
+      const earlier = plan.steps.slice(0, plan.steps.indexOf(s));
+      for (const id of pf.steps) {
+        const e = earlier.find((x) => x.id === id);
+        if (!e) throw new Error(`plan: ${where} project_from names ${id}, which is not an earlier step of this plan`);
+        if (e.kind !== 'query') throw new Error(`plan: ${where} project_from names ${id}, which is not a query step`);
+      }
+      if (typeof pf.per_row !== 'number' || !Number.isFinite(pf.per_row) || pf.per_row < 1) throw new Error(`plan: ${where} project_from.per_row must be a number ≥ 1`);
+      if (!isInt(pf.plus)) throw new Error(`plan: ${where} project_from.plus must be a whole number ≥ 0`);
+      if (s.kind !== 'query' || s.rows_in === undefined || s.pick !== undefined || s.months_as !== undefined) throw new Error(`plan: ${where}: project_from applies to a query step with rows_in (not a pick or a month look-up)`);
+    }
+    // MA-DEC-D1TOOL.E1C item 2: require_rows — after the call, the result must hold at least min rows of each kind (column k)
+    if (s.require_rows !== undefined) {
+      if (!Array.isArray(s.require_rows) || s.require_rows.length === 0) throw new Error(`plan: ${where} require_rows must be a non-empty list of { "k": "<row kind>", "min": n }`);
+      const ks = new Set();
+      for (const [i, q] of s.require_rows.entries()) {
+        if (!q || typeof q !== 'object' || Array.isArray(q)) throw new Error(`plan: ${where} require_rows[${i}] must be { "k": "<row kind>", "min": n }`);
+        unknownKeys(q, REQUIRE_ROW, `${where} require_rows[${i}]`);
+        if (typeof q.k !== 'string' || !/^[A-Za-z0-9_]+$/.test(q.k)) throw new Error(`plan: ${where} require_rows[${i}].k must be a row kind (letters, digits, _)`);
+        if (!isInt(q.min) || q.min === 0) throw new Error(`plan: ${where} require_rows[${i}].min must be a positive integer`);
+        if (ks.has(q.k)) throw new Error(`plan: ${where} require_rows names kind "${q.k}" twice`);
+        ks.add(q.k);
+      }
+      if (s.kind !== 'query') throw new Error(`plan: ${where}: require_rows applies to a query step`);
     }
     if (s.pick !== undefined) {
       if (!s.pick || typeof s.pick !== 'object') throw new Error(`plan: ${where} pick must be an object`);
@@ -333,6 +372,64 @@ export function clearFloorProblem(records, step) {
   return hit ? null : `${step.id}: clear_floor names ${step.clear_floor.step}, which is not a stopped ${step.statement} rung with a ratio in the ledger`;
 }
 
+// ---------- project_from (MA-DEC-D1TOOL.E1C item 1) ----------
+// Row kinds of a result whose rows carry a text column k (the Exposure statements' 'r' / 'a' / 't'); null otherwise.
+export function rowKinds(results) {
+  if (!Array.isArray(results) || results.length === 0 || !results.every((r) => r && typeof r.k === 'string')) return null;
+  const c = {};
+  for (const r of results) c[r.k] = (c[r.k] ?? 0) + 1;
+  return c;
+}
+// The measured hit-scan ratio of every zero-hit one-series step in the ledger. A one-series result always has one 'a'
+// row; 'r' rows are the hits and 't' rows need hits, so zero hits = no 'r' row (row_kinds), or for a line written before
+// row_kinds was recorded, a result of exactly one row. Its rows_in is the line's rows_in, or else the newest served month's
+// holdings of the series (params[5]) from the latest earlier pick output for that series (resolve-size uses lm's
+// served-month rule). Returns [{ step, rows_read, rows_in, ratio, from }]; rows_in null if it cannot be found.
+export function hitScanRatios(records) {
+  const out = [];
+  records.forEach((r, i) => {
+    if (r.kind !== 'query' || r.statement !== ONE_SERIES_STATEMENT || r.error || !isInt(r.rows_read)) return;
+    const zero = r.row_kinds ? (r.row_kinds.r ?? 0) === 0 : r.n_results === 1;
+    if (!zero) return;
+    let rowsIn = isInt(r.rows_in) && r.rows_in > 0 ? r.rows_in : null, from = rowsIn ? 'its rows_in' : null;
+    if (!rowsIn) {
+      const series = Array.isArray(r.params) ? r.params[5] : undefined;
+      for (const q of records.slice(0, i).reverse()) {
+        const o = q.outputs && Object.values(q.outputs).find((v) => v && v.series_id === series && Array.isArray(v.holdings) && isInt(v.holdings[0]) && v.holdings[0] > 0);
+        if (o) { rowsIn = o.holdings[0]; from = `${q.step} (${series} ${o.months?.[0] ?? '?'})`; break; }
+      }
+    }
+    out.push({ step: r.step, rows_read: r.rows_read, rows_in: rowsIn, ratio: rowsIn ? r.rows_read / rowsIn : null, from });
+  });
+  return out;
+}
+// per_row must be ≥ every zero-hit one-series ratio in the ledger (refused if one cannot be computed). Problem or null.
+export function perRowProblem(records, step) {
+  if (!step.project_from) return null;
+  for (const h of hitScanRatios(records)) {
+    if (h.ratio === null) return `${step.id}: zero-hit one-series step ${h.step} (rows_read ${h.rows_read}) has no rows_in and no pick output for its series — its hit-scan ratio cannot be checked against per_row`;
+    if (step.project_from.per_row < h.ratio) return `${step.id}: project_from.per_row ${step.project_from.per_row} < the measured hit-scan ratio of ${h.step} (${h.rows_read} / ${h.rows_in} = ${h.ratio.toFixed(4)})`;
+  }
+  return null;
+}
+// The projection from the named steps' ledger lines of THIS run: per_row × rows_in + max(rows_read) + plus.
+// Returns { projection, basis, detail } or { problem }.
+export function projectFrom(records, step, rowsIn, runId) {
+  const pf = step.project_from;
+  const got = {};
+  for (const id of pf.steps) {
+    const r = records.find((x) => x.step === id && x.run_id === runId);
+    if (!r) return { problem: `${step.id}: project_from names ${id}, which has not run earlier in this run (no ledger line of run ${runId})` };
+    if (r.error || r.stop || !isInt(r.rows_read)) return { problem: `${step.id}: project_from names ${id}, whose ledger line has no clean rows_read` };
+    got[id] = r.rows_read;
+  }
+  const fixed = Math.max(...Object.values(got));
+  const perRow = Math.ceil(pf.per_row * rowsIn);
+  const projection = perRow + fixed + pf.plus;
+  const basis = `project_from: per_row ${pf.per_row} × rows_in ${rowsIn} = ${perRow} + max(rows_read of ${pf.steps.join(', ')}) ${fixed} + plus ${pf.plus} (10× rows_in gate exempt)`;
+  return { projection, basis, detail: { steps: pf.steps, per_row: pf.per_row, plus: pf.plus, rows_read: got, fixed, per_row_part: perRow } };
+}
+
 // ---------- d1-today ----------
 async function d1Today() {
   if (process.env.D1M_TEST_D1_TODAY) return JSON.parse(fs.readFileSync(process.env.D1M_TEST_D1_TODAY, 'utf8'));
@@ -472,11 +569,17 @@ export async function run(planFile, ledgerDir) {
       if (dt?.ok !== true || !isInt(dt?.rowsRead)) stop(`${step.id}: d1-today reading is not usable: ${JSON.stringify(dt).slice(0, 200)}`);
       if (dt.date !== today) stop(`${step.id}: d1-today is for ${dt.date}, not ${today}`);
       if (dt.rowsRead >= limit) stop(`${step.id}: d1-today rowsRead ${dt.rowsRead} ≥ ${limit}`);
-      const asp = afterStopProblem(ledger, step, { maxRowsIn: rowsIn, factor: factorOf(plan) }) ?? clearFloorProblem(ledger, step);
+      const asp = afterStopProblem(ledger, step, { maxRowsIn: rowsIn, factor: factorOf(plan) }) ?? clearFloorProblem(ledger, step) ?? perRowProblem(ledger, step);
       if (asp) stop(asp);
-      let projection = budget, basis = 'budget (no previous rung)';
+      let projection = budget, basis = 'budget (no previous rung)', pfDetail = null;
       const hist = rows_inHistory(ledger, step);
-      if (hist.prev) {
+      if (step.project_from) {
+        // E1C item 1: the two-part projection replaces the ratio projection; this step only is exempt from the 10× gate
+        const pf = projectFrom(ledger, step, rowsIn, runId);
+        if (pf.problem) stop(pf.problem);
+        ({ projection, basis } = pf);
+        pfDetail = pf.detail;
+      } else if (hist.prev) {
         // after_stop: hist.prev IS the stopped rung (afterStopProblem checked it), so the projection uses the stopped
         // rung's ratio — never an earlier, lower one. H-4: any later rung uses at least the stopped rung's ratio (floor).
         const fl = floorOf(ledger, step);
@@ -509,11 +612,15 @@ export async function run(planFile, ledgerDir) {
       const m = res.meta || {};
       const rec = { run_id: runId, plan: plan.plan, test_hooks: hooks, node_env: nodeEnv, wrangler_version: wv, step: step.id, kind: step.kind, statement: step.statement, file: rs.st.file, statement_sha256: rs.st.sha256,
         params: rs.params, sha256: rs.sha256, t_start: t0, t_end: t1, budget, rows_in: rowsIn, projection, projection_basis: basis, after_stop: step.after_stop ?? null,
+        ...(pfDetail ? { project_from: pfDetail } : {}),
         max_ratio_rise: ratioRiseOf(step),
         rows_read: m.rows_read ?? null, rows_written: m.rows_written ?? null, duration_ms: m.duration ?? null, served_by: m.served_by_region ?? null,
         n_results: res.results?.length ?? null, d1_today_rows_read: dt.rowsRead, error: res.error ?? null };
       rec.running_total = spent + (rec.rows_read || 0);
       if (rowsIn && isInt(rec.rows_read)) rec.ratio = rec.rows_read / rowsIn;
+      // E1C item 2: the row kinds of the result (Exposure's k column), recorded whenever the rows carry one
+      const kinds = step.kind === 'query' && res.results ? rowKinds(res.results) : null;
+      if (kinds || step.require_rows) rec.row_kinds = kinds ?? {};
       // ---- stops after the call (record first, then decide) ----
       const stops = [];
       if (res.error) stops.push(res.error);
@@ -549,6 +656,12 @@ export async function run(planFile, ledgerDir) {
               const p = pickSeries(res.results, step.pick);
               if (!p) stops.push(`pick ${step.pick.name}: no series in [${step.pick.window}] with two months${step.pick.max_rows_in ? ` and rows_in ≤ ${step.pick.max_rows_in}` : ''}`);
               else { values[step.pick.name] = p; rec.outputs = { [step.pick.name]: p }; }
+            }
+            if (step.require_rows) {
+              for (const q of step.require_rows) {
+                const n = rec.row_kinds[q.k] ?? 0;
+                if (n < q.min) stops.push(`require_rows: ${n} row(s) of kind "${q.k}" < ${q.min}`);
+              }
             }
             if (step.months_as) {
               const months = res.results.map((r) => r?.report_month);
@@ -602,6 +715,8 @@ export function startProblems(plan, recs) {
     if (pr) out.push(pr);
     const cf = clearFloorProblem(recs, s);
     if (cf) out.push(cf);
+    const pr2 = perRowProblem(recs, s);   // E1C: per_row below a measured zero-hit hit-scan ratio → the plan is refused
+    if (pr2) out.push(pr2);
   }
   return out;
 }
@@ -637,10 +752,10 @@ export function dryRunReport(planFile, { showSql = false, ledgerDir = null } = {
   L.push(`ledger ${plan.ledger} (run refuses any other --ledger)`);
   L.push(`kit ${plan.kit} · day cap ${plan.day_cap_rows.toLocaleString('en-US')} rows · d1-today must be < ${plan.d1_today_max_rows_read.toLocaleString('en-US')} · runnable: ${plan.runnable && !miss.length ? 'yes' : `NO${plan.runnable ? '' : ' (draft)'}${miss.length ? `; unfilled inputs: ${miss.join(', ')}` : ''}`}`);
   L.push(`command per call: npx ${wranglerArgv('<sql>').join(' ')}`);
-  L.push('gates before every call: CLOUDFLARE_ACCOUNT_ID set · window (not Sunday; not 04:00–05:00, 05:50–07:10, 11:40–12:10, 17:40–18:10, 23:50–00:10Z; not within 180 s before one) · step id not in the ledger · d1-today below the threshold · spent today + budget ≤ day cap · projection ≤ budget · rows_in ≤ 10 × previous rung · largest rung only after two held rungs');
+  L.push('gates before every call: CLOUDFLARE_ACCOUNT_ID set · window (not Sunday; not 04:00–05:00, 05:50–07:10, 11:40–12:10, 17:40–18:10, 23:50–00:10Z; not within 180 s before one) · step id not in the ledger · d1-today below the threshold · spent today + budget ≤ day cap · projection ≤ budget · rows_in ≤ 10 × previous rung (not on a project_from step) · largest rung only after two held rungs · project_from: per_row × rows_in + max(rows_read of the named steps of this run) + plus ≤ budget, per_row ≥ every zero-hit one-series hit-scan ratio in the ledger');
   L.push(`once per run: wrangler --version (npx ${VERSION_ARGV.join(' ')}, local; "unknown" if it cannot be read) · test hooks all or none, recorded with NODE_ENV in every ledger line`);
   if (recs) L.push(`ledger check (read only): ${ledgerDir} — ${recs.length} record(s); step-id collisions: ${problems.some((p) => p.startsWith('step id')) ? 'YES' : 'none'}; after_stop: ${problems.some((p) => !p.startsWith('step id')) ? 'PROBLEM' : 'ok'}`);
-  L.push(`stops after every call: wrangler/D1 error · rows_written > 0 · rows_read > 2 × budget · ratio > 1.5 × previous rung (or the step's max_ratio_rise, 1.5–3.0) · M-S1 hit (explain; forbid ${JSON.stringify(plan.m_s1.forbid || [])}, aliases resolved from the statement; inner-SCAN allow ${JSON.stringify(plan.m_s1.inner_scan_allow || [])}${plan.m_s1.correlated_allow ? `; CORRELATED allowed over ${JSON.stringify(plan.m_s1.correlated_allow)}` : ''}; Bloom notes ignored) · baseline tree differs · step stop rules`);
+  L.push(`stops after every call: wrangler/D1 error · rows_written > 0 · rows_read > 2 × budget · ratio > 1.5 × previous rung (or the step's max_ratio_rise, 1.5–3.0) · require_rows short · M-S1 hit (explain; forbid ${JSON.stringify(plan.m_s1.forbid || [])}, aliases resolved from the statement; inner-SCAN allow ${JSON.stringify(plan.m_s1.inner_scan_allow || [])}${plan.m_s1.correlated_allow ? `; CORRELATED allowed over ${JSON.stringify(plan.m_s1.correlated_allow)}` : ''}; Bloom notes ignored) · baseline tree differs · step stop rules`);
   L.push('');
   const values = { input: Object.fromEntries(Object.entries(plan.inputs ?? {}).map(([k, v]) => [k, v.value])) };
   const kitRendered = path.join(REPO, plan.kit, 'rendered');
@@ -665,10 +780,12 @@ export function dryRunReport(planFile, { showSql = false, ledgerDir = null } = {
     if (s.months_as && Array.isArray(s.expect_months)) values[s.months_as] = { months: s.expect_months };
     const rowsIn = s.rows_in === undefined ? '—' : isRef(s.rows_in) ? `{${s.rows_in.$}}` : s.rows_in;
     const g = [`budget ${isInt(b) ? b.toLocaleString('en-US') : `{${s.budget.$}} (unfilled)`}`, `rows_in ${rowsIn}`];
-    if (s.kind === 'query' && s.rows_in !== undefined) g.push('projection = previous rung ratio × rows_in (first rung: budget)');
+    if (s.kind === 'query' && s.rows_in !== undefined && !s.project_from) g.push('projection = previous rung ratio × rows_in (first rung: budget)');
     if (s.after_stop) g.push(`after_stop ${s.after_stop.step} ("${s.after_stop.reason}")`);
     if (s.max_ratio_rise !== undefined) g.push(`max_ratio_rise ${s.max_ratio_rise} (ratio stop at > ${s.max_ratio_rise}× the previous rung, not 1.5×)`);
     if (s.largest) g.push('LARGEST: only after the ratio held on two rungs in a row');
+    if (s.project_from) g.push(`project_from ${s.project_from.steps.join(', ')}: projection = ${s.project_from.per_row} × rows_in + max(their rows_read) + ${s.project_from.plus}; 10× rows_in gate exempt`);
+    if (s.require_rows) g.push(`require_rows ${s.require_rows.map((q) => `${q.k} ≥ ${q.min}`).join(', ')} (stop after the call if short)`);
     if (s.d1_today_max_rows_read !== undefined) g.push(`d1-today < ${s.d1_today_max_rows_read.toLocaleString('en-US')}`);
     if (s.stop_at_rows_read !== undefined) g.push(`stop if rows_read ≥ ${s.stop_at_rows_read}`);
     if (s.baseline_tree_sha256) g.push(`plan tree must equal ${s.baseline_tree_sha256.slice(0, 16)}…`);
@@ -693,6 +810,17 @@ export function dryRunReport(planFile, { showSql = false, ledgerDir = null } = {
 function projectionPreview(plan, s, recs, inPlan, values) {
   const b = resolveVal(s.budget, values);
   const B = isInt(b) ? b.toLocaleString('en-US') : '?';
+  if (s.project_from) {
+    // E1C: per_row × rows_in + max(rows_read of the named steps, measured earlier in this run) + plus
+    const pf = s.project_from;
+    const ri = isRef(s.rows_in) ? resolveRef(s.rows_in, values) : s.rows_in;
+    const hs = hitScanRatios(recs);
+    const floorTxt = hs.length ? hs.map((h) => (h.ratio === null ? `${h.step}: ratio unknown — NO` : `${h.step} ${h.rows_read} / ${h.rows_in} = ${h.ratio.toFixed(4)} ${pf.per_row >= h.ratio ? 'ok' : 'NO'}`)).join('; ') : 'no zero-hit one-series step in the ledger';
+    if (!isInt(ri) || !isInt(b)) return `project_from: ${pf.per_row} × rows_in (known at run time) + max(rows_read of ${pf.steps.join(', ')}) + ${pf.plus}; budget ${B}; per_row floor: ${floorTxt}`;
+    const per = Math.ceil(pf.per_row * ri);
+    const room = b - per - pf.plus;
+    return `project_from: ${pf.per_row} × rows_in ${ri.toLocaleString('en-US')} = ${per.toLocaleString('en-US')} + max(rows_read of ${pf.steps.join(', ')}) (measured earlier in this run — known at run time) + plus ${pf.plus.toLocaleString('en-US')}; ≤ budget ${B} iff that max ≤ ${room.toLocaleString('en-US')} → ${room >= 0 ? 'runs if so' : 'STOPS before the call'}; per_row ${pf.per_row} ≥ hit-scan ratio: ${floorTxt}; 10× rows_in gate exempt`;
+  }
   let lo, hi;
   const ri = isRef(s.rows_in) ? resolveRef(s.rows_in, values) : s.rows_in;
   if (isInt(ri)) lo = hi = ri;

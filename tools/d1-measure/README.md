@@ -53,6 +53,20 @@ re-run guard, the day cap and every projection see every earlier run.
   and the summary (every line records the value used, 1.5 by default). A value outside 1.5–3.0 is refused before any call.
   Every other stop and gate is unchanged (rows_read > 2 × budget, errors, writes, M-S1, projection ≤ budget, after_stop and
   the floor, and the `largest` gate's 1.5× history check).
+- **Two-part projection (E1C):** a query step with `rows_in` may declare
+  `"project_from": { "steps": [<earlier query step ids>], "per_row": <number ≥ 1>, "plus": <int ≥ 0> }`. Its projection is
+  ⌈`per_row` × `rows_in`⌉ + max(rows_read of the named steps) + `plus` (a per-row hit scan plus a fixed part that does not
+  scale with rows_in), in place of the ratio projection. The named steps must be earlier steps of the plan, and at run time
+  must have run earlier in this same run with a clean ledger line (else the call is refused). The plan is refused before any
+  call (run and dry-run `--ledger`) if `per_row` is below the hit-scan ratio of any zero-hit `exposure-one-series` line in the
+  ledger (zero hits = no `r` row in `row_kinds`, or one result row on an older line; its rows_in is the line's, or the newest
+  served month's holdings from the latest earlier pick output for its series — e.g. `E-E1p-NVDA-IVV` 533 / 507 = 1.0513); the
+  check is made again before the call. Only this step is exempt from the 10× rows_in gate; every other gate and stop stays.
+  The ledger line records `projection_basis` and a `project_from` object (named steps' rows_read, the fixed part, per-row part).
+- **Row assertions (E1C):** `"require_rows": [{ "k": "<row kind>", "min": n }]` on a query step stops the run after the call
+  (the line is written first) if the result has fewer than `min` rows whose `k` column equals the kind. Every query line whose
+  rows carry a text `k` column (the Exposure statements' `r` / `a` / `t`), and every line of a step with `require_rows`,
+  records `row_kinds` (counts per kind).
 - **Plan files** are strict: a field the tool does not know is refused; step ids must differ ignoring case; when a
   statement has more than one ladder rung (a query step that is not a pick or a month look-up), every rung needs `rows_in`.
 - **Ledger** (`ledger.jsonl`, `attempts.jsonl`, `out/`, `summary-<run>.json`) must be outside the repo (checked on the
@@ -83,6 +97,11 @@ re-run guard, the day cap and every projection see every earlier run.
   count), then Exposure's first rungs: M0 explains, E0 (NVDA, APPLE INC), E1′ (IVV, NVDA). No E1 (it cannot fit the day cap
   beside today's spend at an evidence-based budget), no E2/E3. Dry-run it against `test/fixtures/expo-ledger` (the real
   ledger after MEASURE v8, 39 lines, sha256 `f94a21fb…`).
+- `plans/e1.json` — runnable (MA-DEC-D1TOOL.E1C): Exposure E1, full search, term `APPLE INC`. `E1-p-APPLE-IVV` and
+  `E1-p-APPLE-VOO` (the one-series form; rows_in 507 / 519, budget 20,000; `require_rows` r ≥ 1, t ≥ 1), then
+  `E1-full-APPLE` (shipped `EXPOSURE_STOCK_SQL`, budget 780,000, rows_in 362,593, `project_from` a, b with per_row 2.0 and
+  plus 5,000, d1-today < 2,000,000, `require_rows` r ≥ 1). Worst case 820,000. Dry-run it against `test/fixtures/e1-ledger`
+  (the real ledger after the EXPO run, 54 lines, sha256 `e1fcf14c…`).
 - `plans/exposure.json` — draft (`runnable: false`) with its inputs listed; not runnable until filled.
 
 ## Tests

@@ -1,0 +1,58 @@
+{
+  "plan": "e1",
+  "description": "MA-DEC-D1TOOL.E1C (DML-1218-14): Exposure E1, full search, term APPLE INC — (a) the one-series form on IVV and (b) on VOO, each required to return hit rows ('r') and trend rows ('t'), so tcn / cand / tr really read; then (c) the shipped EXPOSURE_STOCK_SQL as committed (the route's binds 50 / 1,000 / 13,000), budget 780,000, projected from a and b with project_from (per-row part + fixed part). No other step. New ids E1-.",
+  "note": "Same ledger as every earlier plan (54 records, sha256 e1fcf14c…). Run on a fresh UTC day (Sat 19 from 07:10Z). Worst case: 20,000 + 20,000 + 780,000 = 820,000 ≤ day cap 1,000,000. a / b rows_in = the newest served month's holdings (D2c-R-IVV 507, D2c-R-VOO 519); rows_in on both is required by the D-6 rule (two rungs of exposure-one-series), so b is also projected from a's ratio and checked against the 1.5× ratio stop — the fixed tcn / cand / tr part is the same for both series, so their ratios are close. c: projection = 2.0 × 362,593 (Σ holdings of every series' newest served month, EXPO report §5) + max(rows_read of a, b) (the fixed tcn / cand / tr part F plus one fund's hit scan) + 5,000 (lm) — with F ≈ 4,557 that is 734,743 ≤ 780,000 (Main Lane arithmetic, Control C-1). per_row 2.0 ≥ the measured zero-hit hit-scan ratio of E-E1p-NVDA-IVV (533 / 507 = 1.0513), checked by the tool before any call. c is exempt from the 10× rows_in gate (only c); every other gate and stop stays (2 × budget after the call, the day cap). c runs only while d1-today < 2,000,000. M-S1 exemptions as expo.json / exposure.json.",
+  "kit": "App/ETF Refresh/tests/fixtures/measure-d1",
+  "ledger": "/Users/navinkumar/MeridianAtlas-work/d1-measure/ledger",
+  "runnable": true,
+  "inputs": {},
+  "day_cap_rows": 1000000,
+  "d1_today_max_rows_read": 2500000,
+  "m_s1": {
+    "forbid": [
+      "SCAN fund_holdings_monthly",
+      "CORRELATED"
+    ],
+    "correlated_allow": [
+      "idx_holdings_status_series_month"
+    ],
+    "inner_scan_allow": [
+      "agg -> hit",
+      "tcn -> tc"
+    ]
+  },
+  "steps": [
+    {
+      "id": "E1-p-APPLE-IVV",
+      "kind": "query",
+      "statement": "exposure-one-series",
+      "params": ["APPLE INC", "%APPLE INC%", 50, 1000, 13000, "S000004310"],
+      "budget": 20000,
+      "rows_in": 507,
+      "require_rows": [{ "k": "r", "min": 1 }, { "k": "t", "min": 1 }],
+      "note": "a: the one-series form on IVV S000004310 (newest served month 2026-03, 507 rows, D2c-R-IVV); hit scan + the series-independent tcn / cand / tr part for APPLE INC (1,012 name rows, 54 cusips — E-E0-name-APPLE). First rung of exposure-one-series: projection = budget. Stops if no hit row or no trend row"
+    },
+    {
+      "id": "E1-p-APPLE-VOO",
+      "kind": "query",
+      "statement": "exposure-one-series",
+      "params": ["APPLE INC", "%APPLE INC%", 50, 1000, 13000, "S000002839"],
+      "budget": 20000,
+      "rows_in": 519,
+      "require_rows": [{ "k": "r", "min": 1 }, { "k": "t", "min": 1 }],
+      "note": "b: the same on VOO S000002839 (newest served month 2026-03, 519 rows, D2c-R-VOO); projection = E1-p-APPLE-IVV's ratio × 519"
+    },
+    {
+      "id": "E1-full-APPLE",
+      "kind": "query",
+      "statement": "exposure-stock",
+      "params": ["APPLE INC", "%APPLE INC%", 50, 1000, 13000],
+      "budget": 780000,
+      "rows_in": 362593,
+      "project_from": { "steps": ["E1-p-APPLE-IVV", "E1-p-APPLE-VOO"], "per_row": 2.0, "plus": 5000 },
+      "d1_today_max_rows_read": 2000000,
+      "require_rows": [{ "k": "r", "min": 1 }],
+      "note": "c: E1 — the shipped EXPOSURE_STOCK_SQL as committed, every series' newest served month (Σ 362,593 rows). Projection = 2.0 × 362,593 + max(rows_read of a, b) + 5,000; refused before the call if over 780,000. Stops after the call if rows_read > 1,560,000 or no hit row"
+    }
+  ]
+}

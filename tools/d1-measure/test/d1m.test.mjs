@@ -11,7 +11,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { render, lit, tokenize, placeholders, checkRendered, checkReadOnlySingle, sha256 } from '../render.mjs';
 import { planNodes, treeSha, treeText, compareBaseline, mS1, aliasMap } from '../tree.mjs';
-import { blockedWindow, blockedWindowAhead, pickSeries, validatePlan, wranglerArgv, VERSION_ARGV, LEDGER_DIR, insideRepo, testHooks, REPO, afterStopProblem, AFTER_STOP_FACTOR_DEFAULT, maxRowsInOf, floorOf } from '../d1m.mjs';
+import { blockedWindow, blockedWindowAhead, pickSeries, validatePlan, wranglerArgv, VERSION_ARGV, LEDGER_DIR, insideRepo, testHooks, REPO, afterStopProblem, AFTER_STOP_FACTOR_DEFAULT, maxRowsInOf, floorOf, hitScanRatios, perRowProblem, projectFrom, rowKinds, ONE_SERIES_STATEMENT } from '../d1m.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TOOL = path.resolve(HERE, '..');
@@ -1667,4 +1667,288 @@ test('expo.json: end to end on canned answers over the expo ledger — completes
   assert.equal(r3.code, 3);
   assert.match(r3.err, /E-M0-E0-ticker: M-S1: forbidden "SCAN fund_holdings_monthly"/);
   assert.equal(scan.calls().length, 8);
+});
+
+// =====================================================================================================================
+// MA-DEC-D1TOOL.E1C (DML-1218-14): project_from (per-row part + fixed part), require_rows, plans/e1.json (Exposure E1,
+// full search, APPLE INC). No D1: every run below uses the fake wrangler.
+// =====================================================================================================================
+const E1_LEDGER = path.join(HERE, 'fixtures/e1-ledger');   // the real ledger after the EXPO run, byte for byte (54 lines)
+const e1 = path.join(TOOL, 'plans/e1.json');
+const withE1 = (s) => { fs.mkdirSync(s.ledger, { recursive: true }); fs.copyFileSync(path.join(E1_LEDGER, 'ledger.jsonl'), path.join(s.ledger, 'ledger.jsonl')); return s; };
+const SAT = '2026-12-19T07:30:00Z';
+const SAT_TODAY = { ok: true, date: '2026-12-19', rowsRead: 40000 };
+const APPLE = ['APPLE INC', '%APPLE INC%', 50, 1000, 13000];
+const oneSeries = (id, series, rowsIn, extra = {}) => ({ id, kind: 'query', statement: 'exposure-one-series', params: [...APPLE, series], budget: 20000, rows_in: rowsIn, ...extra });
+const fullStep = (extra = {}) => ({ id: 'X-full', kind: 'query', statement: 'exposure-stock', params: APPLE, budget: 780000, rows_in: 362593,
+  project_from: { steps: ['X-a', 'X-b'], per_row: 2, plus: 5000 }, ...extra });
+// canned Exposure results: n hit rows ('r'), one 'a' row, t trend rows ('t')
+const exRows = (hits, trends) => [...Array.from({ length: hits }, (_, i) => ({ k: 'r', c1: `F${i}`, c6: 1 })), { k: 'a', c1: hits }, ...Array.from({ length: trends }, (_, i) => ({ k: 't', c1: `2026-0${3 - i}` }))];
+const EXPO_MS1 = { forbid: ['SCAN fund_holdings_monthly', 'CORRELATED'], correlated_allow: ['idx_holdings_status_series_month'], inner_scan_allow: ['agg -> hit', 'tcn -> tc'] };
+const e1Plan = (steps, over = {}) => basePlan(steps, { m_s1: EXPO_MS1, ...over });
+const threeSteps = (extra = {}) => [oneSeries('X-a', 'S000004310', 507), oneSeries('X-b', 'S000002839', 519), fullStep(extra)];
+
+test('E1C fixture ledger: the expo fixture verbatim, then the EXPO run\'s 15 lines; sha256 e1fcf14c… (54 lines); one zero-hit one-series step', () => {
+  const ex = fs.readFileSync(path.join(EXPO_LEDGER, 'ledger.jsonl'), 'utf8');
+  const l = fs.readFileSync(path.join(E1_LEDGER, 'ledger.jsonl'), 'utf8');
+  assert.equal(sha256(l), 'e1fcf14c2ab171e960f687dd93e07cfeee24a85a826d301c9dae1647536f97a8');
+  assert.ok(l.startsWith(ex));
+  const recs = l.trim().split('\n').map((x) => JSON.parse(x));
+  assert.equal(recs.length, 54);
+  const nv = recs.find((x) => x.step === 'E-E1p-NVDA-IVV');
+  assert.deepEqual([nv.statement, nv.rows_read, nv.n_results, nv.rows_in], [ONE_SERIES_STATEMENT, 533, 1, null]);
+  assert.deepEqual(hitScanRatios(recs), [{ step: 'E-E1p-NVDA-IVV', rows_read: 533, rows_in: 507, ratio: 533 / 507, from: 'D2c-R-IVV (S000004310 2026-03)' }]);
+  assert.equal((533 / 507).toFixed(4), '1.0513');
+  assert.equal(recs.find((x) => x.step === 'E-E0-name-APPLE').rows_read, 1013);
+});
+
+test('E1C project_from: validation — shape, named steps earlier query steps of the plan, per_row ≥ 1, plus a whole number, only on a query step with rows_in', () => {
+  const ok = e1Plan(threeSteps());
+  assert.ok(validatePlan(structuredClone(ok)));
+  const bad = (mut, re) => { const p = structuredClone(ok); mut(p); assert.throws(() => validatePlan(p), re); };
+  bad((p) => { p.steps[2].project_from = ['X-a']; }, /project_from must be/);
+  bad((p) => { p.steps[2].project_from.extra = 1; }, /unknown field "extra"/);
+  bad((p) => { p.steps[2].project_from.steps = []; }, /non-empty list/);
+  bad((p) => { p.steps[2].project_from.steps = ['X-a', 'X-a']; }, /names a step twice/);
+  bad((p) => { p.steps[2].project_from.steps = ['X-a', 'X-later']; p.steps.push(oneSeries('X-later', 'S000004310', 507)); }, /X-later, which is not an earlier step/);
+  bad((p) => { p.steps[2].project_from.steps = ['X-full']; }, /X-full, which is not an earlier step/);
+  bad((p) => { p.steps.unshift({ id: 'X-ex', kind: 'explain', statement: 'exposure-stock', params: APPLE, budget: 0 }); p.steps[3].project_from.steps = ['X-ex']; }, /X-ex, which is not a query step/);
+  bad((p) => { p.steps[2].project_from.per_row = 0.99; }, /per_row must be a number ≥ 1/);
+  bad((p) => { p.steps[2].project_from.per_row = '2'; }, /per_row must be a number ≥ 1/);
+  bad((p) => { p.steps[2].project_from.plus = -1; }, /plus must be a whole number/);
+  bad((p) => { p.steps[2].project_from.plus = 1.5; }, /plus must be a whole number/);
+  bad((p) => { delete p.steps[2].rows_in; }, /project_from applies to a query step with rows_in/);
+  bad((p) => { p.steps[2].kind = 'explain'; delete p.steps[2].rows_in; }, /project_from applies|explain step takes no rows_in/);
+});
+
+test('E1C project_from: projection = per_row × rows_in + max(rows_read of the named steps of this run) + plus; ≤ budget runs, > budget stops before the call', () => {
+  const s = withE1(sandbox({ responses: [d1(exRows(3, 3), 4557), d1(exRows(3, 3), 4600), d1(exRows(50, 3), 700000)], now: SAT, d1today: SAT_TODAY }));
+  const r = s.run(s.plan(e1Plan(threeSteps())));
+  assert.equal(r.code, 0, r.err + r.out);
+  const c = s.ledgerRecs().at(-1);
+  assert.equal(c.step, 'X-full');
+  assert.equal(c.projection, 725186 + 4600 + 5000);
+  assert.equal(c.projection, 734786);
+  assert.match(c.projection_basis, /^project_from: per_row 2 × rows_in 362593 = 725186 \+ max\(rows_read of X-a, X-b\) 4600 \+ plus 5000 \(10× rows_in gate exempt\)$/);
+  assert.deepEqual(c.project_from, { steps: ['X-a', 'X-b'], per_row: 2, plus: 5000, rows_read: { 'X-a': 4557, 'X-b': 4600 }, fixed: 4600, per_row_part: 725186 });
+  assert.equal(s.summary().steps.at(-1).projection, 734786);
+  // over budget: max(rows_read) 49,815 → 780,001 > 780,000 — stopped before c's call (2 calls)
+  const o = withE1(sandbox({ responses: [d1(exRows(3, 3), 49815), d1(exRows(3, 3), 49000)], now: SAT, d1today: SAT_TODAY }));
+  const ro = o.run(o.plan(e1Plan([oneSeries('X-a', 'S000004310', 507, { budget: 50000 }), oneSeries('X-b', 'S000002839', 519, { budget: 60000 }), fullStep()])));
+  assert.equal(ro.code, 3);
+  assert.match(ro.err, /X-full: projection 780001 \(project_from: per_row 2 × rows_in 362593 = 725186 \+ max\(rows_read of X-a, X-b\) 49815 \+ plus 5000.*\) > budget 780000/);
+  assert.equal(o.calls().length, 2);
+  // exactly at the budget runs: max 49,814 → 780,000
+  const e = withE1(sandbox({ responses: [d1(exRows(3, 3), 49814), d1(exRows(3, 3), 49000), d1(exRows(50, 3), 700000)], now: SAT, d1today: SAT_TODAY }));
+  assert.equal(e.run(e.plan(e1Plan([oneSeries('X-a', 'S000004310', 507, { budget: 50000 }), oneSeries('X-b', 'S000002839', 519, { budget: 60000 }), fullStep()]))).code, 0);
+  assert.equal(e.ledgerRecs().at(-1).projection, 780000);
+  // per_row × rows_in is rounded up
+  const fr = projectFrom([{ step: 'A', run_id: 'r1', rows_read: 10, stop: null, error: null }], { id: 'S', project_from: { steps: ['A'], per_row: 1.05, plus: 0 } }, 101, 'r1');
+  assert.equal(fr.projection, Math.ceil(1.05 * 101) + 10);
+});
+
+test('E1C project_from: the named steps must have run earlier in THIS run and be in the ledger — a line of another run, a stopped or failed line, or none → refused', () => {
+  const step = { id: 'S', project_from: { steps: ['A', 'B'], per_row: 2, plus: 0 } };
+  const line = (x) => ({ step: 'A', run_id: 'r1', rows_read: 100, stop: null, error: null, ...x });
+  const b = { step: 'B', run_id: 'r1', rows_read: 200, stop: null, error: null };
+  assert.equal(projectFrom([line(), b], step, 10, 'r1').projection, 20 + 200);
+  assert.match(projectFrom([b], step, 10, 'r1').problem, /names A, which has not run earlier in this run/);
+  assert.match(projectFrom([line({ run_id: 'r0' }), b], step, 10, 'r1').problem, /names A, which has not run earlier in this run \(no ledger line of run r1\)/);
+  assert.match(projectFrom([line({ stop: 'x' }), b], step, 10, 'r1').problem, /names A, whose ledger line has no clean rows_read/);
+  assert.match(projectFrom([line({ error: 'x', rows_read: null }), b], step, 10, 'r1').problem, /no clean rows_read/);
+  // through the CLI: the named steps are earlier steps of the plan, so a named step that is already in the ledger from an
+  // earlier run cannot be named by a new plan step without re-running it — the re-run guard refuses that plan first
+  const s = withE1(sandbox({ responses: [], now: SAT, d1today: SAT_TODAY }));
+  const r = s.run(s.plan(e1Plan([oneSeries('E-E1p-NVDA-IVV', 'S000004310', 507), fullStep({ project_from: { steps: ['E-E1p-NVDA-IVV'], per_row: 2, plus: 5000 } })])));
+  assert.equal(r.code, 3);
+  assert.match(r.err, /E-E1p-NVDA-IVV: step id is already in the ledger/);
+  assert.equal(s.calls().length, 0);
+});
+
+test('E1C project_from: the plan is refused if per_row is below the measured hit-scan ratio of a zero-hit one-series step in the ledger (E-E1p-NVDA-IVV 533 / 507 = 1.0513)', () => {
+  // per_row 1.05 < 1.0513 → refused before any call (run exit 2, 0 calls; dry-run exit 2); 1.06 passes
+  const s = withE1(sandbox({ responses: [], now: SAT, d1today: SAT_TODAY }));
+  const low = e1Plan(threeSteps({ project_from: { steps: ['X-a', 'X-b'], per_row: 1.05, plus: 5000 } }));
+  const r = s.run(s.plan(low));
+  assert.equal(r.code, 2);
+  assert.match(r.err, /refused before any call — X-full: project_from.per_row 1.05 < the measured hit-scan ratio of E-E1p-NVDA-IVV \(533 \/ 507 = 1.0513\)/);
+  assert.equal(s.calls().length, 0);
+  const lf = s.plan({ ...low, ledger: LEDGER_DIR });
+  const dr = dryRunCli(lf, E1_LEDGER);
+  assert.equal(dr.status, 2);
+  assert.match(dr.stdout, /E-E1p-NVDA-IVV 533 \/ 507 = 1.0513 NO/);
+  assert.match(dr.stderr, /per_row 1.05 < the measured hit-scan ratio/);
+  const recs = fs.readFileSync(path.join(E1_LEDGER, 'ledger.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(perRowProblem(recs, { id: 'S', project_from: { per_row: 1.06 } }), null);
+  assert.equal(perRowProblem(recs, { id: 'S' }), null, 'only a project_from step is checked');
+  // a zero-hit line with rows_in uses it; with neither rows_in nor a pick output for its series → refused (cannot check)
+  const zr = { kind: 'query', statement: ONE_SERIES_STATEMENT, step: 'Z', params: [...APPLE, 'S999'], rows_read: 900, rows_in: 300, n_results: 1, error: null };
+  assert.match(perRowProblem([zr], { id: 'S', project_from: { per_row: 2 } }), /per_row 2 < the measured hit-scan ratio of Z \(900 \/ 300 = 3.0000\)/);
+  assert.match(perRowProblem([{ ...zr, rows_in: null }], { id: 'S', project_from: { per_row: 2 } }), /Z \(rows_read 900\) has no rows_in and no pick output for its series/);
+  // a hit line is not a hit-scan measurement (row_kinds r > 0, or more than one result row on an older line)
+  assert.deepEqual(hitScanRatios([{ ...zr, row_kinds: { r: 3, a: 1, t: 3 } }, { ...zr, n_results: 7 }, { ...zr, statement: 'exposure-stock' }, { ...zr, error: 'x' }]), []);
+  assert.equal(hitScanRatios([{ ...zr, row_kinds: { a: 1 }, n_results: 1 }])[0].ratio, 3);
+  // the check is made again right before the call, against the ledger as it then stands
+  const s2 = withE1(sandbox({ responses: [d1(exRows(0, 0), 2000)], now: SAT, d1today: SAT_TODAY }));
+  const r2 = s2.run(s2.plan(e1Plan([oneSeries('X-z', 'S000004310', 507), fullStep({ project_from: { steps: ['X-z'], per_row: 2, plus: 5000 } })])));
+  assert.equal(r2.code, 3, 'X-z itself has no require_rows here, so it records a zero-hit ratio 2000 / 507 = 3.94 > per_row 2');
+  assert.match(r2.err, /X-full: project_from.per_row 2 < the measured hit-scan ratio of X-z \(2000 \/ 507 = 3.9448\)/);
+  assert.equal(s2.calls().length, 1);
+});
+
+test('E1C project_from: only this step is exempt from the 10× rows_in gate; every other gate and stop stays (2 × budget after the call, day cap, d1-today)', () => {
+  // a previous exposure-stock rung of 1,000 rows: without project_from, rows_in 362,593 > 10 × 1,000 stops; with it, it runs
+  const prev = { id: 'X-small', kind: 'query', statement: 'exposure-stock', params: APPLE, budget: 20000, rows_in: 1000 };
+  const s = withE1(sandbox({ responses: [d1(exRows(3, 3), 4557), d1(exRows(3, 3), 4600), d1(exRows(3, 3), 2000), d1(exRows(50, 3), 700000)], now: SAT, d1today: SAT_TODAY }));
+  assert.equal(s.run(s.plan(e1Plan([...threeSteps().slice(0, 2), prev, fullStep()]))).code, 0);
+  assert.equal(s.ledgerRecs().at(-1).step, 'X-full');
+  const n = withE1(sandbox({ responses: [d1(exRows(3, 3), 2000)], now: SAT, d1today: SAT_TODAY }));
+  const rn = n.run(n.plan(e1Plan([prev, { ...fullStep(), project_from: undefined, budget: 780000 }])));
+  assert.equal(rn.code, 3);
+  assert.match(rn.err, /X-full: rows_in 362593 > 10 × previous rung X-small \(1000\)/);
+  // the ratio stop after the call still applies against the previous rung (here the ratio falls, so it passes above)
+  // 2 × budget after the call
+  const o = withE1(sandbox({ responses: [d1(exRows(3, 3), 4557), d1(exRows(3, 3), 4600), d1(exRows(50, 3), 1560001)], now: SAT, d1today: SAT_TODAY }));
+  const ro = o.run(o.plan(e1Plan(threeSteps())));
+  assert.equal(ro.code, 3);
+  assert.match(ro.err, /X-full: rows_read 1560001 > 2 × budget 780000/);
+  assert.equal(o.ledgerRecs().at(-1).stop, 'rows_read 1560001 > 2 × budget 780000');
+  // day cap: spent + budget > cap stops before the call
+  const dc = withE1(sandbox({ responses: [d1(exRows(3, 3), 4557), d1(exRows(3, 3), 4600)], now: SAT, d1today: SAT_TODAY }));
+  const rdc = dc.run(dc.plan(e1Plan(threeSteps(), { day_cap_rows: 785000 })));
+  assert.equal(rdc.code, 3);
+  assert.match(rdc.err, /X-full: spent 9157 \+ budget 780000 > day cap 785000/);
+  assert.equal(dc.calls().length, 2);
+  // the step's d1-today limit
+  const dt = withE1(sandbox({ responses: [d1(exRows(3, 3), 4557), d1(exRows(3, 3), 4600)], now: SAT, d1today: { ...SAT_TODAY, rowsRead: 2000000 } }));
+  const rdt = dt.run(dt.plan(e1Plan(threeSteps({ d1_today_max_rows_read: 2000000 }))));
+  assert.equal(rdt.code, 3);
+  assert.match(rdt.err, /X-full: d1-today rowsRead 2000000 ≥ 2000000/);
+  assert.equal(dt.calls().length, 2);
+});
+
+test('E1C require_rows: validation; a zero-hit result stops after the call (recorded first); a hit result passes; row_kinds recorded', () => {
+  const ok = e1Plan([oneSeries('X-a', 'S000004310', 507, { require_rows: [{ k: 'r', min: 1 }, { k: 't', min: 1 }] })]);
+  assert.ok(validatePlan(structuredClone(ok)));
+  const bad = (rr, re, mut) => { const p = structuredClone(ok); p.steps[0].require_rows = rr; if (mut) mut(p); assert.throws(() => validatePlan(p), re); };
+  bad([], /non-empty list/);
+  bad({ k: 'r', min: 1 }, /non-empty list/);
+  bad([{ k: 'r' }], /min must be a positive integer/);
+  bad([{ k: 'r', min: 0 }], /min must be a positive integer/);
+  bad([{ k: 'r', min: 1, x: 1 }], /unknown field "x"/);
+  bad([{ k: 'r s', min: 1 }], /must be a row kind/);
+  bad([{ k: 'r', min: 1 }, { k: 'r', min: 2 }], /names kind "r" twice/);
+  bad([{ k: 'r', min: 1 }], /require_rows applies to a query step|explain step takes no rows_in/, (p) => { p.steps[0].kind = 'explain'; delete p.steps[0].rows_in; });
+  assert.deepEqual(rowKinds(exRows(2, 3)), { r: 2, a: 1, t: 3 });
+  assert.equal(rowKinds([{ n: 1 }]), null);
+  assert.equal(rowKinds([]), null);
+  // zero hits: only the 'a' row → stop, after the ledger line is written
+  const z = withE1(sandbox({ responses: [d1(exRows(0, 0), 533)], now: SAT, d1today: SAT_TODAY }));
+  const rz = z.run(z.plan(ok));
+  assert.equal(rz.code, 3);
+  assert.match(rz.err, /X-a: require_rows: 0 row\(s\) of kind "r" < 1 \| require_rows: 0 row\(s\) of kind "t" < 1/);
+  const lz = z.ledgerRecs().at(-1);
+  assert.deepEqual([lz.step, lz.rows_read, lz.row_kinds], ['X-a', 533, { a: 1 }]);
+  // hits but no trend row → stop on t only
+  const t0 = withE1(sandbox({ responses: [d1(exRows(4, 0), 1600)], now: SAT, d1today: SAT_TODAY }));
+  const rt = t0.run(t0.plan(ok));
+  assert.equal(rt.code, 3);
+  assert.match(rt.err, /X-a: require_rows: 0 row\(s\) of kind "t" < 1$/m);
+  // a hit result passes and records its kinds
+  const h = withE1(sandbox({ responses: [d1(exRows(4, 3), 4557)], now: SAT, d1today: SAT_TODAY }));
+  assert.equal(h.run(h.plan(ok)).code, 0);
+  assert.deepEqual(h.ledgerRecs().at(-1).row_kinds, { r: 4, a: 1, t: 3 });
+  // a result without a k column counts 0 of every kind
+  const nk = withE1(sandbox({ responses: [d1([{ n: 5 }], 10)], now: SAT, d1today: SAT_TODAY }));
+  const rnk = nk.run(nk.plan(ok));
+  assert.equal(rnk.code, 3);
+  assert.deepEqual(nk.ledgerRecs().at(-1).row_kinds, {});
+  // a step without require_rows and without a k column records no row_kinds (earlier plans' lines unchanged)
+  const plain = withE1(sandbox({ responses: [d1([{ n: 5 }], 10)], now: SAT, d1today: SAT_TODAY }));
+  assert.equal(plain.run(plain.plan(e1Plan([{ id: 'X-e0', kind: 'query', statement: 'exposure-e0-name', params: ['APPLE INC'], budget: 20000 }]))).code, 0);
+  assert.ok(!('row_kinds' in plain.ledgerRecs().at(-1)));
+});
+
+test('e1.json: runnable; exactly a, b, c as the Control; binds, budgets, rows_in, require_rows, project_from; ids new; shipped EXPOSURE_STOCK_SQL', () => {
+  const p = JSON.parse(fs.readFileSync(e1, 'utf8'));
+  const ex = JSON.parse(fs.readFileSync(expo, 'utf8'));
+  assert.deepEqual([p.plan, p.runnable, p.ledger, p.day_cap_rows, p.d1_today_max_rows_read, p.inputs, p.kit], ['e1', true, LEDGER_DIR, 1000000, 2500000, {}, KIT]);
+  assert.deepEqual(p.m_s1, ex.m_s1);
+  assert.deepEqual(p.steps.map((x) => [x.id, x.kind, x.statement, x.budget, x.rows_in]), [
+    ['E1-p-APPLE-IVV', 'query', 'exposure-one-series', 20000, 507],
+    ['E1-p-APPLE-VOO', 'query', 'exposure-one-series', 20000, 519],
+    ['E1-full-APPLE', 'query', 'exposure-stock', 780000, 362593]]);
+  assert.deepEqual(p.steps[0].params, [...APPLE, 'S000004310']);
+  assert.deepEqual(p.steps[1].params, [...APPLE, 'S000002839']);
+  assert.deepEqual(p.steps[2].params, APPLE);
+  for (const i of [0, 1]) assert.deepEqual(p.steps[i].require_rows, [{ k: 'r', min: 1 }, { k: 't', min: 1 }]);
+  assert.deepEqual(p.steps[2].require_rows, [{ k: 'r', min: 1 }]);
+  assert.deepEqual(p.steps[2].project_from, { steps: ['E1-p-APPLE-IVV', 'E1-p-APPLE-VOO'], per_row: 2, plus: 5000 });
+  assert.equal(p.steps[2].d1_today_max_rows_read, 2000000);
+  for (const x of p.steps) for (const k of ['after_stop', 'clear_floor', 'max_ratio_rise', 'largest', 'pick', 'months_as', 'stop_at_rows_read']) assert.ok(!(k in x), `${x.id} ${k}`);
+  // rows_in of a / b = the newest served month's holdings (D2c-R-IVV / D2c-R-VOO); Σ 362,593 per the EXPO report
+  const recs = fs.readFileSync(path.join(E1_LEDGER, 'ledger.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const out = Object.fromEntries(recs.filter((x) => x.outputs).map((x) => [x.step, x.outputs]));
+  assert.deepEqual([out['D2c-R-IVV'].ivv.holdings[0], out['D2c-R-VOO'].voo.holdings[0]], [507, 519]);
+  // Main Lane arithmetic (Control C-1): 2.0 × 362,593 + 4,557 + 5,000 = 734,743 ≤ 780,000; worst case 820,000
+  assert.equal(2 * 362593 + 4557 + 5000, 734743);
+  assert.equal(p.steps.reduce((a, x) => a + x.budget, 0), 820000);
+  // the shipped statement as committed: exposure-stock = EXPOSURE_STOCK_SQL in src (the kit's G-tests check the byte match)
+  const sql = fs.readFileSync(path.join(REPO, KIT, 'statements/exposure-stock.sql'), 'utf8');
+  assert.equal(sha256(sql).slice(0, 16), '2ff39c2e404ea7cf');
+  // ids: E1- prefix, unused anywhere (ledger, every other plan), ignoring case
+  for (const x of p.steps) assert.ok(/^E1-/.test(x.id), x.id);
+  const used = new Set(recs.map((x) => x.step.toLowerCase()));
+  for (const f of ['day1.json', 'day2.json', 'day2b.json', 'day2c.json', 'exposure.json', 'expo.json']) for (const x of JSON.parse(fs.readFileSync(path.join(TOOL, 'plans', f), 'utf8')).steps) used.add(x.id.toLowerCase());
+  assert.ok(p.steps.every((x) => !used.has(x.id.toLowerCase())));
+  validatePlan(p);
+});
+
+test('e1.json: dry-run against the fixture copy of the real ledger (e1fcf14c…, 54 lines) — no collision, per_row ≥ 1.0513, c\'s projection shown, planned maximum 820,000', () => {
+  const res = dryRunCli(e1, E1_LEDGER);
+  assert.equal(res.status, 0, res.stderr);
+  const out = res.stdout;
+  assert.match(out, /runnable: yes/);
+  assert.match(out, /e1-ledger — 54 record\(s\); step-id collisions: none; after_stop: ok/);
+  assert.match(out, /E1-p-APPLE-IVV .*\n.*\n.*require_rows r ≥ 1, t ≥ 1.*\n    projection: budget 20,000 \(no previous rung in the ledger\)/);
+  assert.match(out, /E1-p-APPLE-VOO .*\n.*\n.*\n    projection: ratio of E1-p-APPLE-IVV \(measured earlier in this run\) × rows_in — known at run time; budget 20,000/);
+  assert.match(out, /E1-full-APPLE .*\n.*\n.*project_from E1-p-APPLE-IVV, E1-p-APPLE-VOO: projection = 2 × rows_in \+ max\(their rows_read\) \+ 5000; 10× rows_in gate exempt · require_rows r ≥ 1.* · d1-today < 2,000,000\n    projection: project_from: 2 × rows_in 362,593 = 725,186 \+ max\(rows_read of E1-p-APPLE-IVV, E1-p-APPLE-VOO\) .* \+ plus 5,000; ≤ budget 780,000 iff that max ≤ 49,814 → runs if so; per_row 2 ≥ hit-scan ratio: E-E1p-NVDA-IVV 533 \/ 507 = 1.0513 ok/);
+  assert.ok(!/STOPS before the call|LEDGER PROBLEMS/.test(out));
+  assert.match(out, /planned maximum \(every step at budget\): 820,000 rows ≤ day cap 1,000,000/);
+  // with every step id already in a ledger, the dry-run reports the collision
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd1m-e1-'));
+  fs.writeFileSync(path.join(dir, 'ledger.jsonl'), `${fs.readFileSync(path.join(E1_LEDGER, 'ledger.jsonl'), 'utf8')}${JSON.stringify({ step: 'E1-p-APPLE-IVV', kind: 'query', statement: 'exposure-one-series' })}\n`);
+  const c = dryRunCli(e1, dir);
+  assert.equal(c.status, 2);
+  assert.match(c.stderr, /step id\(s\) already in the ledger: E1-p-APPLE-IVV/);
+});
+
+test('e1.json: canned run over the real ledger — a 4,557 / b 4,600 → c projected 734,786 ≤ 780,000 and runs; a with 0 hit rows stops at a (1 call)', () => {
+  const asIs = JSON.parse(fs.readFileSync(e1, 'utf8'));
+  const s = withE1(sandbox({ responses: [d1(exRows(5, 3), 4557), d1(exRows(5, 3), 4600), d1(exRows(50, 3), 731000)], now: SAT, d1today: SAT_TODAY }));
+  const r = s.run(s.plan({ ...asIs, ledger: s.ledger }));
+  assert.equal(r.code, 0, r.err + r.out);
+  assert.equal(s.calls().length, 3);
+  const recs = s.ledgerRecs().slice(54);
+  assert.deepEqual(recs.map((x) => x.step), ['E1-p-APPLE-IVV', 'E1-p-APPLE-VOO', 'E1-full-APPLE']);
+  assert.ok(recs.every((x) => x.stop === null && x.projection <= x.budget));
+  const [a, b, c] = recs;
+  assert.equal(a.projection, 20000);
+  assert.equal(b.projection, Math.ceil((4557 / 507) * 519));
+  assert.equal(c.projection, 734786);
+  assert.ok(c.projection <= 780000);
+  assert.deepEqual(c.project_from.rows_read, { 'E1-p-APPLE-IVV': 4557, 'E1-p-APPLE-VOO': 4600 });
+  assert.deepEqual([a.row_kinds, c.row_kinds], [{ r: 5, a: 1, t: 3 }, { r: 50, a: 1, t: 3 }]);
+  assert.equal(c.running_total, 4557 + 4600 + 731000);
+  assert.ok(c.running_total <= 1000000);
+  // the SQL sent for c is the shipped statement rendered with the route's binds
+  assert.equal(s.calls()[2].at(-1), render(fs.readFileSync(path.join(REPO, KIT, 'statements/exposure-stock.sql'), 'utf8'), APPLE));
+  // a with zero hit rows: stops at a after its call; b and c never run
+  const z = withE1(sandbox({ responses: [d1(exRows(0, 0), 533)], now: SAT, d1today: SAT_TODAY }));
+  const rz = z.run(z.plan({ ...asIs, ledger: z.ledger }));
+  assert.equal(rz.code, 3);
+  assert.match(rz.err, /E1-p-APPLE-IVV: require_rows: 0 row\(s\) of kind "r" < 1/);
+  assert.equal(z.calls().length, 1);
+  assert.deepEqual(z.ledgerRecs().slice(54).map((x) => x.step), ['E1-p-APPLE-IVV']);
+  assert.equal(z.summary().status, 'stopped');
 });
