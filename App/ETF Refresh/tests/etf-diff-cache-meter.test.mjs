@@ -1,6 +1,8 @@
 // MA-DEC-DIFF.BUILD — edge cache and shared daily meter for /api/etf-changes, /api/etf-overlap and /api/etf-compare
-// (EXPOSURE3 pattern, key diff_meter_YYYY-MM-DD, budget 500,000; MA-DEC-DIFF.HARDEN: reserve 100,000 placeholder, S-2
-// admission, call count n, min charge 2,000, expired claims charged — the S-1…S-5 checks are in etf-diff-harden.test.mjs).
+// (EXPOSURE3 pattern, key diff_meter_YYYY-MM-DD, budget 500,000; MA-DEC-DIFF.HARDEN: S-2 admission, call count n, min
+// charge 2,000, expired claims charged — the S-1…S-5 checks are in etf-diff-harden.test.mjs). MA-DEC-DIFF.SWITCHON: the
+// reserve is 165,000 (2 × the measured worst call 81,438, ≤ budget ÷ 2), caps 700 / 1,400 and cache generation d3 —
+// this suite follows those new values (was 100,000 placeholder, 20,000 / 40,000, d2).
 // Real src/index.js (switches flipped on by the loader)
 // over node:sqlite on the live index set, with an in-memory caches.default. No network, no D1.
 //   node --test --no-warnings "App/ETF Refresh/tests/etf-diff-cache-meter.test.mjs"
@@ -15,7 +17,8 @@ import { buildFixture, d1 } from './fixtures/etf-changes/fixture.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = process.env.PROXY_SRC || path.join(HERE, '../src/index.js');
 const { worker } = await loadProxy(SRC);
-const BUDGET = 500000, RESERVE = 100000, MIN = 2000;   // DIFF_DAILY_ROWS_BUDGET; DIFF_CLAIM_RESERVE, DIFF_MIN_CHARGE (PLACEHOLDERS)
+const BUDGET = 500000, RESERVE = 165000, MIN = 2000;   // DIFF_DAILY_ROWS_BUDGET; DIFF_CLAIM_RESERVE, DIFF_MIN_CHARGE (SWITCHON, measured)
+const PARALLEL = Math.floor(BUDGET / RESERVE);           // S-2: at most 3 claims stand at once from an empty day
 const HEAVY = /\bWITH (cur|ha|h) AS MATERIALIZED\b/;
 const METER = /holdings_pipeline_state/;
 const ROUTES = ['/api/etf-changes?symbol=BND', '/api/etf-overlap?a=BND&b=AGG', '/api/etf-compare?symbols=BND,AGG,MBB'];
@@ -79,7 +82,7 @@ test('cache: miss computes and meters; the repeat is a hit — same bytes, no he
     assert.equal(b.res.headers.get('x-diff-budget'), null);
     assert.equal(meterRow(db).c, before, `${p}: a hit is never charged`);
   }
-  assert.ok([...store.keys()].every((k) => k.startsWith('https://meridian-cache/etf-diff/d2/r20000p40000/')), 'generation- and cap-scoped keys (S-5)');
+  assert.ok([...store.keys()].every((k) => k.startsWith('https://meridian-cache/etf-diff/d3/r700p1400/')), 'generation- and cap-scoped keys (S-5)');
 });
 
 test('cache key: normalised symbols, request order, meta, and the resolved months', async () => {
@@ -164,29 +167,34 @@ test('exhausted: committed ≥ budget → 503 {error:"exhausted", resumesAt} + R
 test('busy: in-flight claims stand in the way → 503 {error:"busy", retryAfterSec} with no compute; admitted once one reconciles; charged (not released) once expired', async () => {
   const db = fresh();
   const live = (now) => Object.fromEntries([1, 2, 3, 4, 5].map((i) => [`q${i}`, [RESERVE, now + 60000]]));
+  const K = Math.floor((BUDGET - 2 * MIN - RESERVE) / RESERVE);   // claims that still leave room for one more: 2
   await atTime('2026-12-16T10:00:00Z', async () => {
     const now = Date.now();
-    setMeter(db, 0, live(now), 'diff_meter_2026-12-16');   // 0 + 5 × 100k + 100k > 500k
+    setMeter(db, 0, live(now), 'diff_meter_2026-12-16');   // 0 + 5 × 165k + 165k > 500k
     const e = envWith(db);
     const r = await get(ROUTES[0], e);
     assert.equal(r.res.status, 503);
     assert.deepEqual(r.body, { ok: false, error: 'busy', retryAfterSec: 5 });
     assert.ok(!r.calls.some((c) => HEAVY.test(c.sql)), 'nothing computed');
-    const f = live(now); delete f.q4; delete f.q5;   // two searches reconcile (2,000 rows each): the retry is admitted
-    setMeter(db, 2 * MIN, f, 'diff_meter_2026-12-16');   // 4,000 + 3 × 100k + 100k ≤ 500k
+    const f = live(now); for (let i = K + 1; i <= 5; i++) delete f[`q${i}`];   // the others reconcile: the retry is admitted
+    setMeter(db, 2 * MIN, f, 'diff_meter_2026-12-16');   // 4,000 + 2 × 165k + 165k = 499,000 ≤ 500k
     assert.equal((await get(ROUTES[0], envWith(db))).res.status, 200);
   });
   await atTime('2026-12-16T10:02:01Z', async () => {
+    const all = meterRow(db, 'diff_meter_2026-12-16');
+    assert.equal(Object.keys(all.f).length, K, `${K} claims never reconciled`);
+    // SWITCHON: with the 165,000 reserve, c + K expired reserves + one more reserve no longer fits the budget (that
+    // refusal is S-2 working), so this step keeps ONE of the expired claims to show it is charged, not released.
+    setMeter(db, all.c, Object.fromEntries(Object.entries(all.f).slice(0, 1)), 'diff_meter_2026-12-16', all.n);
     const before = meterRow(db, 'diff_meter_2026-12-16');
-    assert.equal(Object.keys(before.f).length, 3, 'three claims never reconciled');
     const r = await get(ROUTES[1], envWith(db, { rows: () => 1 }));
     assert.equal(r.res.status, 200);
-    assert.deepEqual(meterRow(db, 'diff_meter_2026-12-16'), { c: before.c + 3 * RESERVE + MIN, n: before.n + 1, f: {} },
+    assert.deepEqual(meterRow(db, 'diff_meter_2026-12-16'), { c: before.c + RESERVE + MIN, n: before.n + 1, f: {} },
       'the stale claims are charged their reserve (S-3), not released');
   });
 });
 
-test('concurrency: with the placeholder reserve (budget ÷ 5) at most FIVE of N parallel misses compute; the rest are busy; nothing is left claimed', async () => {
+test('concurrency: with the measured reserve (165,000) at most ⌊budget ÷ reserve⌋ = 3 of N parallel misses compute; the rest are busy; nothing is left claimed', async () => {
   for (const n of [2, 5, 6, 12]) {
     const db = fresh();
     await atTime('2026-12-16T10:00:00Z', async () => {
@@ -194,7 +202,7 @@ test('concurrency: with the placeholder reserve (budget ÷ 5) at most FIVE of N 
       const paths = Array.from({ length: n }, (_, i) => ROUTES[i % 3]);
       const rs = await Promise.all(paths.map((p) => worker.fetch(new Request(`https://proxy.test${p}`), e.env, { waitUntil() {} })
         .then(async (res) => ({ status: res.status, body: await res.json() }))));
-      const ok = Math.min(n, BUDGET / RESERVE);   // S-2: committed + claims + reserve ≤ budget
+      const ok = Math.min(n, PARALLEL);   // S-2: committed + claims + reserve ≤ budget
       assert.equal(rs.filter((r) => r.status === 200).length, ok, `N=${n}`);
       assert.deepEqual(rs.filter((r) => r.status === 503).map((r) => r.body.error), Array(n - ok).fill('busy'), `N=${n}`);
       const v = meterRow(db, 'diff_meter_2026-12-16');

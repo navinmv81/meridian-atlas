@@ -82,17 +82,27 @@ test('README indexes every rendered file and every statement', () => {
     if (rel.endsWith('.explain.sql') || rel === 'README.md') continue;
     assert.ok(readme.includes(path.basename(rel)), `README lists ${rel}`);
   }
-  assert.match(readme, /PLACEHOLDER/);
+  // MA-DEC-DIFF.SWITCHON: no constant is a PLACEHOLDER any more; the README states the shipped values (was /PLACEHOLDER/).
+  assert.match(readme, /set by MA-DEC-DIFF\.SWITCHON from MEASURE v8/);
+  assert.match(readme, /`DIFF_MAX_ROWS` = 700, `DIFF_MAX_PAIRS` = 1,400/);
+  assert.match(readme, /`DIFF_CLAIM_RESERVE` = 165,000, `DIFF_DAILY_CALL_CAP` = 250, `DIFF_MIN_CHARGE` = 2,000 — measured/);
+  assert.ok(!/\*\*PLACEHOLDER\*\*/.test(readme), 'no constant is marked PLACEHOLDER');
   assert.match(readme, /no D1 call/i);
 });
 
 // ── MA-DEC-DIFF.HARDEN item 8: BUILD.REVIEW §6 gaps ─────────────────────────────────────────────────────────────────
-test('HARDEN kit: the diff rungs bind the pairs cap (S-4) — Changes / Overlap / Compare pair end in 40001, 40000', () => {
+test('HARDEN kit: the diff rungs bind the pairs cap (S-4) — Changes / Overlap / Compare pair end in 40001, 40000 (the caps MEASURE bound)', () => {
   for (const r of ladder.filter((x) => ['changes', 'changes-h1-inlined', 'changes-h2-notin', 'overlap', 'compare-pair'].includes(x.statement))) {
     assert.deepEqual(r.params.slice(-4), [20001, 20000, 40001, 40000], r.step);
   }
   for (const r of ladder.filter((x) => x.statement === 'compare-fund')) assert.deepEqual(r.params.slice(-2), [20001, 20000], r.step);
   assert.equal(LADDER_JSON.pairs_cap, 40000);
+});
+
+test('SWITCHON W-2: the kit\'s compare-pair statement reads its sum from `po` (fits CROSS JOIN po), never FROM fits CROSS JOIN pr', () => {
+  assert.match(statements['compare-pair'], /\npo AS \(SELECT SUM\(MIN\(xw, yw\)\) OVER \(ORDER BY xid, yid ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING\) AS s FROM pr\),/);
+  assert.match(statements['compare-pair'], /\(SELECT s FROM fits CROSS JOIN po WHERE fits\.ok LIMIT 1\) AS n1/);
+  assert.ok(!/CROSS JOIN pr\b/.test(statements['compare-pair']));
 });
 
 test('G2: no AVEM / BNDX C4 rung is rendered (their 1a-list months may be stranded) — months come from step R', () => {

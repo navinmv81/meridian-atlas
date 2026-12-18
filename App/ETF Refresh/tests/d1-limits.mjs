@@ -21,6 +21,8 @@
 //     a FROM of one-row MATERIALIZED CTEs only, or plain aggregates with no GROUP BY), with the same joined one-row
 //     CTE exemption;
 //   • the one-row test no longer counts a window aggregate (MAX(w) OVER (…)) as an aggregate.
+// MA-DEC-DIFF.SWITCHON W-4 (HARDEN.REVIEW §8 D): a subquery in a GROUP BY is evaluated per input row, so it is flagged
+// like one in the SELECT list / ORDER BY / HAVING of a multi-row SELECT (same joined one-row CTE exemption).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -241,7 +243,7 @@ function selectIsOneRow(tks, sel, mats) {
 }
 
 // → [{ kind, clause, at, text, exempt? }] — every subquery found inside a WHERE / ON clause, every subquery in the SELECT
-// list / ORDER BY / HAVING of a multi-row SELECT, and every IN <name> (S-6).
+// list / ORDER BY / HAVING / GROUP BY (W-4) of a multi-row SELECT, and every IN <name> (S-6).
 export function lint(sql) {
   const tks = tokenize(sql);
   const mats = materializedCtes(tks);
@@ -259,7 +261,7 @@ export function lint(sql) {
     const prev = tks[k - 1];
     const ctx = clauseOf(tks, k);
     const rowLevel = ['WHERE', 'ON'].includes(ctx.kw);
-    const listLevel = ['SELECT', 'ORDER', 'HAVING'].includes(ctx.kw);   // S-6
+    const listLevel = ['SELECT', 'ORDER', 'HAVING', 'GROUP'].includes(ctx.kw);   // S-6; GROUP: MA-DEC-DIFF.SWITCHON W-4
     if (!rowLevel && !listLevel) continue;
     const end = tk.match ?? tks.length - 1;
     const text = sql.slice(tk.pos, (tks[end]?.pos ?? sql.length) + 1).replace(/\s+/g, ' ');

@@ -4,22 +4,25 @@
 // d1-limits.test.mjs.
 //   node --test --no-warnings "App/ETF Refresh/tests/etf-diff-harden.test.mjs"
 //   PROXY_SRC=<another index.js> runs the same checks against that copy (mutation check: 126d9e6 must fail).
+// MA-DEC-DIFF.SWITCHON: the constants below follow the measured values (DML-1218-7; were placeholders) and the W-1…W-4
+// items of HARDEN.REVIEW §8 are checked at the end (W-3 in etf-exposure.test.mjs, W-4 in d1-limits.test.mjs).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { loadProxy } from './load-proxy.mjs';
 import { buildFixture, d1 } from './fixtures/etf-changes/fixture.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = process.env.PROXY_SRC || path.join(HERE, '../src/index.js');
-const { worker, internals: I } = await loadProxy(SRC, { expose: ['CHANGES_SQL', 'OVERLAP_SQL', 'compareSql'] });
+const { worker, internals: I } = await loadProxy(SRC, { expose: ['CHANGES_SQL', 'OVERLAP_SQL', 'compareSql', 'DIFF_CLAIM_SQL'] });
 const oldWorker = (await import(pathToFileURL(path.join(HERE, 'fixtures/etf-changes/index-1d58e8f.js')).href)).default;
 
-// Placeholders as shipped (MA-DEC-DIFF.MEASURE sets them).
-const BUDGET = 500000, RESERVE = 100000, CALL_CAP = 250, MIN = 2000, ROWS_CAP = 20000, PAIRS_CAP = 40000;
+// As shipped by MA-DEC-DIFF.SWITCHON (measured, MEASURE v8; were 100,000 / 20,000 / 40,000 placeholders).
+const BUDGET = 500000, RESERVE = 165000, CALL_CAP = 250, MIN = 2000, ROWS_CAP = 700, PAIRS_CAP = 1400;
 const HEAVY = /\bWITH (cur|ha|h) AS MATERIALIZED\b/;
 const METER = /holdings_pipeline_state/;
 
@@ -62,8 +65,9 @@ async function atTime(iso, fn) { const real = Date.now; const t = Date.parse(iso
 async function noCache(fn) { globalThis.caches = undefined; try { return await fn(); } finally { globalThis.caches = cacheOn; } }
 
 // ── S-4 fixture: |pairs| = count_x × count_y on one repeated NULL-CUSIP name (derivative / cash lines), months far under
-// DIFF_MAX_ROWS. P0: 200 × 200 = 40,000 pairs between its months (= the cap). P1: the same + one CUSIP row in both
-// months = 40,001 (cap + 1). P2: 200 'DERIV' rows + that CUSIP: P0 vs P2 = 40,000, P1 vs P2 = 40,001.
+// DIFF_MAX_ROWS. SWITCHON (cap 1,400, not a square): P0 has 40 'DERIV' rows in 2026-05 and 35 in 2026-06, so Changes
+// pairs 35 × 40 = 1,400 (= the cap). P1: the same + one CUSIP row in both months = 1,401 (cap + 1). P2: 40 'DERIV' rows
+// + that CUSIP in 2026-06: P0 vs P2 = 35 × 40 = 1,400, P1 vs P2 = 1,401, P0 vs P1 = 35 × 35 = 1,225.
 function fanDb() {
   const db = buildFixture(':memory:', { only: [] });
   const master = db.prepare(`INSERT INTO etf_master (ticker, name, series_id) VALUES (?, ?, ?)`);
@@ -72,15 +76,15 @@ function fanDb() {
   const snap = db.prepare(`INSERT INTO fund_snapshot_monthly (series_id, report_month, ticker, holdings_count, filing_date) VALUES (?, ?, ?, ?, ?)`);
   const fund = (t, s, months, extraCusip) => {
     master.run(t, `${t} fan-out`, s);
-    for (const [mi, m] of months.entries()) {
-      for (let i = 0; i < 200; i++) hold.run(s, m, t, 'DERIV', null, 0.001 * ((i * 7 + mi * 3) % 50 + 1), i % 2 ? 'US' : 'GB');
+    for (const [mi, [m, k]] of months.entries()) {
+      for (let i = 0; i < k; i++) hold.run(s, m, t, 'DERIV', null, 0.001 * ((i * 7 + mi * 3) % 50 + 1), i % 2 ? 'US' : 'GB');
       if (extraCusip) hold.run(s, m, t, 'EXTRA CO', 'CUS000001', 0.5 + mi, 'US');
-      snap.run(s, m, t, 200 + (extraCusip ? 1 : 0), `${m}-28`);
+      snap.run(s, m, t, k + (extraCusip ? 1 : 0), `${m}-28`);
     }
   };
-  fund('P0', 'SP0000000', ['2026-05', '2026-06'], false);
-  fund('P1', 'SP0000001', ['2026-05', '2026-06'], true);
-  fund('P2', 'SP0000002', ['2026-06'], true);
+  fund('P0', 'SP0000000', [['2026-05', 40], ['2026-06', 35]], false);
+  fund('P1', 'SP0000001', [['2026-05', 40], ['2026-06', 35]], true);
+  fund('P2', 'SP0000002', [['2026-06', 40]], true);
   return db;
 }
 const FAN = fanDb();
@@ -114,7 +118,7 @@ test('S-4 at cap + 1: nothing is compared; too_large with a plain reason, pairs_
   assert.equal(r.res.status, 200);
   assert.equal(r.body.too_large, true);
   assert.equal(r.body.pairs_limit, PAIRS_CAP);
-  assert.equal(r.body.reason, 'P1 has too many matching holdings (more than 40,000 pairs) — too many to compare here.');
+  assert.equal(r.body.reason, 'P1 has too many matching holdings (more than 1,400 pairs) — too many to compare here.');
   assert.deepEqual([r.body.new_positions, r.body.exited_positions, r.body.weight_changes], [[], [], []]);
   assert.equal(r.body.current_month, '2026-06');
   const diff = r.calls.find((c) => HEAVY.test(c.sql));
@@ -123,19 +127,19 @@ test('S-4 at cap + 1: nothing is compared; too_large with a plain reason, pairs_
   r = await get(worker, '/api/etf-overlap?a=P1&b=P2', envWith(FAN));
   assert.equal(r.body.too_large, true);
   assert.equal(r.body.error, r.body.reason, 'the live November page shows data.error');
-  assert.equal(r.body.reason, 'P1 and P2 have too many matching holdings (more than 40,000 pairs) — too many to compare here.');
+  assert.equal(r.body.reason, 'P1 and P2 have too many matching holdings (more than 1,400 pairs) — too many to compare here.');
   assert.deepEqual([r.body.shared_holdings, r.body.country_overlap, r.body.overlap_pct, r.body.total_weight_a, r.body.total_weight_b], [[], [], 0, 0, 0]);
 
   r = await get(worker, '/api/etf-compare?symbols=P1,P2', envWith(FAN));
   assert.equal(r.body.too_large, true);
   assert.equal(r.body.pairs_limit, PAIRS_CAP);
-  assert.match(r.body.reason, /^P1 and P2 have too many matching holdings \(more than 40,000 pairs\)/);
+  assert.match(r.body.reason, /^P1 and P2 have too many matching holdings \(more than 1,400 pairs\)/);
   assert.deepEqual(r.body.overlap_scores, [], 'the pair is not scored');
   assert.equal(r.body.etfs.length, 2, 'fund columns are still answered');
   // P0,P1,P2: P0–P2 at the cap is scored, P1–P2 over it is not, and the call carries the reason.
   r = await get(worker, '/api/etf-compare?symbols=P0,P1,P2', envWith(FAN));
   assert.equal(r.body.too_large, true);
-  assert.deepEqual(r.body.overlap_scores.map((o) => `${o.ticker_a}-${o.ticker_b}`), ['P0-P1', 'P0-P2'], 'P0–P1 and P0–P2 (40,000 pairs each) scored; P1–P2 (40,001) not');
+  assert.deepEqual(r.body.overlap_scores.map((o) => `${o.ticker_a}-${o.ticker_b}`), ['P0-P1', 'P0-P2'], 'P0–P1 (1,225) and P0–P2 (1,400) scored; P1–P2 (1,401) not');
   assert.match(r.body.reason, /^P1 and P2 have too many matching holdings/);
 });
 
@@ -151,6 +155,7 @@ test('S-4 a too-large month never builds the pairs (the gate checks the months f
   assert.equal(rows.length, 1, 'only the z row');
   assert.ok(ms < 5000, `${Math.round(ms)} ms (local): the pairs were not built`);
 });
+// The scan-stats proof of the same, for all three statements, is the W-2 test at the end of this file.
 
 // ── S-5: too_large answers are cached, keyed by the caps ─────────────────────────────────────────────────────────────
 test('S-5 too_large (pairs and month) is cached: the repeat is a hit, never charged; the caps are in the key', async () => {
@@ -168,18 +173,18 @@ test('S-5 too_large (pairs and month) is cached: the repeat is a hit, never char
     assert.ok(!b.calls.some((x) => HEAVY.test(x.sql) || METER.test(x.sql)), `${p}: no compute, no meter`);
     assert.equal(meterRow(db).c, c, `${p}: a hit is never charged`);
   }
-  assert.ok([...store.keys()].every((k) => k.startsWith('https://meridian-cache/etf-diff/d2/r20000p40000/')), [...store.keys()].join(' '));
+  assert.ok([...store.keys()].every((k) => k.startsWith('https://meridian-cache/etf-diff/d3/r700p1400/')), [...store.keys()].join(' '));
   // A build with another cap has other keys: the cached too_large is not served by it.
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'harden-cap-'));
   const alt = path.join(tmp, 'index.js');
   const text = fs.readFileSync(SRC, 'utf8');
-  assert.match(text, /^const DIFF_MAX_PAIRS = 40000;/m);
-  fs.writeFileSync(alt, text.replace(/^const DIFF_MAX_PAIRS = 40000;/m, 'const DIFF_MAX_PAIRS = 50000;'));
+  assert.match(text, /^const DIFF_MAX_PAIRS = 1400;/m);
+  fs.writeFileSync(alt, text.replace(/^const DIFF_MAX_PAIRS = 1400;/m, 'const DIFF_MAX_PAIRS = 1500;'));
   const { worker: w2 } = await loadProxy(alt);
   const r = await get(w2, '/api/etf-changes?symbol=P1', envWith(FAN));
-  assert.equal(r.res.headers.get('x-diff-cache'), 'miss', 'cap 50,000: a new key');
+  assert.equal(r.res.headers.get('x-diff-cache'), 'miss', 'cap 1,500: a new key');
   assert.equal(r.body.too_large, undefined, 'and under that cap P1 is compared');
-  assert.ok([...store.keys()].some((k) => k.includes('/r20000p50000/')));
+  assert.ok([...store.keys()].some((k) => k.includes('/r700p1500/')));
   fs.rmSync(tmp, { recursive: true });
 });
 
@@ -197,7 +202,7 @@ test('S-1 minimum charge: a call that reads fewer rows is charged DIFF_MIN_CHARG
   });
 });
 
-test('S-1 a day from 0: admitted until the rows refuse (placeholders: min(cap, (budget − reserve) ÷ min charge + 1) = 201 calls); meter writes ≤ 2 per call, 0 per refusal, ≤ 2 × cap + 1 a day', async () => {
+test('S-1 a day from 0: admitted until the rows refuse (min(cap, (budget − reserve) ÷ min charge + 1) = 168 calls at the measured reserve); meter writes ≤ 2 per call, 0 per refusal, ≤ 2 × cap + 1 a day', async () => {
   const db = buildFixture(':memory:', { scale: 0.02 });
   await atTime('2026-12-16T10:00:00Z', async () => {
     const e = envWith(db, { rows: () => 1 });
@@ -263,11 +268,12 @@ test('S-2 admission boundary: committed + claims + reserve ≤ budget is admitte
   await atTime('2026-12-16T10:00:00Z', async () => {
     const now = Date.now();
     const claims = (k) => Object.fromEntries(Array.from({ length: k }, (_, i) => [`q${i}`, [RESERVE, now + 60000]]));
+    const k = Math.floor((BUDGET - RESERVE) / RESERVE), slack = BUDGET - RESERVE - k * RESERVE;   // 165,000: k = 2, slack 5,000
     const cases = [
       [{ c: BUDGET - RESERVE, n: 0, f: {} }, 200],
       [{ c: BUDGET - RESERVE + 1, n: 0, f: {} }, 'exhausted'],
-      [{ c: 0, n: 0, f: claims(4) }, 200],
-      [{ c: 1, n: 0, f: claims(4) }, 'busy'],
+      [{ c: slack, n: 0, f: claims(k) }, 200],
+      [{ c: slack + 1, n: 0, f: claims(k) }, 'busy'],
       [{ c: BUDGET - 2 * RESERVE, n: 0, f: claims(1) }, 200],
       [{ c: BUDGET - 2 * RESERVE + 1, n: 0, f: claims(1) }, 'busy'],
     ];
@@ -303,7 +309,7 @@ test('S-3 compute + reconcile are handed to ctx.waitUntil before the compute fin
 });
 
 test('S-3 a claim never reconciled is charged its reserve by the next claim; a late reconcile adds only rows above the reserve', async () => {
-  for (const [actual, add] of [[50000, 0], [130000, 30000]]) {
+  for (const [actual, add] of [[50000, 0], [RESERVE + 35000, 35000]]) {
     const db = buildFixture(':memory:', { scale: 0.02 });
     store.clear();
     const T = Date.parse('2026-12-16T10:00:00Z');
@@ -322,5 +328,103 @@ test('S-3 a claim never reconciled is charged its reserve by the next claim; a l
     release();
     assert.equal((await slow).res.status, 200);
     assert.deepEqual(meterRow(db, K), { c: RESERVE + MIN + add, n: 2, f: {} }, `actual ${actual}: adds ${add}`);
+  }
+});
+
+// ── MA-DEC-DIFF.SWITCHON: W-1…W-2 (HARDEN.REVIEW §8 B, A) ──────────────────────────────────────────────────────────────
+// W-1 (B): the day's first claim (INSERT path, no meter row yet) honours the admission bound ?6 and the call cap ?7.
+test('W-1 the first claim of the day (INSERT path) honours the admission bound and the call cap: refused = no row, nothing written', () => {
+  const db = buildFixture(':memory:', { only: [] });
+  const claim = (key, bound, cap) => db.prepare(I.DIFF_CLAIM_SQL).get(key, 'qa', RESERVE, 1000, 2000, bound, cap);
+  const has = (key) => db.prepare(`SELECT COUNT(*) AS n FROM holdings_pipeline_state WHERE key = ?`).get(key).n;
+  for (const [bound, cap] of [[0, CALL_CAP], [-5, CALL_CAP], [BUDGET - RESERVE + 1, 0], [0, 0]]) {
+    const key = `diff_meter_w1_${bound}_${cap}`;
+    const before = totalChanges(db);
+    assert.equal(claim(key, bound, cap), undefined, `bound ${bound}, cap ${cap}: refused`);
+    assert.equal(has(key), 0, 'no row');
+    assert.equal(totalChanges(db), before, 'nothing written');
+  }
+  assert.deepEqual({ ...claim('diff_meter_w1_ok', 1, 1) }, { key: 'diff_meter_w1_ok' }, 'the smallest admitting bound and cap admit');
+  const v = JSON.parse(db.prepare(`SELECT value FROM holdings_pipeline_state WHERE key = 'diff_meter_w1_ok'`).get().value);
+  assert.deepEqual(v, { c: 0, n: 1, f: { qa: [RESERVE, 2000] } });
+  assert.equal(claim('diff_meter_w1_ok', 1, 1), undefined, 'the update path then refuses at cap 1 (n = 1)');
+  assert.match(I.DIFF_CLAIM_SQL, /\nSELECT \?1, json_object\([\s\S]*\nWHERE 0 < \?6 AND 0 < \?7\nON CONFLICT\(key\) DO UPDATE SET/);
+});
+
+test('W-1 through the route: a build whose call cap is 0 refuses the day\'s FIRST call (exhausted, nothing written, nothing computed)', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'harden-w1-'));
+  const alt = path.join(tmp, 'index.js');
+  fs.writeFileSync(alt, fs.readFileSync(SRC, 'utf8').replace(/^const DIFF_DAILY_CALL_CAP = 250;/m, 'const DIFF_DAILY_CALL_CAP = 0;'));
+  const { worker: w0 } = await loadProxy(alt);
+  const db = buildFixture(':memory:', { scale: 0.02 });
+  await atTime('2026-12-16T10:00:00Z', async () => {
+    store.clear();
+    const before = totalChanges(db);
+    const r = await get(w0, '/api/etf-changes?symbol=SML', envWith(db));
+    assert.equal(r.res.status, 503);
+    assert.equal(r.body.error, 'exhausted');
+    assert.equal(totalChanges(db), before, 'nothing written');
+    assert.equal(meterRow(db), null, 'no meter row');
+    assert.ok(!r.calls.some((c) => HEAVY.test(c.sql)), 'nothing computed');
+  });
+  fs.rmSync(tmp, { recursive: true });
+});
+
+test('W-1 module-load assertion: DIFF_CLAIM_RESERVE ≤ DIFF_DAILY_ROWS_BUDGET ÷ 2 (250,000 loads, 250,001 and 0 throw)', async () => {
+  const text = fs.readFileSync(SRC, 'utf8');
+  assert.match(text, /^const DIFF_CLAIM_RESERVE = 165000;/m);
+  assert.ok(RESERVE >= 2 * 81438 && RESERVE <= BUDGET / 2, '2 × 81,438 = 162,876 ≤ 165,000 ≤ 250,000');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'harden-w1r-'));
+  for (const [v, ok] of [[250000, true], [250001, false], [0, false]]) {
+    const alt = path.join(tmp, `index-${v}.js`);
+    fs.writeFileSync(alt, text.replace(/^const DIFF_CLAIM_RESERVE = 165000;/m, `const DIFF_CLAIM_RESERVE = ${v};`));
+    if (ok) await loadProxy(alt);
+    else await assert.rejects(loadProxy(alt), /DIFF_CLAIM_RESERVE \d+ must be > 0 and ≤ DIFF_DAILY_ROWS_BUDGET ÷ 2 \(250000\)/, String(v));
+  }
+  fs.rmSync(tmp, { recursive: true });
+});
+
+// W-2 (A): on a month over DIFF_MAX_ROWS none of the three statements builds its pairs: the sqlite3 shell's .scanstats
+// show every pair-join scan (SCAN x / SEARCH y) and every scan of pairs / pr / po at rows=0, and each month read stops at
+// DIFF_MAX_ROWS + 1. Against 13d8ff5 the Compare-pair statement fails this (SCAN x rows=701, the name join run).
+const hasCli = (() => { try { execFileSync('sqlite3', ['-version']); return true; } catch { return false; } })();
+test('W-2 scan stats: a too-large month never builds the pairs — Changes, Overlap and Compare pair', { skip: !hasCli && 'sqlite3 shell not found' }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'harden-w2-')), file = path.join(dir, 'f.db');
+  const db = buildFixture(file, { only: ['BIG', 'SML'], extra: [{ ticker: 'BIG', series: 'S000088888', size: ROWS_CAP + 400, unscaled: true }] });
+  db.exec(`UPDATE fund_holdings_monthly SET cusip = NULL, security_name = 'SAME' WHERE ticker = 'BIG'`);   // unguarded: 1,100² pairs
+  db.close();
+  const lit = (v) => (v == null ? 'NULL' : typeof v === 'number' ? String(v) : `"'${String(v).replaceAll("'", "''")}'"`);
+  const stats = (sql, params) => execFileSync('sqlite3', [file], { input: ['.scanstats on', ...params.map((v, i) => `.parameter set ?${i + 1} ${lit(v)}`), `${sql};`].join('\n') })
+    .toString().split('\n').filter((l) => /\(loops=\d+ rows=\d+\)/.test(l));
+  const L = [ROWS_CAP + 1, ROWS_CAP], P = [PAIRS_CAP + 1, PAIRS_CAP];
+  const pair = I.compareSql([{ i: 0, series: 'S000088888', month: '2026-06' }, { i: 1, series: 'S000099999', month: '2026-06' }]).find((q) => /\npr AS MATERIALIZED/.test(q.sql));
+  assert.deepEqual(pair.params.slice(4), [...L, ...P], 'the route binds the caps');
+  const cases = {
+    changes: [I.CHANGES_SQL, ['S000088888', '2026-06', '2026-05', ...L, ...P]],
+    overlap: [I.OVERLAP_SQL, ['S000088888', '2026-06', 'S000099999', '2026-06', ...L, ...P]],
+    'compare-pair': [pair.sql, pair.params],
+  };
+  for (const [name, [sql, params]] of Object.entries(cases)) {
+    const lines = stats(sql, params);
+    const pairScans = lines.filter((l) => /--(SCAN x|SEARCH y|SCAN pairs|SCAN pr|SCAN po)\b/.test(l));
+    assert.ok(pairScans.length >= 3, `${name}: pair scans found (${pairScans.length})`);
+    for (const l of pairScans) assert.match(l, /rows=0\)/, `${name}: ${l.trim()}`);
+    const months = lines.filter((l) => /SEARCH fund_holdings_monthly USING INDEX idx_holdings_series_month/.test(l)).map((l) => Number(l.match(/rows=(\d+)\)/)[1]));
+    assert.ok(months.length >= 1 && months.every((n) => n <= ROWS_CAP + 1), `${name}: month reads ${months}`);
+  }
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('W-2 laziness changes nothing within the limits: Compare-pair n1 / n2 equal the 13d8ff5 form on the fan-out and fixture months', () => {
+  const db = buildFixture(':memory:', { scale: 0.02 });
+  // 13d8ff5's statement text for the pair (the window query read FROM fits CROSS JOIN pr directly).
+  const old = (sql) => sql.replace(/\npo AS \(SELECT SUM\(MIN\(xw, yw\)\) OVER \(ORDER BY xid, yid ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING\) AS s FROM pr\),/, '')
+    .replace('(SELECT s FROM fits CROSS JOIN po WHERE fits.ok LIMIT 1) AS n1',
+      '(SELECT s FROM (SELECT SUM(MIN(xw, yw)) OVER (ORDER BY xid, yid ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS s\n                       FROM fits CROSS JOIN pr WHERE fits.ok) LIMIT 1) AS n1');
+  for (const [d, a, b] of [[db, 'S000002564', 'S000004362'], [db, 'S000004362', 'S000017342'], [db, 'S000099999', 'S000002564'],
+                           [FAN, 'SP0000000', 'SP0000002'], [FAN, 'SP0000001', 'SP0000002'], [FAN, 'SP0000000', 'SP0000001']]) {
+    const q = I.compareSql([{ i: 0, series: a, month: '2026-06' }, { i: 1, series: b, month: '2026-06' }]).find((x) => /\npr AS MATERIALIZED/.test(x.sql));
+    assert.notEqual(old(q.sql), q.sql, 'the 13d8ff5 form is rebuilt');
+    assert.deepEqual(d.prepare(q.sql).all(...q.params), d.prepare(old(q.sql)).all(...q.params), `${a} vs ${b}`);
   }
 });

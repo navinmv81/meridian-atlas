@@ -35,10 +35,13 @@ const body = (r) => JSON.parse(r.text);
 
 // EXPOSURE2 helpers: the meter key for a time, the meter value, a D1 adapter that throws for matching SQL.
 // EXPOSURE3: the meter row is JSON {c: committed rows, f: {claimId: [reserve, expiresAtMs]}}.
+// MA-DEC-DIFF.SWITCHON W-3: it also carries n (admitted calls, capped at 250 a day) and each reconcile charges at least
+// 2,000 rows, as the diff meter — this suite follows: meter values gain n, and rows below 2,000 are charged 2,000.
 const todayKey = (ms = Date.now()) => `exposure_meter_${new Date(ms).toISOString().slice(0, 10)}`;
 const meterRow = (db, key) => { const r = db.prepare(`SELECT value FROM holdings_pipeline_state WHERE key = ?`).get(key); return r ? JSON.parse(r.value) : null; };
 const meter = (db, key) => { const v = meterRow(db, key); return v ? v.c : null; };
-const setMeter = (db, key, v, f = {}) => db.prepare(`INSERT OR REPLACE INTO holdings_pipeline_state (key, value) VALUES (?, ?)`).run(key, JSON.stringify({ c: v, f }));
+const setMeter = (db, key, v, f = {}, n = 0) => db.prepare(`INSERT OR REPLACE INTO holdings_pipeline_state (key, value) VALUES (?, ?)`).run(key, JSON.stringify({ c: v, n, f }));
+const MIN_CHARGE = 2000, CALL_CAP = 250;   // W-3: EXPOSURE_MIN_CHARGE, EXPOSURE_DAILY_CALL_CAP (= the diff meter's)
 const budgetToday = () => (new Date().getUTCDay() === 0 ? 1000000 : 2500000);
 function failing(db, re, calls = []) {
   const real = d1(db, calls);
@@ -327,7 +330,8 @@ test('meter: under budget, claim then reconcile to meta.rows_read; one row per d
     assert.ok(key < 'offset_' && key < 'writes_today_', 'outside rollback R0 (offset_) and the Ops writes_today_ range');
     const used1 = meter(db, key);
     const ex = r.calls.find((c) => c.sql.includes('hit AS MATERIALIZED'));
-    assert.equal(used1, db.prepare(ex.sql).all(...ex.params).length, 'committed = the statement\'s rows_read');
+    assert.equal(used1, Math.max(MIN_CHARGE, db.prepare(ex.sql).all(...ex.params).length), 'committed = the statement\'s rows_read, at least the 2,000 minimum (W-3)');
+    assert.equal(meterRow(db, key).n, 1, 'W-3: one admitted call counted');
     assert.deepEqual(meterRow(db, key).f, {}, 'the claim is reconciled away');
     assert.equal(r.res.headers.get('x-exposure-budget'), `${used1}/2500000`);
     // MA-DEC-DIFF.HARDEN F1: the alias look-up (one index seek) runs before the claim, so an over-long alias is refused
@@ -372,7 +376,7 @@ test('meter: reconcile below and above the reserve commits the actual rows (nega
       assert.equal(during.c, 1000000, 'committed unchanged while computing');
       assert.deepEqual(Object.values(during.f).map((x) => x[0]), [750000], 'one live claim of the reserve');
       assert.equal(Object.values(during.f)[0][1], Date.parse(MON) + 120000, 'expires 120 s after the claim');
-      assert.deepEqual(meterRow(db, todayKey()), { c: 1000000 + actual, f: {} });
+      assert.deepEqual(meterRow(db, todayKey()), { c: 1000000 + actual, n: 1, f: {} });
       assert.equal(r.res.headers.get('x-exposure-budget'), `${1000000 + actual}/2500000`);
     });
   }
@@ -395,7 +399,7 @@ test('exhausted: committed ≥ budget → 503 {error:"exhausted", resumesAt} + R
       assert.equal(r.calls.length, 3, 'alias look-up (F1) + the claim (refused) + one PK read to classify — no compute');
       assert.ok(isClaim(r.calls[1].sql));
       assert.equal(totalChanges(db), before, 'a refusal writes 0 rows');
-      assert.deepEqual(meterRow(db, todayKey()), { c: v, f: {} }, 'meter unchanged');
+      assert.deepEqual(meterRow(db, todayKey()), { c: v, n: 0, f: {} }, 'meter unchanged');
       assert.equal(store.size, 0, 'the 503 is not cached');
     });
   }
@@ -430,7 +434,7 @@ test('busy: only in-flight claims stand in the way → 503 {error:"busy", retryA
     assert.equal(totalChanges(db), before, 'a refusal writes 0 rows');
     assert.equal(store.size, 0);
     // The other search reconciles (say 200k): the retry is admitted.
-    db.prepare(`UPDATE holdings_pipeline_state SET value = ? WHERE key = ?`).run(JSON.stringify({ c: 2200000, f: {} }), todayKey());
+    db.prepare(`UPDATE holdings_pipeline_state SET value = ? WHERE key = ?`).run(JSON.stringify({ c: 2200000, n: 1, f: {} }), todayKey());
     assert.equal((await get(db, '/api/etf-exposure?stock=NVIDIA')).res.status, 200);
   });
 });
@@ -550,14 +554,14 @@ test('S-3 stale claims are charged: live for 120 s (busy), then its reserve is c
       assert.equal(r.res.headers.get('x-exposure-budget'), `${dt < 120000 ? 1800000 : 2550000}/2500000`, `+${dt} ms`);
     });
   }
-  assert.deepEqual(meterRow(db, 'exposure_meter_2026-12-07'), { c: 1800000, f: { qdead: [750000, T + 120000] } }, 'refusals write nothing');
+  assert.deepEqual(meterRow(db, 'exposure_meter_2026-12-07'), { c: 1800000, n: 0, f: { qdead: [750000, T + 120000] } }, 'refusals write nothing');
   // (b) 1.0M + the dead claim: the next miss after expiry is admitted and charges the dead reserve in the same write.
   setMeter(db, 'exposure_meter_2026-12-07', 1000000, { qdead: [750000, T + 120000] });
   store.clear();
   await atTime(new Date(T + 120000).toISOString(), async () => {
     const r = await get(null, '/api/etf-exposure?stock=NVIDIA', { env: envWith(db, { rows: 1234 }) });
     assert.equal(r.res.status, 200);
-    assert.deepEqual(meterRow(db, 'exposure_meter_2026-12-07'), { c: 1000000 + 750000 + 1234, f: {} }, 'dead reserve charged, not released');
+    assert.deepEqual(meterRow(db, 'exposure_meter_2026-12-07'), { c: 1000000 + 750000 + MIN_CHARGE, n: 1, f: {} }, 'dead reserve charged, not released (1,234 rows → the 2,000 minimum, W-3)');
   });
 });
 
@@ -574,7 +578,7 @@ test('S-3 a crashed compute is charged: the claim of a compute that never return
   await atTime(new Date(T + 130000).toISOString(), async () => {
     assert.equal((await get(null, '/api/etf-exposure?stock=LATER', { env: envWith(db, { rows: 10 }) })).res.status, 200);
   });
-  assert.deepEqual(meterRow(db, 'exposure_meter_2026-12-07'), { c: 1000000 + 750000 + 10, f: {} });
+  assert.deepEqual(meterRow(db, 'exposure_meter_2026-12-07'), { c: 1000000 + 750000 + MIN_CHARGE, n: 2, f: {} });
 });
 
 test('S-3 a late reconcile of a charged claim adds only the rows above its reserve (no double charge)', async () => {
@@ -593,10 +597,10 @@ test('S-3 a late reconcile of a charged claim adds only the rows above its reser
     await atTime(new Date(T + 121000).toISOString(), async () => {
       assert.equal((await get(null, '/api/etf-exposure?stock=OTHER', { env: envWith(db, { rows: 5 }) })).res.status, 200);
     });
-    assert.deepEqual(meterRow(db, 'exposure_meter_2026-12-07'), { c: 750000 + 5, f: {} }, 'the expired claim was charged its reserve');
+    assert.deepEqual(meterRow(db, 'exposure_meter_2026-12-07'), { c: 750000 + MIN_CHARGE, n: 2, f: {} }, 'the expired claim was charged its reserve');
     release();
     assert.equal((await slow).res.status, 200);
-    assert.deepEqual(meterRow(db, 'exposure_meter_2026-12-07'), { c: 750000 + 5 + add, f: {} }, `actual ${actual}: adds ${add}`);
+    assert.deepEqual(meterRow(db, 'exposure_meter_2026-12-07'), { c: 750000 + MIN_CHARGE + add, n: 2, f: {} }, `actual ${actual}: adds ${add}`);
   }
 });
 
@@ -613,7 +617,7 @@ test('S-3 compute + reconcile are handed to ctx.waitUntil before the compute fin
   assert.equal(Object.keys(meterRow(db, todayKey()).f).length, 1, 'claim held');
   release();
   await Promise.all(waits);   // the runtime keeps this alive even if the response is never read
-  assert.deepEqual(meterRow(db, todayKey()), { c: 77, f: {} }, 'reconciled inside the waitUntil promise');
+  assert.deepEqual(meterRow(db, todayKey()), { c: MIN_CHARGE, n: 1, f: {} }, 'reconciled inside the waitUntil promise (77 rows → the 2,000 minimum, W-3)');
   assert.equal((await p).status, 200);
 });
 
@@ -708,7 +712,7 @@ test('day rollover: a new UTC day uses a new key, so yesterday\'s exhausted budg
     const r = await get(db, '/api/etf-exposure?stock=NVIDIA');
     assert.equal(r.res.status, 200);
     const used = meter(db, 'exposure_meter_2026-03-02');
-    assert.ok(used > 0 && used < 1000);
+    assert.equal(used, MIN_CHARGE, 'a fresh day: one small search, charged the 2,000 minimum (W-3)');
     assert.equal(r.res.headers.get('x-exposure-budget'), `${used}/2500000`);
   });
   assert.equal(meter(db, 'exposure_meter_2026-03-01'), 1600000, 'yesterday untouched');
@@ -780,4 +784,53 @@ test('F2: smart apostrophes (U+2018, U+2019, U+02BC) are accepted and keyed as \
   assert.equal(store.size, 2);
   // Other typographic quotes stay refused.
   assert.equal((await get(db, `/api/etf-exposure?stock=${encodeURIComponent('“NVIDIA”')}`)).res.status, 400);
+});
+
+// ── MA-DEC-DIFF.SWITCHON W-3 (HARDEN.REVIEW §8 C): the exposure meter's call cap and minimum charge ──────────────────
+test('W-3 exposure call cap: the 250th uncached search of the UTC day is admitted, the 251st is exhausted although rows are left; nothing written', async () => {
+  store.clear();
+  const db = makeDb();
+  await atTime(MON, async () => {
+    setMeter(db, todayKey(), 0, {}, CALL_CAP - 1);
+    assert.equal((await get(db, '/api/etf-exposure?stock=NVIDIA')).res.status, 200);
+    assert.equal(meterRow(db, todayKey()).n, CALL_CAP);
+    const before = totalChanges(db);
+    const r = await get(db, '/api/etf-exposure?stock=APPLE');
+    assert.equal(r.res.status, 503);
+    assert.deepEqual(body(r), { ok: false, error: 'exhausted', resumesAt: '2026-12-08T00:00:00.000Z' });
+    assert.ok(!r.calls.some((c) => c.sql.includes('hit AS MATERIALIZED')), 'nothing computed');
+    assert.equal(totalChanges(db), before, 'a refusal writes 0 rows');
+    assert.ok(meterRow(db, todayKey()).c + 750000 < 2500000, 'refused by the call cap, not by rows');
+  });
+});
+
+test('W-3 exposure minimum charge, and a day from 0: ≤ 2 meter writes per search, so ≤ 2 × 250 + 1 a day', async () => {
+  store.clear();
+  const db = makeDb();
+  await atTime(MON, async () => {
+    const env = envWith(db, { rows: 3 });
+    const w0 = totalChanges(db);
+    let admitted = 0;
+    for (let i = 0; i < CALL_CAP + 3; i++) {
+      store.clear();
+      const r = await get(null, `/api/etf-exposure?stock=CAP${i}`, { env });
+      if (r.res.status === 200) { admitted++; continue; }
+      assert.equal(body(r).error, 'exhausted');
+    }
+    assert.equal(admitted, CALL_CAP, 'the cap binds: 250 × 2,000 = 500,000 < the 2.5M budget');
+    assert.deepEqual(meterRow(db, todayKey()), { c: CALL_CAP * MIN_CHARGE, n: CALL_CAP, f: {} }, '3 rows read → 2,000 charged each');
+    assert.ok(totalChanges(db) - w0 <= 2 * CALL_CAP + 1, `${totalChanges(db) - w0} meter rows written`);
+  });
+});
+
+test('W-3 a meter value without an integer call count is malformed → fail closed (503 before any compute)', async () => {
+  store.clear();
+  const db = makeDb();
+  await atTime(MON, async () => {
+    db.prepare(`INSERT OR REPLACE INTO holdings_pipeline_state (key, value) VALUES (?, ?)`).run(todayKey(), JSON.stringify({ c: 0, f: {} }));
+    const r = await get(db, '/api/etf-exposure?stock=NVIDIA');
+    assert.equal(r.res.status, 503);
+    assert.match(body(r).error, /^busy: exposure search is unavailable/);
+    assert.ok(!r.calls.some((c) => c.sql.includes('hit AS MATERIALIZED')));
+  });
 });

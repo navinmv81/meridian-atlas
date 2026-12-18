@@ -1,7 +1,9 @@
 // MA-DEC-DIFF.BUILD — kill switches for /api/etf-changes, /api/etf-overlap, /api/etf-compare and /api/etf-exposure.
-// The shipped source has all four off. Off = HTTP 503 { unavailable: true, reason: 'temporarily unavailable' } with the
-// route's existing fields (empty), before any D1 call, cache read or meter touch: env.DB and caches.default here throw
-// on ANY access. Each switch is independent: turning one on leaves the other three off.
+// MA-DEC-DIFF.SWITCHON (DML-1218-7): the shipped source has Changes, Overlap and Compare ON and Exposure OFF (changed in
+// this commit from all four off — the reason: MEASURE v8 measured the three on D1 at the 700 limit; Exposure is
+// unmeasured). Off = HTTP 503 { unavailable: true, reason: 'temporarily unavailable' } with the route's existing fields
+// (empty), before any D1 call, cache read or meter touch: env.DB and caches.default here throw on ANY access. Each
+// switch is independent: turning one on leaves the other three off (the flip-off rollback of runbook v5 is `off`).
 //   node --test --no-warnings "App/ETF Refresh/tests/kill-switch.test.mjs"   (PROXY_SRC=<another index.js> checks that copy)
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -34,14 +36,14 @@ const SHAPE = {
   EXPOSURE_ENABLED: ['ok', 'error', 'unavailable', 'reason'],
 };
 
-test('the shipped source has all four switches off (release default)', () => {
-  for (const s of SWITCHES) assert.match(TEXT, new RegExp(`^const ${s} = false;`, 'm'), s);
+const SHIPPED_ON = ['CHANGES_ENABLED', 'OVERLAP_ENABLED', 'COMPARE_ENABLED'];
+test('the shipped source: Changes, Overlap and Compare on; Exposure off (release default, DML-1218-7)', () => {
+  for (const s of SWITCHES) assert.match(TEXT, new RegExp(`^const ${s} = ${SHIPPED_ON.includes(s)};`, 'm'), s);
 });
 
-test('off: every call is 503 unavailable with the route\'s fields, no-store, CORS — and makes ZERO D1 calls, cache or meter touches', async () => {
-  const { worker, flipped } = await loadProxy(SRC, { on: [] });
-  assert.deepEqual(flipped, []);
-  for (const [sw, paths] of Object.entries(ROUTES)) {
+// Every route off (each one's rollback state), and the shipped source itself for Exposure.
+async function assertOff(worker, routes) {
+  for (const [sw, paths] of Object.entries(routes)) {
     for (const p of paths) {
       const touched = [];
       const saved = globalThis.caches;
@@ -62,13 +64,32 @@ test('off: every call is 503 unavailable with the route\'s fields, no-store, COR
       assert.deepEqual(Object.keys(body), SHAPE[sw], p);
     }
   }
+}
+
+test('off: every call is 503 unavailable with the route\'s fields, no-store, CORS — and makes ZERO D1 calls, cache or meter touches', async () => {
+  const { worker, flipped } = await loadProxy(SRC, { on: [], off: SWITCHES });
+  assert.deepEqual(flipped.sort(), [...SHIPPED_ON].sort(), 'the three shipped-on switches turned off');
+  await assertOff(worker, ROUTES);
+});
+
+test('shipped as is: Exposure is off with 0 D1 calls; Changes, Overlap and Compare read D1', async () => {
+  const { worker, flipped } = await loadProxy(SRC, { on: [] });
+  assert.deepEqual(flipped, []);
+  await assertOff(worker, { EXPOSURE_ENABLED: ROUTES.EXPOSURE_ENABLED });
+  const db = buildFixture(':memory:', { scale: 0.01 });
+  for (const sw of SHIPPED_ON) {
+    const calls = [];
+    globalThis.caches = undefined;
+    const res = await worker.fetch(new Request(`https://proxy.test${ROUTES[sw][0]}`), { DB: d1(db, calls) }, { waitUntil() {} });
+    assert.equal(res.status, 200, ROUTES[sw][0]);
+    assert.ok(calls.length > 0, `${ROUTES[sw][0]}: on, reads D1`);
+  }
 });
 
 test('each switch is independent: one on → that route reads D1, the other three stay off with no D1 call', async () => {
   const db = buildFixture(':memory:', { scale: 0.01 });
   for (const sw of SWITCHES) {
-    const { worker, flipped } = await loadProxy(SRC, { on: [sw] });
-    assert.deepEqual(flipped, [sw]);
+    const { worker } = await loadProxy(SRC, { on: [sw], off: SWITCHES.filter((x) => x !== sw) });
     for (const [other, paths] of Object.entries(ROUTES)) {
       const calls = [];
       globalThis.caches = undefined;
@@ -85,7 +106,7 @@ test('each switch is independent: one on → that route reads D1, the other thre
 });
 
 test('other routes are not switched: /api/etf-holdings-stored still answers with all four off', async () => {
-  const { worker } = await loadProxy(SRC, { on: [] });
+  const { worker } = await loadProxy(SRC, { on: [], off: SWITCHES });
   const calls = [];
   const res = await worker.fetch(new Request('https://proxy.test/api/etf-holdings-stored?symbol=SML'), { DB: d1(buildFixture(':memory:', { only: ['SML'] }), calls) }, { waitUntil() {} });
   assert.equal(res.status, 200);

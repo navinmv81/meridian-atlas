@@ -1744,7 +1744,10 @@ function etfDiffNotice(data, what) {
   if (data.unavailable) return `${what} is temporarily unavailable. Please try again later.`;
   if (data.error === 'busy') return `${what} is busy right now — please try again in a few seconds.`;
   if (data.error === 'exhausted') return `${what} has reached today's limit. It will be available again after 00:00 UTC.`;
-  if (data.too_large) return data.reason || `Too many holdings to compare here.`;
+  // MA-DEC-DIFF.SWITCHON item 4: the proxy's reason names the limit; without one, the limit is named here.
+  if (data.too_large) return data.reason || (Number.isFinite(data.limit)
+    ? `Funds with more than ${data.limit.toLocaleString('en-US')} holdings in a month can't be compared yet.`
+    : `Too many holdings to compare here.`);
   return null;
 }
 function etfDiffNoticeHtml(msg) {

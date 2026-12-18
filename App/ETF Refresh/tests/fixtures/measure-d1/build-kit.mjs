@@ -18,8 +18,11 @@ import { loadProxy } from '../../load-proxy.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.join(HERE, '../../../src/index.js');
-const CAP = 20000, LIM1 = CAP + 1;   // DIFF_MAX_ROWS (PLACEHOLDER) and its + 1, as the route binds them
-const PCAP = 40000, PLIM1 = PCAP + 1;   // DIFF_MAX_PAIRS (PLACEHOLDER, S-4) and its + 1, as the route binds them
+// MA-DEC-DIFF.SWITCHON: regenerated because the Compare pair statement changed (W-2: `po`). The rungs keep binding the
+// caps MEASURE v1–v8 measured with (20,000 / 40,000), so every executed plan step in tools/d1-measure/plans still equals
+// its rendered file here (d1m.test.mjs). The route now binds the shipped caps 700 / 1,400 (DML-1218-7; README below).
+const CAP = 20000, LIM1 = CAP + 1;   // DIFF_MAX_ROWS as MEASURE bound it (shipped: 700) and its + 1
+const PCAP = 40000, PLIM1 = PCAP + 1;   // DIFF_MAX_PAIRS as MEASURE bound it (S-4; shipped: 1,400) and its + 1
 const DAY_CAP = 1000000;   // G4: MEASURE's packet day cap of measured rows (BUILD.REVIEW §6 Gate, M-1)
 const ONE_SERIES = 'S000004310';   // E1′: IVV's series id (MA-NOV-DIAG.HEALTH_Report.md:19); the statement picks its served month
 
@@ -286,11 +289,13 @@ function readme(statements, ladder) {
     '- H variants only at C1, never larger. Projection before each L-step (previous ratio × this step\'s rows in). Stop on any',
     '  error, a ratio rising > 1.5× step to step, or a step > 2× its budget. Never re-run a step. C5 last.',
     '- Exposure on its own day: E0 (index seeks) → E1′ (one series) → E1 (once, only if `d1-today` < 2.0M) → E2/E3.', '');
-  L.push('## Bound caps (PLACEHOLDERS in src/index.js — MEASURE sets them, M-4)',
-    `- \`DIFF_MAX_ROWS\` = ${fmt(CAP)}: the rendered files bind \`${LIM1}, ${CAP}\` (cap + 1, cap).`,
-    `- \`DIFF_MAX_PAIRS\` = ${fmt(PCAP)} (S-4): Changes, Overlap and the Compare pair statement also bind \`${PLIM1}, ${PCAP}\`.`,
-    '- `DIFF_CLAIM_RESERVE` = 100,000, `DIFF_DAILY_CALL_CAP` = 250, `DIFF_MIN_CHARGE` = 2,000 — **PLACEHOLDER** (not bound here).',
-    '- If MEASURE changes a cap, re-run build-kit.mjs and re-render.', '');
+  L.push('## Bound caps (the caps MEASURE v1–v8 bound; src/index.js values set by MA-DEC-DIFF.SWITCHON from MEASURE v8, DML-1218-7)',
+    `- The rendered files bind \`${LIM1}, ${CAP}\` (DIFF_MAX_ROWS ${fmt(CAP)} + 1, ${fmt(CAP)}) and, for Changes, Overlap and the Compare`,
+    `  pair statement, \`${PLIM1}, ${PCAP}\` (DIFF_MAX_PAIRS, S-4) — the values every executed MEASURE plan step used.`,
+    '- Shipped in src/index.js: `DIFF_MAX_ROWS` = 700, `DIFF_MAX_PAIRS` = 1,400 (the route binds 701, 700, 1401, 1400); a rung',
+    '  measured with the shipped caps on a month over 700 rows measures the too_large path (size rows only).',
+    '- `DIFF_CLAIM_RESERVE` = 165,000, `DIFF_DAILY_CALL_CAP` = 250, `DIFF_MIN_CHARGE` = 2,000 — measured (not bound here).',
+    '- If a cap changes, re-run build-kit.mjs and re-render.', '');
   L.push('## Statements', '', '| File | What |', '|---|---|');
   const what = {
     'resolve-months': 'the route\'s own month pick (`COMPLETE_MONTHS_SQL`), bind (series, 2) — step R',

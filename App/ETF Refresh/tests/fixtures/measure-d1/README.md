@@ -26,11 +26,13 @@ same without `.explain`; record `meta.rows_read` of each call.
   error, a ratio rising > 1.5× step to step, or a step > 2× its budget. Never re-run a step. C5 last.
 - Exposure on its own day: E0 (index seeks) → E1′ (one series) → E1 (once, only if `d1-today` < 2.0M) → E2/E3.
 
-## Bound caps (PLACEHOLDERS in src/index.js — MEASURE sets them, M-4)
-- `DIFF_MAX_ROWS` = 20,000: the rendered files bind `20001, 20000` (cap + 1, cap).
-- `DIFF_MAX_PAIRS` = 40,000 (S-4): Changes, Overlap and the Compare pair statement also bind `40001, 40000`.
-- `DIFF_CLAIM_RESERVE` = 100,000, `DIFF_DAILY_CALL_CAP` = 250, `DIFF_MIN_CHARGE` = 2,000 — **PLACEHOLDER** (not bound here).
-- If MEASURE changes a cap, re-run build-kit.mjs and re-render.
+## Bound caps (the caps MEASURE v1–v8 bound; src/index.js values set by MA-DEC-DIFF.SWITCHON from MEASURE v8, DML-1218-7)
+- The rendered files bind `20001, 20000` (DIFF_MAX_ROWS 20,000 + 1, 20,000) and, for Changes, Overlap and the Compare
+  pair statement, `40001, 40000` (DIFF_MAX_PAIRS, S-4) — the values every executed MEASURE plan step used.
+- Shipped in src/index.js: `DIFF_MAX_ROWS` = 700, `DIFF_MAX_PAIRS` = 1,400 (the route binds 701, 700, 1401, 1400); a rung
+  measured with the shipped caps on a month over 700 rows measures the too_large path (size rows only).
+- `DIFF_CLAIM_RESERVE` = 165,000, `DIFF_DAILY_CALL_CAP` = 250, `DIFF_MIN_CHARGE` = 2,000 — measured (not bound here).
+- If a cap changes, re-run build-kit.mjs and re-render.
 
 ## Statements
 

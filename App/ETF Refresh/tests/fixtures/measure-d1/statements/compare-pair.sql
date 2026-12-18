@@ -10,7 +10,7 @@ pr AS MATERIALIZED (
   FROM ha x JOIN hb y ON y.security_name = x.security_name
   WHERE (x.cusip IS NULL OR x.cusip IN ('000000000', '')) AND x.weight_pct > 0 AND y.weight_pct > 0
   LIMIT ?7),
+po AS (SELECT SUM(MIN(xw, yw)) OVER (ORDER BY xid, yid ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS s FROM pr),
 fits AS MATERIALIZED (SELECT CASE WHEN (SELECT COUNT(*) FROM ha) <= ?6 AND (SELECT COUNT(*) FROM hb) <= ?6 THEN (SELECT COUNT(*) FROM pr) <= ?8 ELSE 0 END AS ok)
 SELECT 'p' AS k, 0 AS f, 1 AS g, 0 AS o, NULL AS s1, NULL AS s2, NULL AS s3, NULL AS s4,
-       (SELECT s FROM (SELECT SUM(MIN(xw, yw)) OVER (ORDER BY xid, yid ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS s
-                       FROM fits CROSS JOIN pr WHERE fits.ok) LIMIT 1) AS n1, (SELECT ok FROM fits) AS n2, NULL AS n3
+       (SELECT s FROM fits CROSS JOIN po WHERE fits.ok LIMIT 1) AS n1, (SELECT ok FROM fits) AS n2, NULL AS n3

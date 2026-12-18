@@ -85,21 +85,31 @@ test('day budget refused: busy and exhausted are plain sentences on Changes, Ove
 });
 
 test('too_large: Changes and Overlap show the reason instead of empty tables; Compare shows it above the grid', async () => {
-  const reason = 'BIG has more than 20,000 holdings in a month — too many to compare here.';
+  // MA-DEC-DIFF.SWITCHON item 4: the proxy's reason at the 700 limit (was 20,000).
+  const reason = "BIG has more than 700 holdings in a month. Funds with more than 700 holdings in a month can't be compared yet.";
   let html = await VIEWS.Changes(load({ status: 200, body: { ticker: 'BIG', name: 'Big', current_month: '2026-06', previous_month: '2026-05',
-    new_positions: [], exited_positions: [], weight_changes: [], too_large: true, limit: 20000, reason } }));
+    new_positions: [], exited_positions: [], weight_changes: [], too_large: true, limit: 700, reason } }));
   assert.equal(text(html), reason);
-  html = await VIEWS.Overlap(load({ status: 200, body: { overlap_pct: 0, shared_count: 0, shared_holdings: [], country_overlap: [], too_large: true, limit: 20000, reason, error: reason } }));
+  html = await VIEWS.Overlap(load({ status: 200, body: { overlap_pct: 0, shared_count: 0, shared_holdings: [], country_overlap: [], too_large: true, limit: 700, reason, error: reason } }));
   assert.equal(text(html), reason);
   const fund = (ticker, extra = {}) => ({ ticker, name: `${ticker} fund`, snapshot: null, top10: [], countries: [], concentration: null, ...extra });
   html = await VIEWS.Compare(load({ status: 200, body: { symbols: ['BND', 'BIG'], overlap_scores: [],
-    etfs: [fund('BND'), fund('BIG', { too_large: true, limit: 20000, reason })] } }));
+    etfs: [fund('BND'), fund('BIG', { too_large: true, limit: 700, reason })] } }));
   assert.ok(text(html).startsWith(reason), 'reason first, then the grid');
   assert.ok(html.includes('BND'), 'the other fund is still shown');
 });
 
+test('too_large without a reason: the page names the limit in plain words (SWITCHON item 4); no limit → the generic line', async () => {
+  let html = await VIEWS.Changes(load({ status: 200, body: { too_large: true, limit: 700 } }));
+  assert.equal(text(html), "Funds with more than 700 holdings in a month can't be compared yet.");
+  html = await VIEWS.Changes(load({ status: 200, body: { too_large: true, limit: 1500 } }));
+  assert.equal(text(html), "Funds with more than 1,500 holdings in a month can't be compared yet.");
+  html = await VIEWS.Changes(load({ status: 200, body: { too_large: true } }));
+  assert.equal(text(html), 'Too many holdings to compare here.');
+});
+
 test('a reason is escaped (ticker text from the URL is never HTML)', async () => {
-  const html = await VIEWS.Changes(load({ status: 200, body: { too_large: true, reason: '<img src=x onerror=alert(1)> has more than 20,000 holdings' } }));
+  const html = await VIEWS.Changes(load({ status: 200, body: { too_large: true, reason: '<img src=x onerror=alert(1)> has more than 700 holdings' } }));
   assert.ok(!html.includes('<img'), html);
   assert.ok(html.includes('&lt;img'), html);
 });

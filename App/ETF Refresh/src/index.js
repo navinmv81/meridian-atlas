@@ -19,12 +19,14 @@ const PFETCH_ALLOWED_HOSTS = ['feeds.finance.yahoo.com', 'query2.finance.yahoo.c
 // MA-DEC-DIFF.BUILD — kill switches (DML-1215-3). One constant per route; false = the route answers HTTP 503
 // { unavailable: true, reason: 'temporarily unavailable' } (plus the route's existing fields, empty) BEFORE any D1 call,
 // cache read or meter touch. To turn a route on: set its constant to true and deploy meridian-proxy (runbook v5);
-// to turn it off again: set false and deploy (or roll back to the previous version). Defaults are off until
-// MA-DEC-DIFF.MEASURE has measured the route on D1 (C-17).
-const CHANGES_ENABLED = false;    // /api/etf-changes
-const OVERLAP_ENABLED = false;    // /api/etf-overlap
-const COMPARE_ENABLED = false;    // /api/etf-compare
-const EXPOSURE_ENABLED = false;   // /api/etf-exposure
+// to turn it off again: set false and deploy (or roll back to the previous version).
+// MA-DEC-DIFF.SWITCHON (DML-1218-7): Changes, Overlap and Compare are ON — measured on D1 by MA-DEC-DIFF.MEASURE (v8),
+// within DIFF_MAX_ROWS = 700 holdings per fund-month; a larger month answers too_large. Exposure stays OFF until its own
+// measurement (DML-1215-6: anything not proven by Mon 28 Dec ships off).
+const CHANGES_ENABLED = true;     // /api/etf-changes
+const OVERLAP_ENABLED = true;     // /api/etf-overlap
+const COMPARE_ENABLED = true;     // /api/etf-compare
+const EXPOSURE_ENABLED = false;   // /api/etf-exposure — off (unmeasured)
 const ROUTE_UNAVAILABLE_REASON = 'temporarily unavailable';
 function routeUnavailable(corsHeaders, shape) {
   return new Response(JSON.stringify({ ...shape, unavailable: true, reason: ROUTE_UNAVAILABLE_REASON }), {
@@ -66,17 +68,21 @@ const COMPLETE_MONTHS_SQL = `
 //    NOT IN (SELECT … FROM y) in the WHERE (H2);
 //  • Compare is one statement per fund plus one per pair (each ≤ 5 compound terms), sent as ONE db.batch().
 // Answers are unchanged (tests/etf-changes.test.mjs: byte-identical to 1d58e8f on the full fixture).
-// DIFF_MAX_ROWS — PLACEHOLDER — set from MA-DEC-DIFF.MEASURE. 20,000 is carried from a4a9087 (above the largest
-// served fund, BND ≈ 17.5k); it is not a D1 cost figure. Measurement may lower it (DIFF.EST §2(c), plan C).
-const DIFF_MAX_ROWS = 20000;
+// DIFF_MAX_ROWS — MA-DEC-DIFF.SWITCHON, Founder "Let us go 700" (DML-1218-7), from MA-DEC-DIFF.MEASURE_Report.md (v8)
+// §6: 700 holdings per fund-month covers 179 of 245 served series (IVV 507, VOO 519, SPY 504 …; adds IJR 683, EMB 682 to
+// the 600 proposal). Worst case per call at 700 = rows in × the highest ratio measured on that tab (§5–§6, v7stop §6):
+// Changes 1,400 × 58.17 = 81,438; Overlap 1,400 × 22.88 = 32,032; Compare pair 1,400 × 8.10 = 11,340; Compare one fund
+// 700 × 13.40 = 9,380 (a 3-fund Compare call: 3 × 9,380 + 3 × 11,340 = 62,160). Changes is the worst call.
+const DIFF_MAX_ROWS = 700;
 // MA-DEC-DIFF.HARDEN S-4 (BUILD.REVIEW §3.6.2): the matched pairs of two months are |pairs| = Σ over keys of
 // count_x × count_y, which DIFF_MAX_ROWS does not bound (duplicate CUSIPs, and NULL / '000000000' / '' CUSIP rows that
 // match by name). `pairs` therefore stops at DIFF_MAX_PAIRS + 1 rows (LIMIT on the compound) and its count is part of
 // the size gate `fits`: at or under the cap nothing changes (byte-identical answers); above it nothing is compared and
 // the route answers too_large with a plain reason.
-// DIFF_MAX_PAIRS — PLACEHOLDER — set from MA-DEC-DIFF.MEASURE (M-4). 40,000 = 2 × DIFF_MAX_ROWS, above every pair set of
-// the local fixture (largest: BND changes, 26,456 pairs, BUILD.REVIEW §3.6.2); it is not a D1 cost figure.
-const DIFF_MAX_PAIRS = 40000;
+// DIFF_MAX_PAIRS — MA-DEC-DIFF.SWITCHON: 1,400 = 2 × DIFF_MAX_ROWS (two full months matched one to one). It still refuses
+// EEM-type fan-out (MEASURE v7stop §5: one CUSIP on 917 × 929 rows ≈ 850,000 pairs). The worst-case call above counts
+// rows_in only; the pairs cap bounds the temp rows a matched month can add (≤ 1,401 before the gate fails).
+const DIFF_MAX_PAIRS = 1400;
 const DIFF_COLS = 'id, security_name, cusip, security_ticker, weight_pct, position_value, asset_cat, issuer_country';
 const diffMonth = (name, series, month, limit) =>
   `${name} AS MATERIALIZED (SELECT ${DIFF_COLS} FROM fund_holdings_monthly WHERE series_id = ${series} AND report_month = ${month} LIMIT ${limit})`;
@@ -108,7 +114,8 @@ const diffKeys = (y) => [
   `${y}_n AS MATERIALIZED (SELECT DISTINCT security_name AS k FROM ${y} WHERE cusip IS NULL AND security_name IS NOT NULL)`];
 const diffOnlyInFrom = (y) => `LEFT JOIN ${y}_c ON ${y}_c.k = x.cusip LEFT JOIN ${y}_n ON ${y}_n.k = x.security_name`;
 const diffOnlyInWhere = (y) => `${y}_c.k IS NULL AND ${y}_n.k IS NULL`;
-const diffTooLarge = (what, n) => `${what} has more than ${DIFF_MAX_ROWS.toLocaleString('en-US')} holdings in a month${n ? ` (${n})` : ''} — too many to compare here.`;
+// MA-DEC-DIFF.SWITCHON item 4: the reason names the limit in plain words.
+const diffTooLarge = (what, n) => `${what} has more than ${DIFF_MAX_ROWS.toLocaleString('en-US')} holdings in a month${n ? ` (${n})` : ''}. Funds with more than ${DIFF_MAX_ROWS.toLocaleString('en-US')} holdings in a month can't be compared yet.`;
 // S-4: months within DIFF_MAX_ROWS, but more than DIFF_MAX_PAIRS matched holding pairs between them.
 const diffTooManyPairs = (what) => `${what} ${what.includes(' and ') ? 'have' : 'has'} too many matching holdings (more than ${DIFF_MAX_PAIRS.toLocaleString('en-US')} pairs) — too many to compare here.`;
 
@@ -207,14 +214,17 @@ SELECT 'z', ${f.i}, NULL, 0, NULL, NULL, NULL, NULL, (SELECT COUNT(*) FROM h), N
   for (let a = 0; a < funds.length; a++) for (let b = a + 1; b < funds.length; b++) {
     const fa = funds[a], fb = funds[b];
     // SUM in 1d58e8f's pair order (a.id, b.id): a window SUM over that order adds the same terms in the same order.
+    // MA-DEC-DIFF.SWITCHON W-2 (HARDEN.REVIEW §8 A): the sum is a plain CTE `po` over `pr`, read only as
+    // fits CROSS JOIN po WHERE fits.ok — the shape of Changes' `wc` and Overlap's `sh` — so a too-large month never
+    // builds `pr` (it was read by FROM fits CROSS JOIN pr inside a window query, which built pr before fits was checked).
     out.push({ sql: `
 WITH ${diffMonth('ha', '?1', '?2', '?5')},
      ${diffMonth('hb', '?3', '?4', '?5')},
 pr AS MATERIALIZED (${diffPairs('ha', 'hb', "'000000000', ''", DIFF_POS_W, '?7')}),
+po AS (SELECT SUM(MIN(xw, yw)) OVER (ORDER BY xid, yid ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS s FROM pr),
 ${diffFits('fits', ['ha', 'hb'], '?6', 'pr', '?8')}
 SELECT 'p' AS k, ${fa.i} AS f, ${fb.i} AS g, 0 AS o, NULL AS s1, NULL AS s2, NULL AS s3, NULL AS s4,
-       (SELECT s FROM (SELECT SUM(MIN(xw, yw)) OVER (ORDER BY xid, yid ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS s
-                       FROM fits CROSS JOIN pr WHERE fits.ok) LIMIT 1) AS n1, (SELECT ok FROM fits) AS n2, NULL AS n3`,
+       (SELECT s FROM fits CROSS JOIN po WHERE fits.ok LIMIT 1) AS n1, (SELECT ok FROM fits) AS n2, NULL AS n3`,
       params: [fa.series, fa.month, fb.series, fb.month, DIFF_MAX_ROWS + 1, DIFF_MAX_ROWS, DIFF_MAX_PAIRS + 1, DIFF_MAX_PAIRS] });
   }
   return out;
@@ -247,18 +257,28 @@ SELECT 'p' AS k, ${fa.i} AS f, ${fb.i} AS g, 0 AS o, NULL AS s1, NULL AS s2, NUL
 //    Fail closed: a meter error → 503 before compute; a reconcile error → 503 and this isolate refuses misses until
 //    00:00 UTC. Manual reset: DELETE the day's diff_meter_ key.
 // Bump DIFF_CACHE_GEN with every change to these routes' SQL or bodies, so no build serves another build's cache.
-const DIFF_CACHE_GEN = 'd2';               // d2: MA-DEC-DIFF.HARDEN (pairs guard S-4, too_large cached S-5, caps in key)
+const DIFF_CACHE_GEN = 'd3';               // d3: MA-DEC-DIFF.SWITCHON (caps 700 / 1,400, Compare-pair po W-2, too_large wording)
 const DIFF_TTL = 86400;                    // 24 h: holdings change at most 3× a week
 const DIFF_DAILY_ROWS_BUDGET = 500000;     // DML-1214-4: shared by Changes, Overlap and Compare, every UTC day
-// DIFF_CLAIM_RESERVE — PLACEHOLDER — MA-DEC-DIFF.MEASURE sets it to 2 × the measured worst uncached call (M-4). Until
-// then 100,000 = budget ÷ 5: under the S-2 rule a reserve equal to the budget would admit one call a day. It is also
-// the charge when compute throws, when D1 returns no meta.rows_read, and for an expired claim. Not a cost estimate.
-const DIFF_CLAIM_RESERVE = 100000;
-// DIFF_DAILY_CALL_CAP — PLACEHOLDER (S-1) — uncached calls admitted per UTC day for the three routes together; it bounds
-// the meter's writes (≤ 2 per call). 250 = budget ÷ DIFF_MIN_CHARGE (BUILD.REVIEW §4's example). MEASURE may revise it.
+// MA-DEC-DIFF.SWITCHON — set from MA-DEC-DIFF.MEASURE (v8) §5–§6 at DIFF_MAX_ROWS = 700 (HARDEN.REVIEW MC-4):
+// DIFF_CLAIM_RESERVE — 165,000 ≥ 2 × the worst measured-ratio call (Changes 1,400 × 58.17 = 81,438 → 162,876) and
+// ≤ DIFF_DAILY_ROWS_BUDGET ÷ 2 = 250,000 (asserted at module load, W-1). It is also the charge when compute throws, when
+// D1 returns no meta.rows_read, and for an expired claim.
+const DIFF_CLAIM_RESERVE = 165000;
+// DIFF_DAILY_CALL_CAP — 250 (S-1) uncached calls per UTC day for the three routes together = budget ÷ DIFF_MIN_CHARGE;
+// it bounds the meter's writes to 2 × 250 + 1 = 501 a day (0.5 % of the 100k/day account write limit). With the reserve
+// above, admission stops at most min(250, (500,000 − 165,000) ÷ 2,000 + 1 = 168) calls a day; IVV/VOO-sized calls
+// (6,622–22,287 rows, §5) stop on rows first.
 const DIFF_DAILY_CALL_CAP = 250;
-// DIFF_MIN_CHARGE — PLACEHOLDER (S-1) — rows charged at least, per uncached call. Not a cost figure.
+// DIFF_MIN_CHARGE — 2,000 rows charged at least per uncached call. Measured calls: Changes on XLE (51 rows in) read 1,002
+// (C1, MEASURE day 1); every IVV/VOO call read 6,622–22,287 (§5). So 2,000 ≥ the smallest measured call, and the budget
+// (not the cap) binds once calls read ≥ 2,000 rows.
 const DIFF_MIN_CHARGE = 2000;
+// W-1 (HARDEN.REVIEW §8 B): the S-2 admission bound budget − reserve + 1 must stay positive and admit more than one call
+// a day; a reserve above budget ÷ 2 would break that. Fail at module load rather than ship it.
+if (!(DIFF_CLAIM_RESERVE > 0 && DIFF_CLAIM_RESERVE <= DIFF_DAILY_ROWS_BUDGET / 2)) {
+  throw new Error(`DIFF_CLAIM_RESERVE ${DIFF_CLAIM_RESERVE} must be > 0 and ≤ DIFF_DAILY_ROWS_BUDGET ÷ 2 (${DIFF_DAILY_ROWS_BUDGET / 2})`);
+}
 const DIFF_CLAIM_TTL_MS = 120000;          // longer than any compute; an unreconciled claim is charged after this
 const DIFF_BUSY_RETRY_SEC = 5;
 const DIFF_METER_ERROR = 'busy: this view is unavailable right now — try again later';
@@ -328,7 +348,7 @@ async function diffServe(env, ctx, corsHeaders, keyParts, compute) {
   }
   const r = await meteredCompute(ctx, corsHeaders, {
     compute,
-    reconcile: (rows) => meterReconcile(env, true, meterKey, claimId, Math.max(rows, DIFF_MIN_CHARGE), DIFF_CLAIM_RESERVE),
+    reconcile: (rows) => meterReconcile(env, 'diff', meterKey, claimId, Math.max(rows, DIFF_MIN_CHARGE), DIFF_CLAIM_RESERVE),
     failCharge: DIFF_CLAIM_RESERVE,
     headersFor: (out) => ({ 'Cache-Control': out.cacheable ? `public, s-maxage=${DIFF_TTL}` : 'no-store', 'x-diff-cache': 'miss' }),
     store: cache ? (out, text, headers) => (out.cacheable ? cache.put(key, new Response(text, { status: out.status, headers })) : null) : null,
@@ -429,6 +449,10 @@ const EXPOSURE_CACHE_GEN = 'x4';   // x4: MA-DEC-DIFF.BUILD (tcn materialised + 
 const EXPOSURE_DAILY_ROWS_BUDGET_MON_SAT = 2500000;
 const EXPOSURE_DAILY_ROWS_BUDGET_SUN = 1000000;
 const EXPOSURE_CLAIM_RESERVE = 750000;        // ≥ the broad-term worst case (≈ 0.72M rows read); also the no-meta fallback
+// MA-DEC-DIFF.SWITCHON W-3 (HARDEN.REVIEW §8 C): the exposure meter gets the diff meter's call cap and minimum charge, so
+// its writes are bounded by 2 × cap + 1 = 501 a day, not by budget ÷ the cheapest call (unmeasured). Exposure is off.
+const EXPOSURE_DAILY_CALL_CAP = DIFF_DAILY_CALL_CAP;   // 250 uncached exposure searches per UTC day
+const EXPOSURE_MIN_CHARGE = DIFF_MIN_CHARGE;           // 2,000 rows charged at least per uncached search
 const EXPOSURE_CLAIM_TTL_MS = 120000;         // longer than any compute; an unreconciled claim is charged after this (S-3)
 const EXPOSURE_BUSY_RETRY_SEC = 5;            // ≤ 10: a claim normally reconciles within a few seconds
 const EXPOSURE_TREND_CUSIP_MAX_ROWS = 13000;  // = 13 months × EXPOSURE_TREND_MAX_HITS, the ticker/name branches' bound
@@ -669,6 +693,10 @@ const METER_ALL_CLAIMS = `
   FROM json_each(holdings_pipeline_state.value, '$.f') j`;
 // Claim (shared by the exposure meter and, with calls = true, the diff meter): ?1 key, ?2 claim id, ?3 reserve,
 // ?4 now (ms), ?5 expires (ms), ?6 admission bound, [?7 daily call cap]. A row back = admitted; none = refused (0 written).
+//  • MA-DEC-DIFF.SWITCHON W-1 (HARDEN.REVIEW §8 B): the day's FIRST claim (no row yet: the INSERT path) honours the same
+//    admission bound and call cap as the update path — 0 committed + 0 claims < ?6 and 0 calls < ?7 — so a bound that
+//    admits nothing (?6 ≤ 0, ?7 ≤ 0) also refuses the first call. The SELECT always has its WHERE (SQLite's UPSERT rule).
+//  • MA-DEC-DIFF.SWITCHON W-3: the exposure meter is a calls meter too (call cap + minimum charge, as the diff meter).
 //  • MA-DEC-DIFF.HARDEN S-3: an expired claim (never reconciled — isolate killed) is pruned AND its reserve is added to
 //    "c" in the same write; admission counts every standing claim, live or expired, since the expired ones are charged.
 //    So committed + all claims < ?6 (exposure: ?6 = budget, as before; diff: ?6 = budget − reserve + 1, S-2).
@@ -678,7 +706,8 @@ function meterClaimSql(calls) {
   const V = 'holdings_pipeline_state.value';
   return `
 INSERT INTO holdings_pipeline_state (key, value, updated_at)
-VALUES (?1, json_object('c', 0, ${calls ? "'n', 1, " : ''}'f', json_object(?2, json_array(CAST(?3 AS INTEGER), CAST(?5 AS INTEGER)))), datetime('now'))
+SELECT ?1, json_object('c', 0, ${calls ? "'n', 1, " : ''}'f', json_object(?2, json_array(CAST(?3 AS INTEGER), CAST(?5 AS INTEGER)))), datetime('now')
+WHERE 0 < ?6${calls ? ' AND 0 < ?7' : ''}
 ON CONFLICT(key) DO UPDATE SET
   value = json_object('c', json_extract(${V}, '$.c')
                            + (SELECT COALESCE(SUM(json_extract(j.value, '$[0]')), 0) ${METER_EXPIRED_CLAIMS}),${calls ? `
@@ -712,8 +741,8 @@ ON CONFLICT(key) DO UPDATE SET
   updated_at = excluded.updated_at
 RETURNING json_extract(value, '$.c') AS c`;
 }
-const EXPOSURE_CLAIM_SQL = meterClaimSql(false);
-const EXPOSURE_RECONCILE_SQL = meterReconcileSql(false);
+const EXPOSURE_CLAIM_SQL = meterClaimSql(true);       // W-3: call cap (?7) and "n", as the diff meter
+const EXPOSURE_RECONCILE_SQL = meterReconcileSql(true);
 const DIFF_CLAIM_SQL = meterClaimSql(true);
 const DIFF_RECONCILE_SQL = meterReconcileSql(true);
 const EXPOSURE_METER_READ_SQL = `SELECT value FROM holdings_pipeline_state WHERE key = ?`;
@@ -736,8 +765,8 @@ function meterState(row, nowMs, calls) {
   }
   return { c: v.c, expired, live, n: calls ? v.n : 0 };
 }
-async function meterReconcile(env, calls, meterKey, claimId, rows, reserve) {
-  const st = calls ? env.DB.prepare(DIFF_RECONCILE_SQL) : env.DB.prepare(EXPOSURE_RECONCILE_SQL);
+async function meterReconcile(env, which, meterKey, claimId, rows, reserve) {   // which: 'diff' | 'exposure'
+  const st = which === 'exposure' ? env.DB.prepare(EXPOSURE_RECONCILE_SQL) : env.DB.prepare(DIFF_RECONCILE_SQL);
   const r = await st.bind(meterKey, claimId, Math.round(rows), Math.round(reserve)).first();
   const c = r ? Number(r.c) : NaN;
   if (!r || r.c === null || !Number.isFinite(c)) throw new Error('meter: reconcile returned no committed total');
@@ -807,22 +836,23 @@ async function handleEtfExposure(env, params, corsHeaders, ctx) {
   const claimId = exposureClaimId();
   let admitted;
   try {
-    admitted = await env.DB.prepare(EXPOSURE_CLAIM_SQL)
-      .bind(meterKey, claimId, EXPOSURE_CLAIM_RESERVE, nowMs, nowMs + EXPOSURE_CLAIM_TTL_MS, budget).first();
+    admitted = await env.DB.prepare(EXPOSURE_CLAIM_SQL)   // W-3: ?7 = call cap
+      .bind(meterKey, claimId, EXPOSURE_CLAIM_RESERVE, nowMs, nowMs + EXPOSURE_CLAIM_TTL_MS, budget, EXPOSURE_DAILY_CALL_CAP).first();
   } catch (_) {
     return exposureRefuse(corsHeaders, { error: EXPOSURE_METER_ERROR }, 60, null);
   }
   if (!admitted) {
     // Refused (0 rows written). Classify with one PK read: committed (+ expired claims, charged by the next claim —
     // S-3) ≥ budget → exhausted; else live claims stand in the way → busy.
-    let committed;
+    let committed, calls;
     try {
-      const m = meterState(await env.DB.prepare(EXPOSURE_METER_READ_SQL).bind(meterKey).first(), nowMs, false);
+      const m = meterState(await env.DB.prepare(EXPOSURE_METER_READ_SQL).bind(meterKey).first(), nowMs, true);
       committed = m.c + m.expired;
+      calls = m.n;
     } catch (_) {
       return exposureRefuse(corsHeaders, { error: EXPOSURE_METER_ERROR }, 60, null);
     }
-    if (committed >= budget) {
+    if (committed >= budget || calls >= EXPOSURE_DAILY_CALL_CAP) {   // W-3: the call cap refuses as exhausted
       return exposureRefuse(corsHeaders, { error: 'exhausted', resumesAt: new Date(exposureNextUtcMidnightMs(nowMs)).toISOString() },
                             toMidnight, `${committed}/${budget}`);
     }
@@ -833,7 +863,7 @@ async function handleEtfExposure(env, params, corsHeaders, ctx) {
   // S-3: compute + reconcile (+ cache put) under ctx.waitUntil.
   const r = await meteredCompute(ctx, corsHeaders, {
     compute: () => exposureBuild(env, q, alias),
-    reconcile: (rows) => meterReconcile(env, false, meterKey, claimId, rows, EXPOSURE_CLAIM_RESERVE),
+    reconcile: (rows) => meterReconcile(env, 'exposure', meterKey, claimId, Math.max(rows, EXPOSURE_MIN_CHARGE), EXPOSURE_CLAIM_RESERVE),
     failCharge: EXPOSURE_CLAIM_RESERVE,
     headersFor: (out) => ({ 'Cache-Control': `public, s-maxage=${out.ttl}`, 'x-exposure-cache': 'miss' }),
     store: cache ? (out, text, headers) => (out.ttl ? cache.put(key, new Response(text, { status: out.status, headers })) : null) : null,

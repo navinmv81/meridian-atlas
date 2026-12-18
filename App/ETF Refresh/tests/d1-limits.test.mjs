@@ -152,6 +152,12 @@ test('static counters agree with SQLite on hand-made cases; lint flags the H1/H2
   assert.deepEqual(bad('WITH w AS MATERIALIZED (SELECT MAX(v) OVER () AS m FROM t) SELECT x FROM u CROSS JOIN w WHERE (SELECT m FROM w) > 1'),
     ['scalar subquery@WHERE'], 'a MAX() OVER () CTE is not one row');
   assert.deepEqual(bad('WITH w AS MATERIALIZED (SELECT MAX(v) AS m FROM t) SELECT x FROM u CROSS JOIN w WHERE (SELECT m FROM w) > 1'), [], 'plain MAX(): one row');
+  // MA-DEC-DIFF.SWITCHON W-4 (HARDEN.REVIEW §8 D): a subquery in GROUP BY is per input row — flagged (it was not seen).
+  assert.deepEqual(bad('SELECT COUNT(*) FROM u GROUP BY (SELECT k FROM t WHERE t.id = u.id)'), ['scalar subquery@GROUP'], 'GROUP BY subquery');
+  assert.deepEqual(bad('SELECT a, COUNT(*) FROM u GROUP BY a, (SELECT 1 FROM t)'), ['scalar subquery@GROUP'], 'second GROUP BY term');
+  assert.deepEqual(bad('SELECT COUNT(*) FROM u GROUP BY u.a IN (SELECT k FROM t)'), ['IN (SELECT …)@GROUP'], 'IN (SELECT …) in GROUP BY');
+  assert.deepEqual(bad('SELECT a, COUNT(*) FROM u GROUP BY a HAVING COUNT(*) > 1'), [], 'plain GROUP BY');
+  assert.deepEqual(bad('WITH f AS MATERIALIZED (SELECT 1 AS ok) SELECT COUNT(*) FROM u CROSS JOIN f GROUP BY (SELECT ok FROM f)'), [], 'reads a joined one-row CTE');
   // S-6: LIKE / GLOB pattern operands.
   assert.deepEqual(likePatterns("SELECT 1 WHERE a LIKE ?2 AND b NOT GLOB '*[^0-9]*' AND c LIKE d").map((p) => p.kind), ['param', 'literal', 'other']);
   assert.deepEqual(likeViolations("SELECT 1 WHERE a LIKE ?2", { 2: 50 }), []);
