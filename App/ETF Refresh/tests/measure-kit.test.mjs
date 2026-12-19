@@ -515,3 +515,61 @@ test('E1D: on the exposure fixture the diagnostics find a fund ticker missing fr
   const n = name(s0, '%APPLE%', 'APPLE');
   assert.ok(n.length > 0 && n.every((x) => x.c7 === 1 && x.c8 === 0), 'the Apple row meets the name test; its fund ticker is not in etf_master');
 });
+
+// ── MA-DEC-D1TOOL.CTRY: the Exposure country search (exposure-country, exposure-country-one-series) ──────────────────
+const CTRY_PLAN = JSON.parse(fs.readFileSync(path.join(HERE, '../../../tools/d1-measure/plans/ctry.json'), 'utf8'));
+
+test('CTRY: exposure-country is the shipped EXPOSURE_COUNTRY_SQL; the one-series form differs by one line (series as ?3); read-only, lint-clean, ≤ 5 compound terms; indexed in the README', () => {
+  const src = fs.readFileSync(path.join(HERE, '../src/index.js'), 'utf8');
+  const shipped = src.slice(src.indexOf('const EXPOSURE_COUNTRY_SQL = `') + 'const EXPOSURE_COUNTRY_SQL = `'.length).split('`;')[0]
+    .replace('${EXPOSURE_LM_CTE}', src.slice(src.indexOf('const EXPOSURE_LM_CTE = `') + 'const EXPOSURE_LM_CTE = `'.length).split('`;')[0]);
+  assert.equal(statements['exposure-country'], shipped);
+  assert.ok(statements['exposure-country'].includes('WHERE UPPER(h.issuer_country) = ?1\n    AND h.weight_pct > 0\n  GROUP BY h.ticker)'));
+  assert.ok(statements['exposure-country'].includes('FROM (SELECT * FROM g ORDER BY country_weight DESC LIMIT ?2)'));
+  // the same lm CTE as the stock statement, byte for byte
+  assert.equal(lmOf(statements['exposure-country']), lmOf(statements['exposure-stock']));
+  const [a, b] = [statements['exposure-country'].split('\n'), statements['exposure-country-one-series'].split('\n')];
+  assert.deepEqual(b.filter((l) => !a.includes(l)), ['      AND s.series_id = ?3']);
+  assert.equal(b.length, a.length + 1);
+  assert.equal(lmOf(statements['exposure-country-one-series']), lmOf(statements['exposure-one-series']).replace('?6', '?3'));
+  for (const [n, p] of [['exposure-country', ['US', 50]], ['exposure-country-one-series', ['US', 50, 'S000004310']]]) {
+    assert.deepEqual(lintViolations(statements[n]), [], n);
+    assert.ok(compoundTerms(statements[n]) <= 5, n);
+    assert.ok(shared.checkReadOnlySingle(shared.render(statements[n], p), 'query'), n);
+    assert.match(files['README.md'], new RegExp(`\`statements/${n}\\.sql\``), n);
+  }
+});
+
+test('CTRY: local plans — both country statements seek the month through idx_holdings_series_month and etf_master by primary key, never scan fund_holdings_monthly, and pass ctry.json\'s M-S1', () => {
+  const db = buildFixture(':memory:', { only: [] });
+  const ex = CTRY_PLAN.steps.filter((x) => x.kind === 'explain');
+  assert.deepEqual(ex.map((x) => x.statement), ['exposure-country-one-series', 'exposure-country']);
+  for (const st of ex) {
+    const sql = render(statements[st.statement], st.params);
+    const rows = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all().map((x) => ({ ...x }));
+    const d = rows.map((x) => x.detail);
+    assert.deepEqual(d.filter((x) => /fund_holdings_monthly|^SEARCH h |^SCAN h/.test(x)), ['SEARCH h USING INDEX idx_holdings_series_month (series_id=? AND report_month=?)'], `${st.id}: ${d.join(' | ')}`);
+    assert.ok(d.includes('SEARCH m USING INDEX sqlite_autoindex_etf_master_1 (ticker=?)'), st.id);
+    assert.ok(d.some((x) => (st.statement === 'exposure-country' ? /^SCAN s USING (COVERING )?INDEX idx_snapshot_series/ : /^SEARCH s USING (COVERING )?INDEX idx_snapshot_series \(series_id=\?\)/).test(x)), st.id);
+    assert.ok(!d.some((x) => /^SCAN (fund_holdings_monthly|h|etf_master|m)\b/.test(x)), st.id);
+    assert.deepEqual(mS1(planNodes(rows), CTRY_PLAN.m_s1, sql), [], st.id);
+  }
+});
+
+test('CTRY: on the exposure fixture the one-series form returns exactly the full search\'s row for that series\' fund, for every series and country', () => {
+  const db = exposureDb();
+  const series = db.prepare(`SELECT series_id FROM fund_snapshot_monthly GROUP BY series_id ORDER BY series_id`).all().map((x) => x.series_id);
+  const countries = db.prepare(`SELECT DISTINCT UPPER(issuer_country) AS c FROM fund_holdings_monthly WHERE issuer_country IS NOT NULL ORDER BY c`).all().map((x) => x.c);
+  assert.ok(countries.length >= 2, 'the fixture has several countries');
+  let seen = 0;
+  for (const c of countries) {
+    const full = db.prepare(render(statements['exposure-country'], [c, 50])).all().filter((x) => x.k === 'r');
+    for (const s of series) {
+      const tick = db.prepare(`SELECT DISTINCT ticker FROM fund_holdings_monthly WHERE series_id = ?`).all(s).map((x) => x.ticker);
+      const one = db.prepare(render(statements['exposure-country-one-series'], [c, 50, s])).all().filter((x) => x.k === 'r').map((x) => ({ ...x }));
+      assert.deepEqual(one, full.filter((x) => tick.includes(x.c1)).map((x) => ({ ...x })), `${c} ${s}`);
+      seen += one.length;
+    }
+  }
+  assert.ok(seen > 0, 'some series hold some country');
+});

@@ -110,6 +110,13 @@ re-run guard, the day cap and every projection see every earlier run.
   `EXPOSURE_STOCK_SQL`, `APPLE INC`, budget 780,000, rows_in 362,593, the first `exposure-stock` rung: projection = budget
   ≥ the 771,186 bound; d1-today < 2,000,000; `require_rows` r ≥ 1). Worst case today 533 + 784,000 = 784,533. Dry-run it
   against `test/fixtures/e1d-ledger` (the real ledger after MEASURE.E1, 55 lines, sha256 `321c57f1…`).
+- `plans/ctry.json` — runnable (MA-DEC-D1TOOL.CTRY): the Exposure country search, smallest first. M0: `CT-M0-one-series`
+  (`exposure-country-one-series`: the shipped `EXPOSURE_COUNTRY_SQL` with `lm` limited to one series, `?3`) and `CT-M0-full`
+  (`exposure-country`, US, limit 50), both checked by M-S1 with no inner-scan exemption. Then `CT-p-US-IVV` (IVV S000004310,
+  US, rows_in 507, budget 2,000 ≥ the bound 517 + 507 + 512 + 5 = 1,541; `stop_at_rows_read` 1,600; `require_rows` r ≥ 1).
+  **No full step:** Sat 19 Dec already has 250,594 rows in the tool's day total, and 250,594 + 780,000 > the 1,000,000 day
+  cap, so the full search (budget 780,000) is left for another day (Control C-5). Worst case today 252,594. Dry-run it
+  against `test/fixtures/ctry-ledger` (the real ledger and attempts after MEASURE.E1D, 60 lines, sha256 `020bf443…`).
 - `plans/exposure.json` — draft (`runnable: false`) with its inputs listed; not runnable until filled.
 
 ## Tests

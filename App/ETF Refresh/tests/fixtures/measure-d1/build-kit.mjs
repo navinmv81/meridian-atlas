@@ -257,7 +257,7 @@ function rungs() {
 
 // Statement texts. Variants for H1 / H2 are derived from the shipped CHANGES_SQL by exact, checked substitutions.
 export async function buildKit() {
-  const { internals: I } = await loadProxy(SRC, { expose: ['CHANGES_SQL', 'OVERLAP_SQL', 'EXPOSURE_STOCK_SQL', 'compareSql', 'COMPLETE_MONTHS_SQL'] });
+  const { internals: I } = await loadProxy(SRC, { expose: ['CHANGES_SQL', 'OVERLAP_SQL', 'EXPOSURE_STOCK_SQL', 'EXPOSURE_COUNTRY_SQL', 'compareSql', 'COMPLETE_MONTHS_SQL'] });
   const sub = (s, a, b) => { if (s.split(a).length !== 2) throw new Error(`kit: expected one "${a.slice(0, 60)}"`); return s.replace(a, b); };
   const subAll = (s, a, b, n) => { if (s.split(a).length !== n + 1) throw new Error(`kit: expected ${n} × "${a.slice(0, 60)}"`); return s.split(a).join(b); };
   let h1 = sub(I.CHANGES_SQL, 'fits AS MATERIALIZED (', 'fits AS (');
@@ -273,6 +273,11 @@ export async function buildKit() {
   // E1′ (G5): the shipped statement with lm limited to one series (?6) — one exact, checked substitution.
   const oneSeries = sub(ex, '                  WHERE f.snapshot_status = \'complete\' AND f.series_id = s.series_id AND f.report_month = s.report_month)\n    GROUP BY s.series_id)',
     '                  WHERE f.snapshot_status = \'complete\' AND f.series_id = s.series_id AND f.report_month = s.report_month)\n      AND s.series_id = ?6\n    GROUP BY s.series_id)');
+  // MA-DEC-D1TOOL.CTRY: the shipped country statement, and its one-series form (lm limited to one series, ?3 — the
+  // statement binds ?1 country, ?2 limit) by the same exact, checked substitution as E1′ (both share EXPOSURE_LM_CTE).
+  const country = I.EXPOSURE_COUNTRY_SQL;
+  const countryOneSeries = sub(country, '                  WHERE f.snapshot_status = \'complete\' AND f.series_id = s.series_id AND f.report_month = s.report_month)\n    GROUP BY s.series_id)',
+    '                  WHERE f.snapshot_status = \'complete\' AND f.series_id = s.series_id AND f.report_month = s.report_month)\n      AND s.series_id = ?3\n    GROUP BY s.series_id)');
   const statements = {
     'resolve-months': I.COMPLETE_MONTHS_SQL,
     // MA-DEC-D1TOOL.FIX D-4 (review F-4): every header row, no WHERE / LIMIT — the scan reads the whole table whatever the
@@ -305,6 +310,9 @@ export async function buildKit() {
       noCusip: "cusip IS NULL OR cusip IN ('000000000', '')" }),
     // MA-DEC-D1TOOL.E1D 1a: the IVV no-hit diagnosis (one series' newest served month; index seeks only)
     ...diagStatements(oneSeries),
+    // MA-DEC-D1TOOL.CTRY: /api/etf-exposure?country= (EXPOSURE_COUNTRY_SQL) and its one-series form
+    'exposure-country': country,
+    'exposure-country-one-series': countryOneSeries,
   };
   const ladder = rungs().map((r) => {
     const statement = r.step.endsWith('-h1-inlined') ? 'changes-h1-inlined' : r.step.endsWith('-h2-notin') ? 'changes-h2-notin' : r.statement;
@@ -403,6 +411,8 @@ function readme(statements, ladder) {
     'compare-pair-pairs': 'EXPO (1a): `compare-pair.sql` up to and including its `pr` CTE, byte for byte, then the same count (gate ?6, ?8); same bind order as `compare-pair.sql`',
     'exposure-diag-tickers': 'E1D (1a): `exposure-one-series.sql`\'s lm CTE (series ?1), then that month\'s rows grouped by fund ticker h.ticker against etf_master (the hit CTE\'s join) — `z` totals (rows, rows with no etf_master ticker, groups, month), `g` groups (≤ ?2), `m` etf_master\'s row for ticker ?3',
     'exposure-diag-name': 'E1D (1a): the same lm CTE, then that month\'s rows with name LIKE ?2 or CUSIP ?5 (≤ ?6, largest weight first), each with the shipped hit test for term ?3 / pattern ?4 and its etf_master match',
+    'exposure-country': 'CTRY: /api/etf-exposure?country= (`EXPOSURE_COUNTRY_SQL`), bind (country, limit)',
+    'exposure-country-one-series': 'CTRY: the country statement with `lm` limited to one series (`?3`) — the one-series rung before the full search',
   };
   for (const n of Object.keys(statements)) L.push(`| \`statements/${n}.sql\` | ${what[n]} |`);
   L.push('', '## Step R — served months (header rows only)', '', '| Step | File | Fund | Status | Source |', '|---|---|---|---|---|');

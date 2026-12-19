@@ -1,0 +1,50 @@
+{
+  "plan": "ctry",
+  "description": "MA-DEC-D1TOOL.CTRY (DML-1219-6): the Exposure country search (/api/etf-exposure?country=, EXPOSURE_COUNTRY_SQL as committed at 9bc023d), smallest input first. M0: the explain of the country statement in its one-series form and in its full form (US, the route's default limit 50), each checked by M-S1. Then CT-p-US-IVV: the one-series form on IVV S000004310 (newest served month 2026-03, 507 rows), budget 2,000. The full step (US, limit 50, budget 780,000) is LEFT OUT of this plan: it does not fit today's day cap (Control C-5) — see note. New ids CT-.",
+  "note": "Same ledger as every earlier plan (60 records after MEASURE.E1D, sha256 020bf443…). Sat 19 Dec already has 250,594 rows in the tool's day total (E1-p-APPLE-IVV 533, E1D-diag-tickers-IVV 1,029, E1D-diag-name-IVV 517, E1D-full-APPLE 248,515; the explains read 0). Worst case today at budget: 250,594 + 0 + 0 + 2,000 = 252,594 ≤ day cap 1,000,000. The full step would make it 250,594 + 2,000 + 780,000 = 1,032,594 > 1,000,000 (1,030,594 even without the one-series step), and the tool's day-cap gate (spent today + budget ≤ day cap) would refuse it before its call, so it is left for another day (C-5). CT-p-US-IVV bound by construction: lm + the month's 507 rows ≤ 517 (E1D-diag-name-IVV, same lm CTE and same month, measured), + at most one etf_master primary-key seek per row passing UPPER(issuer_country) = 'US' AND weight_pct > 0 (≤ 507), + the GROUP BY h.ticker temp b-tree, ≈ one read per grouped row (E1D-diag-tickers-IVV 1,029 − E1D-diag-name-IVV 517 = 512 for grouping the same 507 rows), + the g reads (IVV's month carries one fund ticker, E1D-diag-tickers z/g: |g| ≤ 1; ≤ 5 reads per group) = 517 + 507 + 512 + 5 = 1,541 ≤ budget 2,000 (first rung of its statement: projection = budget). Stops after the call: rows_read ≥ 1,600 (stop_at_rows_read: above the 1,541 model — the per-row cost the full step's bound uses, ≤ 2 reads per matched row beyond the scan, would not hold), rows_read > 4,000 (2 × budget), or no 'r' row (IVV must show a US country weight). M-S1: forbid SCAN fund_holdings_monthly and CORRELATED (the EXISTS probe on idx_holdings_status_series_month allowed, as e1d.json); no inner-scan exemption — neither country plan has an inner-loop SCAN (local EXPLAIN on the live schema: SCAN/SEARCH s, EXISTS f, SCAN lm, SEARCH h idx_holdings_series_month, SEARCH m sqlite_autoindex_etf_master_1, temp b-tree GROUP BY; then SCAN g / SEARCH g only). Full step, for another day (not in this plan): first rung of exposure-country, projection = budget 780,000 ≥ the bound 3 × 248,515 + 5 × |g| + 2,460 (sorter slack), with |g| ≤ etf_master rows: 745,545 + 2,460 + 5 × |g| ≤ 780,000 while |g| ≤ 6,399 — valid only while the served months are those E1D-full-APPLE read (the Sunday holdings cron can change them); d1-today < 2,000,000; require_rows r ≥ 1.",
+  "kit": "App/ETF Refresh/tests/fixtures/measure-d1",
+  "ledger": "/Users/navinkumar/MeridianAtlas-work/d1-measure/ledger",
+  "runnable": true,
+  "inputs": {},
+  "day_cap_rows": 1000000,
+  "d1_today_max_rows_read": 2500000,
+  "m_s1": {
+    "forbid": [
+      "SCAN fund_holdings_monthly",
+      "CORRELATED"
+    ],
+    "correlated_allow": [
+      "idx_holdings_status_series_month"
+    ],
+    "inner_scan_allow": []
+  },
+  "steps": [
+    {
+      "id": "CT-M0-one-series",
+      "kind": "explain",
+      "statement": "exposure-country-one-series",
+      "params": ["US", 50, "S000004310"],
+      "budget": 0,
+      "note": "M0 (plan first, 0 rows): the one-series country statement must seek IVV's headers and month through indexes, join etf_master by primary key and pass M-S1 before it reads"
+    },
+    {
+      "id": "CT-M0-full",
+      "kind": "explain",
+      "statement": "exposure-country",
+      "params": ["US", 50],
+      "budget": 0,
+      "note": "M0 (plan first, 0 rows): the shipped country statement as the route sends it for ?country=US (default limit 50) — its tree and M-S1 for the full step that a later plan runs; no read of it in this plan"
+    },
+    {
+      "id": "CT-p-US-IVV",
+      "kind": "query",
+      "statement": "exposure-country-one-series",
+      "params": ["US", 50, "S000004310"],
+      "budget": 2000,
+      "rows_in": 507,
+      "stop_at_rows_read": 1600,
+      "require_rows": [{ "k": "r", "min": 1 }],
+      "note": "one series before all series: IVV S000004310's newest served month (2026-03, 507 rows; D2c-R-IVV, E1D-diag-tickers-IVV). Bound 517 + 507 + 512 + 5 = 1,541 ≤ budget 2,000 (first rung: projection = budget). The 'r' row's c7 (holding_count) gives the matched rows M, so (rows_read − 517) ÷ M is the per-matched-row cost the full step's bound assumes ≤ 2. Stops if rows_read ≥ 1,600 or no 'r' row"
+    }
+  ]
+}

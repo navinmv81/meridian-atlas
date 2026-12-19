@@ -59,6 +59,8 @@ same without `.explain`; record `meta.rows_read` of each call.
 | `statements/compare-pair-pairs.sql` | EXPO (1a): `compare-pair.sql` up to and including its `pr` CTE, byte for byte, then the same count (gate ?6, ?8); same bind order as `compare-pair.sql` |
 | `statements/exposure-diag-tickers.sql` | E1D (1a): `exposure-one-series.sql`'s lm CTE (series ?1), then that month's rows grouped by fund ticker h.ticker against etf_master (the hit CTE's join) — `z` totals (rows, rows with no etf_master ticker, groups, month), `g` groups (≤ ?2), `m` etf_master's row for ticker ?3 |
 | `statements/exposure-diag-name.sql` | E1D (1a): the same lm CTE, then that month's rows with name LIKE ?2 or CUSIP ?5 (≤ ?6, largest weight first), each with the shipped hit test for term ?3 / pattern ?4 and its etf_master match |
+| `statements/exposure-country.sql` | CTRY: /api/etf-exposure?country= (`EXPOSURE_COUNTRY_SQL`), bind (country, limit) |
+| `statements/exposure-country-one-series.sql` | CTRY: the country statement with `lm` limited to one series (`?3`) — the one-series rung before the full search |
 
 ## Step R — served months (header rows only)
 

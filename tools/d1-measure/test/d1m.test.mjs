@@ -2095,3 +2095,127 @@ test('e1d.json: canned run over the real ledger — diagnostics (even a zero-row
   assert.equal(rd.code, 3);
   assert.match(rd.err, /E1D-full-APPLE: spent 1565 \+ budget 999000 > day cap 1000000/);
 });
+
+// =====================================================================================================================
+// MA-DEC-D1TOOL.CTRY (DML-1219-6): plans/ctry.json — the Exposure country search, smallest first: M0 explains of the
+// one-series and the full country statement, then the one-series rung on IVV. The full step (budget 780,000) is left out:
+// today's 250,594 + 780,000 > the 1,000,000 day cap (Control C-5). No tool code change; no D1: runs use the fake wrangler.
+// =====================================================================================================================
+const CTRY_LEDGER = path.join(HERE, 'fixtures/ctry-ledger');   // the real ledger after MEASURE.E1D, byte for byte (60 lines)
+const ctry = path.join(TOOL, 'plans/ctry.json');
+const withCtry = (s) => { fs.mkdirSync(s.ledger, { recursive: true }); for (const f of ['ledger.jsonl', 'attempts.jsonl']) fs.copyFileSync(path.join(CTRY_LEDGER, f), path.join(s.ledger, f)); return s; };
+const CTRY_SPENT = 250594;   // Sat 19 Dec in the tool's day total before ctry: 533 + 1,029 + 517 + 248,515
+const CT_ONE = ['US', 50, 'S000004310'];
+const ctRows = (n) => [...Array.from({ length: n }, (_, i) => ({ k: 'r', c1: i ? `F${i}` : 'IVV', c6: 60.5, c7: 480 })), { k: 'a', c1: 1e9, c2: '2026-11-25' }];
+
+test('CTRY fixture ledger: the e1d fixture verbatim, then MEASURE.E1D\'s five lines; sha256 020bf443… (60 lines); 250,594 rows today; no exposure-country line; attempts copied', () => {
+  const prev = fs.readFileSync(path.join(E1D_LEDGER, 'ledger.jsonl'), 'utf8');
+  const l = fs.readFileSync(path.join(CTRY_LEDGER, 'ledger.jsonl'), 'utf8');
+  assert.equal(sha256(l), '020bf443bcf3601afaac778eb5d4f75a7025ede40dfe05054aea4395eb2181a8');
+  assert.ok(l.startsWith(prev));
+  const recs = l.trim().split('\n').map((x) => JSON.parse(x));
+  assert.equal(recs.length, 60);
+  assert.deepEqual(recs.slice(55).map((x) => [x.step, x.rows_read]), [['E1D-M0-diag-tickers', 0], ['E1D-M0-diag-name', 0], ['E1D-diag-tickers-IVV', 1029], ['E1D-diag-name-IVV', 517], ['E1D-full-APPLE', 248515]]);
+  assert.equal(recs.filter((x) => (x.t_start || '').startsWith('2026-12-19')).reduce((s, x) => s + x.rows_read, 0), CTRY_SPENT);
+  assert.ok(!recs.some((x) => /^exposure-country/.test(x.statement)), 'no country line yet: CT-p-US-IVV is a first rung');
+  const att = fs.readFileSync(path.join(CTRY_LEDGER, 'attempts.jsonl'), 'utf8');
+  assert.equal(sha256(att), '5e0d17e7474cae42fc3afc6b3487d87d508065837817a6fffedf7a5ef61da2cb');
+  assert.equal(att.trim().split('\n').length, 60);
+});
+
+test('ctry.json: runnable; two explains (one-series, full) + the IVV one-series rung; budgets, bound and stops; full step left out (day cap); ids new; worst case today ≤ 1,000,000', () => {
+  const p = JSON.parse(fs.readFileSync(ctry, 'utf8'));
+  assert.deepEqual([p.plan, p.runnable, p.ledger, p.day_cap_rows, p.d1_today_max_rows_read, p.inputs, p.kit], ['ctry', true, LEDGER_DIR, 1000000, 2500000, {}, KIT]);
+  assert.deepEqual(p.m_s1, { forbid: ['SCAN fund_holdings_monthly', 'CORRELATED'], correlated_allow: ['idx_holdings_status_series_month'], inner_scan_allow: [] });
+  assert.deepEqual(p.steps.map((x) => [x.id, x.kind, x.statement, x.params, x.budget, x.rows_in ?? null]), [
+    ['CT-M0-one-series', 'explain', 'exposure-country-one-series', CT_ONE, 0, null],
+    ['CT-M0-full', 'explain', 'exposure-country', ['US', 50], 0, null],
+    ['CT-p-US-IVV', 'query', 'exposure-country-one-series', CT_ONE, 2000, 507]]);
+  const q = p.steps[2];
+  assert.deepEqual([q.stop_at_rows_read, q.require_rows], [1600, [{ k: 'r', min: 1 }]]);
+  for (const x of p.steps) for (const k of ['project_from', 'after_stop', 'clear_floor', 'max_ratio_rise', 'largest', 'pick', 'months_as', 'd1_today_max_rows_read']) assert.ok(!(k in x), `${x.id} ${k}`);
+  // the one-series bound by construction: lm + month 517 (E1D-diag-name-IVV) + ≤ 507 etf_master seeks + 512 GROUP BY
+  // (E1D-diag-tickers-IVV 1,029 − 517) + 5 (g) = 1,541 < stop 1,600 ≤ budget 2,000 (first rung: projection = budget)
+  assert.equal(517 + 507 + (1029 - 517) + 5, 1541);
+  assert.ok(1541 < q.stop_at_rows_read && q.stop_at_rows_read <= q.budget);
+  // no full step: it does not fit today (C-5) — 250,594 + 2,000 + 780,000 > 1,000,000 (and without the rung too)
+  assert.ok(!p.steps.some((x) => x.statement === 'exposure-country' && x.kind === 'query'));
+  assert.ok(CTRY_SPENT + 2000 + 780000 > p.day_cap_rows && CTRY_SPENT + 780000 > p.day_cap_rows);
+  // the full step's bound for another day: 3 × 248,515 + 2,460 + 5 × |g| ≤ 780,000 while |g| ≤ 6,399
+  assert.equal(3 * 248515 + 2460 + 5 * 6399, 780000);
+  assert.ok(3 * 248515 + 2460 + 5 * 6400 > 780000);
+  // worst case today at budget: 250,594 + Σ budgets = 252,594 ≤ 1,000,000
+  const total = p.steps.reduce((a, x) => a + x.budget, 0);
+  assert.equal(total, 2000);
+  assert.equal(CTRY_SPENT + total, 252594);
+  assert.ok(CTRY_SPENT + total <= p.day_cap_rows);
+  // explains precede the queries of their statements; ids CT-, unused anywhere (the real ledger and attempts, every other plan)
+  for (const [i, s] of p.steps.entries()) if (s.kind === 'query') assert.ok(p.steps.slice(0, i).some((x) => x.kind === 'explain' && x.statement === s.statement), s.id);
+  for (const x of p.steps) assert.ok(/^CT-/.test(x.id), x.id);
+  const used = new Set();
+  for (const f of ['ledger.jsonl', 'attempts.jsonl']) for (const l of fs.readFileSync(path.join(CTRY_LEDGER, f), 'utf8').trim().split('\n')) used.add(JSON.parse(l).step.toLowerCase());
+  for (const f of fs.readdirSync(path.join(TOOL, 'plans')).filter((f) => f.endsWith('.json') && f !== 'ctry.json')) for (const x of JSON.parse(fs.readFileSync(path.join(TOOL, 'plans', f), 'utf8')).steps) used.add(x.id.toLowerCase());
+  assert.ok(used.has('e1d-full-apple'));
+  assert.ok(p.steps.every((x) => !used.has(x.id.toLowerCase())));
+  validatePlan(p);
+});
+
+test('ctry.json: dry-run against the fixture copy of the real ledger (020bf443…, 60 lines) — no collision, the rung at its budget 2,000, planned maximum 2,000 → worst case today 252,594 ≤ 1,000,000', () => {
+  const res = dryRunCli(ctry, CTRY_LEDGER);
+  assert.equal(res.status, 0, res.stderr);
+  const out = res.stdout;
+  assert.match(out, /runnable: yes/);
+  assert.match(out, /ctry-ledger — 60 record\(s\); step-id collisions: none; after_stop: ok/);
+  assert.match(out, /CT-p-US-IVV .*\n.*\n.*require_rows r ≥ 1 \(stop after the call if short\) · stop if rows_read ≥ 1600\n    projection: budget 2,000 \(no previous rung in the ledger\)/);
+  assert.ok(!/STOPS before the call|LEDGER PROBLEMS|DEFERRED/.test(out));
+  const max = Number(out.match(/planned maximum \(every step at budget\): ([\d,]+) rows ≤ day cap 1,000,000/)[1].replaceAll(',', ''));
+  assert.equal(max, 2000);
+  assert.ok(CTRY_SPENT + max <= 1000000, 'worst case today (computed): today\'s ledger total + the planned maximum');
+  // a step id already in the attempts file (or the ledger) is reported as a collision
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd1m-ctry-'));
+  fs.copyFileSync(path.join(CTRY_LEDGER, 'ledger.jsonl'), path.join(dir, 'ledger.jsonl'));
+  fs.writeFileSync(path.join(dir, 'attempts.jsonl'), `${fs.readFileSync(path.join(CTRY_LEDGER, 'attempts.jsonl'), 'utf8')}${JSON.stringify({ step: 'ct-p-us-ivv' })}\n`);
+  const c = dryRunCli(ctry, dir);
+  assert.equal(c.status, 2);
+  assert.match(c.stderr, /step id\(s\) already in the ledger: CT-p-US-IVV/);
+});
+
+test('ctry.json: canned run over the real ledger — explains then the rung, recorded on top of today\'s 250,594; stops at ≥ 1,600 rows or no r row; a scanning plan stops at its explain; a full step at 780,000 would be refused by the day cap', () => {
+  const asIs = JSON.parse(fs.readFileSync(ctry, 'utf8'));
+  const sat = (responses) => withCtry(sandbox({ responses, now: SAT, d1today: SAT_TODAY }));
+  const s = sat([DIAG_TREE, DIAG_TREE, d1(ctRows(1), 1540)]);
+  const r = s.run(s.plan({ ...asIs, ledger: s.ledger }));
+  assert.equal(r.code, 0, r.err + r.out);
+  assert.equal(s.calls().length, 3);
+  const recs = s.ledgerRecs().slice(60);
+  assert.deepEqual(recs.map((x) => x.step), asIs.steps.map((x) => x.id));
+  assert.ok(recs.every((x) => x.stop === null && x.projection <= x.budget));
+  const q = recs[2];
+  assert.deepEqual([q.projection, q.projection_basis, q.rows_in, q.row_kinds, q.running_total], [2000, 'budget (no previous rung)', 507, { r: 1, a: 1 }, CTRY_SPENT + 1540]);
+  assert.equal(s.calls()[1].at(-1), `EXPLAIN QUERY PLAN ${render(fs.readFileSync(path.join(REPO, KIT, 'statements/exposure-country.sql'), 'utf8'), ['US', 50])}`);
+  assert.equal(s.calls()[2].at(-1), render(fs.readFileSync(path.join(REPO, KIT, 'statements/exposure-country-one-series.sql'), 'utf8'), CT_ONE));
+  // above the per-row model: stop after the call (line written first)
+  const o = sat([DIAG_TREE, DIAG_TREE, d1(ctRows(1), 1600)]);
+  const ro = o.run(o.plan({ ...asIs, ledger: o.ledger }));
+  assert.equal(ro.code, 3);
+  assert.match(ro.err, /CT-p-US-IVV: rows_read 1600 ≥ stop_at_rows_read 1600/);
+  assert.equal(o.ledgerRecs().at(-1).step, 'CT-p-US-IVV');
+  // IVV shows no US weight: stop
+  const n = sat([DIAG_TREE, DIAG_TREE, d1(ctRows(0), 520)]);
+  const rn = n.run(n.plan({ ...asIs, ledger: n.ledger }));
+  assert.equal(rn.code, 3);
+  assert.match(rn.err, /CT-p-US-IVV: require_rows: 0 row\(s\) of kind "r" < 1/);
+  // a plan that scans the holdings table stops at the first explain, before any read
+  const sc = sat([e1dTree('SCAN h')]);
+  const rs = sc.run(sc.plan({ ...asIs, ledger: sc.ledger }));
+  assert.equal(rs.code, 3);
+  assert.match(rs.err, /CT-M0-one-series: M-S1: forbidden "SCAN fund_holdings_monthly": SCAN h \(h = fund_holdings_monthly in the statement\)/);
+  assert.equal(sc.calls().length, 1);
+  // why the full step is left out: added at its budget, the tool refuses it before its call (today's 250,594 counted)
+  const full = { id: 'CT-full-US', kind: 'query', statement: 'exposure-country', params: ['US', 50], budget: 780000, rows_in: 362593, d1_today_max_rows_read: 2000000, require_rows: [{ k: 'r', min: 1 }] };
+  const f = sat([DIAG_TREE, DIAG_TREE, d1(ctRows(1), 1540)]);
+  const rf = f.run(f.plan({ ...asIs, ledger: f.ledger, steps: [...asIs.steps, full] }));
+  assert.equal(rf.code, 3);
+  assert.match(rf.err, /CT-full-US: spent 252134 \+ budget 780000 > day cap 1000000/);
+  assert.equal(f.calls().length, 3);
+});
