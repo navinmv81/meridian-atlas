@@ -1952,3 +1952,146 @@ test('e1.json: canned run over the real ledger — a 4,557 / b 4,600 → c proje
   assert.deepEqual(z.ledgerRecs().slice(54).map((x) => x.step), ['E1-p-APPLE-IVV']);
   assert.equal(z.summary().status, 'stopped');
 });
+
+// =====================================================================================================================
+// MA-DEC-D1TOOL.E1D (DML-1219-1): plans/e1d.json — (a) the IVV no-hit diagnosis, (b) the full Exposure search bounded by
+// construction (a first rung: projection = budget). No tool code change; no D1: every run below uses the fake wrangler.
+// =====================================================================================================================
+const E1D_LEDGER = path.join(HERE, 'fixtures/e1d-ledger');   // the real ledger after MEASURE.E1, byte for byte (55 lines)
+const e1d = path.join(TOOL, 'plans/e1d.json');
+const withE1d = (s) => { fs.mkdirSync(s.ledger, { recursive: true }); fs.copyFileSync(path.join(E1D_LEDGER, 'ledger.jsonl'), path.join(s.ledger, 'ledger.jsonl')); return s; };
+const E1D_SPENT = 533;   // Sat 19 Dec in the tool's day total before e1d (E1-p-APPLE-IVV)
+const DIAG_T = ['S000004310', 20, 'IVV'];
+const DIAG_N = ['S000004310', '%APPLE%', 'APPLE INC', '%APPLE INC%', '037833100', 20];
+const e1dTree = (...d) => ({ json: [{ results: d.map((detail, i) => ({ id: i + 2, parent: 0, notused: 0, detail })), success: true, meta: { rows_read: 0, rows_written: 0 } }] });
+const DIAG_TREE = e1dTree('SEARCH s USING INDEX idx_snapshot_series (series_id=?)', 'SEARCH h USING INDEX idx_holdings_series_month (series_id=? AND report_month=?)',
+  'SEARCH m USING INDEX sqlite_autoindex_etf_master_1 (ticker=?)');
+
+test('E1D fixture ledger: the e1 fixture verbatim, then MEASURE.E1\'s one line (report §8); sha256 321c57f1… (55 lines); 533 rows today; no exposure-stock query', () => {
+  const prev = fs.readFileSync(path.join(E1_LEDGER, 'ledger.jsonl'), 'utf8');
+  const l = fs.readFileSync(path.join(E1D_LEDGER, 'ledger.jsonl'), 'utf8');
+  assert.equal(sha256(l), '321c57f1763eeaf10a4222d87f000af5dc81bc2db19701466057ca8232b95ad4');
+  assert.ok(l.startsWith(prev));
+  const recs = l.trim().split('\n').map((x) => JSON.parse(x));
+  assert.equal(recs.length, 55);
+  const a = recs[54];
+  assert.deepEqual([a.step, a.run_id, a.statement, a.rows_in, a.rows_read, a.row_kinds, a.d1_today_rows_read, a.stop],
+    ['E1-p-APPLE-IVV', 'd1m-20261219T075044Z-718d', ONE_SERIES_STATEMENT, 507, 533, { a: 1 }, 44501, 'require_rows: 0 row(s) of kind "r" < 1 | require_rows: 0 row(s) of kind "t" < 1']);
+  assert.equal(recs.filter((x) => (x.t_start || '').startsWith('2026-12-19')).reduce((s, x) => s + x.rows_read, 0), E1D_SPENT);
+  // b is the first query rung of exposure-stock (only the explain E-M0-E1 exists), so its projection is its budget
+  assert.deepEqual(recs.filter((x) => x.statement === 'exposure-stock').map((x) => [x.step, x.kind]), [['E-M0-E1', 'explain']]);
+  // both zero-hit one-series lines read 533 on IVV's 507 rows (hit-scan ratio 1.0513)
+  assert.deepEqual(hitScanRatios(recs).map((h) => [h.step, h.rows_read, h.rows_in]), [['E-E1p-NVDA-IVV', 533, 507], ['E1-p-APPLE-IVV', 533, 507]]);
+});
+
+test('e1d.json: runnable; a = two explains + two IVV diagnostics, b = the shipped statement with APPLE INC; budgets; first rung; ids new; worst case today ≤ 1,000,000', () => {
+  const p = JSON.parse(fs.readFileSync(e1d, 'utf8'));
+  const prev = JSON.parse(fs.readFileSync(e1, 'utf8'));
+  assert.deepEqual([p.plan, p.runnable, p.ledger, p.day_cap_rows, p.d1_today_max_rows_read, p.inputs, p.kit], ['e1d', true, LEDGER_DIR, 1000000, 2500000, {}, KIT]);
+  assert.deepEqual(p.m_s1, prev.m_s1);
+  assert.deepEqual(p.steps.map((x) => [x.id, x.kind, x.statement, x.budget, x.rows_in ?? null]), [
+    ['E1D-M0-diag-tickers', 'explain', 'exposure-diag-tickers', 0, null],
+    ['E1D-M0-diag-name', 'explain', 'exposure-diag-name', 0, null],
+    ['E1D-diag-tickers-IVV', 'query', 'exposure-diag-tickers', 2000, 507],
+    ['E1D-diag-name-IVV', 'query', 'exposure-diag-name', 2000, 507],
+    ['E1D-full-APPLE', 'query', 'exposure-stock', 780000, 362593]]);
+  assert.deepEqual([p.steps[0].params, p.steps[2].params], [DIAG_T, DIAG_T]);
+  assert.deepEqual([p.steps[1].params, p.steps[3].params], [DIAG_N, DIAG_N]);
+  assert.deepEqual(p.steps[4].params, APPLE);
+  // b: the gate and the assertion the Control names; no project_from (first rung: projection = budget)
+  assert.equal(p.steps[4].d1_today_max_rows_read, 2000000);
+  assert.deepEqual(p.steps[4].require_rows, [{ k: 'r', min: 1 }]);
+  for (const x of p.steps) for (const k of ['project_from', 'after_stop', 'clear_floor', 'max_ratio_rise', 'largest', 'pick', 'months_as', 'stop_at_rows_read']) assert.ok(!(k in x), `${x.id} ${k}`);
+  for (const x of p.steps.slice(0, 4)) assert.ok(!('require_rows' in x), `${x.id}: the diagnostics are evidence, not gates`);
+  // the bound by construction (Control C-1): 2.0 × 362,593 + 46,000 = 771,186 ≤ 780,000; 2 × budget = 1,560,000
+  assert.equal(2 * 362593 + 46000, 771186);
+  assert.ok(771186 <= p.steps[4].budget);
+  assert.equal(2 * p.steps[4].budget, 1560000);
+  assert.ok(2000000 + 2 * p.steps[4].budget < 5000000);
+  // worst case today at budget: 533 + Σ budgets = 784,533 ≤ 1,000,000
+  const total = p.steps.reduce((a, x) => a + x.budget, 0);
+  assert.equal(total, 784000);
+  assert.equal(E1D_SPENT + total, 784533);
+  assert.ok(E1D_SPENT + total <= p.day_cap_rows);
+  // the shipped statement as committed (sha as e1.json); the explains precede the queries of their statements
+  assert.equal(sha256(fs.readFileSync(path.join(REPO, KIT, 'statements/exposure-stock.sql'), 'utf8')).slice(0, 16), '2ff39c2e404ea7cf');
+  for (const [i, s] of p.steps.entries()) if (s.kind === 'query' && /^exposure-diag-/.test(s.statement)) assert.ok(p.steps.slice(0, i).some((x) => x.kind === 'explain' && x.statement === s.statement), s.id);
+  // ids: E1D- prefix, unused anywhere (the real ledger, every other plan), ignoring case
+  for (const x of p.steps) assert.ok(/^E1D-/.test(x.id), x.id);
+  const recs = fs.readFileSync(path.join(E1D_LEDGER, 'ledger.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const used = new Set(recs.map((x) => x.step.toLowerCase()));
+  for (const f of fs.readdirSync(path.join(TOOL, 'plans')).filter((f) => f.endsWith('.json') && f !== 'e1d.json')) for (const x of JSON.parse(fs.readFileSync(path.join(TOOL, 'plans', f), 'utf8')).steps) used.add(x.id.toLowerCase());
+  assert.ok(used.has('e1-full-apple'));
+  assert.ok(p.steps.every((x) => !used.has(x.id.toLowerCase())));
+  validatePlan(p);
+});
+
+test('e1d.json: dry-run against the fixture copy of the real ledger (321c57f1…, 55 lines) — no collision, a at budget, b projected at its budget 780,000, planned maximum 784,000', () => {
+  const res = dryRunCli(e1d, E1D_LEDGER);
+  assert.equal(res.status, 0, res.stderr);
+  const out = res.stdout;
+  assert.match(out, /runnable: yes/);
+  assert.match(out, /e1d-ledger — 55 record\(s\); step-id collisions: none; after_stop: ok/);
+  for (const id of ['E1D-diag-tickers-IVV', 'E1D-diag-name-IVV']) assert.match(out, new RegExp(`${id} .*\\n.*\\n.*\\n    projection: budget 2,000 \\(no previous rung in the ledger\\)`), id);
+  assert.match(out, /E1D-full-APPLE .*\n.*\n.*require_rows r ≥ 1 \(stop after the call if short\) · d1-today < 2,000,000\n    projection: budget 780,000 \(no previous rung in the ledger\)/);
+  assert.ok(!/STOPS before the call|LEDGER PROBLEMS|DEFERRED/.test(out));
+  assert.match(out, /planned maximum \(every step at budget\): 784,000 rows ≤ day cap 1,000,000/);
+  // with a step id already in the ledger, the dry-run reports the collision
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'd1m-e1d-'));
+  fs.writeFileSync(path.join(dir, 'ledger.jsonl'), `${fs.readFileSync(path.join(E1D_LEDGER, 'ledger.jsonl'), 'utf8')}${JSON.stringify({ step: 'E1D-full-APPLE', kind: 'query', statement: 'exposure-stock' })}\n`);
+  const c = dryRunCli(e1d, dir);
+  assert.equal(c.status, 2);
+  assert.match(c.stderr, /step id\(s\) already in the ledger: E1D-full-APPLE/);
+});
+
+test('e1d.json: canned run over the real ledger — diagnostics (even a zero-row one) do not gate b; b runs at projection = budget and is recorded; a full call with no hit stops; a scanning diagnostic stops at its explain', () => {
+  const asIs = JSON.parse(fs.readFileSync(e1d, 'utf8'));
+  const sat = (responses, d1today = SAT_TODAY) => withE1d(sandbox({ responses, now: SAT, d1today }));
+  const tick = [{ k: 'z', c1: 507, c2: 507, c3: 1, c4: '2026-03' }, { k: 'g', c1: 'IVV ', c2: 507, c3: 505, c4: 0, c5: null, c6: '2026-03', c7: 4 }, { k: 'm', c1: 'IVV', c2: 'S000004310', c3: 'iShares Core S&P 500 ETF' }];
+  const apple = [{ k: 'n', c1: 'IVV ', c2: 'Apple Inc', c3: 6.9, c4: 'AAPL', c5: '037833100', c6: '2026-03', c7: 1, c8: 0 }];
+  const s = sat([DIAG_TREE, DIAG_TREE, d1(tick, 520), d1(apple, 512), d1(exRows(50, 3), 731000)]);
+  const r = s.run(s.plan({ ...asIs, ledger: s.ledger }));
+  assert.equal(r.code, 0, r.err + r.out);
+  assert.equal(s.calls().length, 5);
+  const recs = s.ledgerRecs().slice(55);
+  assert.deepEqual(recs.map((x) => x.step), asIs.steps.map((x) => x.id));
+  assert.ok(recs.every((x) => x.stop === null && x.projection <= x.budget));
+  const by = Object.fromEntries(recs.map((x) => [x.step, x]));
+  assert.deepEqual([by['E1D-diag-tickers-IVV'].row_kinds, by['E1D-diag-name-IVV'].row_kinds], [{ z: 1, g: 1, m: 1 }, { n: 1 }]);
+  const b = by['E1D-full-APPLE'];
+  assert.deepEqual([b.projection, b.projection_basis, b.budget, b.rows_in, b.project_from ?? null], [780000, 'budget (no previous rung)', 780000, 362593, null]);
+  assert.deepEqual(b.row_kinds, { r: 50, a: 1, t: 3 });
+  assert.equal(b.running_total, E1D_SPENT + 520 + 512 + 731000, 'the running total is the day total: today\'s 533 included');
+  assert.ok(b.running_total <= 1000000);
+  assert.equal(s.calls()[4].at(-1), render(fs.readFileSync(path.join(REPO, KIT, 'statements/exposure-stock.sql'), 'utf8'), APPLE));
+  assert.equal(s.calls()[2].at(-1), render(fs.readFileSync(path.join(REPO, KIT, 'statements/exposure-diag-tickers.sql'), 'utf8'), DIAG_T));
+  assert.equal(s.calls()[3].at(-1), render(fs.readFileSync(path.join(REPO, KIT, 'statements/exposure-diag-name.sql'), 'utf8'), DIAG_N));
+  // a diagnostic that finds no Apple row is evidence, not a stop: b still runs
+  const z = sat([DIAG_TREE, DIAG_TREE, d1(tick, 520), d1([], 510), d1(exRows(3, 3), 700000)]);
+  assert.equal(z.run(z.plan({ ...asIs, ledger: z.ledger })).code, 0);
+  assert.equal(z.calls().length, 5);
+  // the full call with no hit row stops after it (the line is written first)
+  const n = sat([DIAG_TREE, DIAG_TREE, d1(tick, 520), d1(apple, 512), d1(exRows(0, 0), 730000)]);
+  const rn = n.run(n.plan({ ...asIs, ledger: n.ledger }));
+  assert.equal(rn.code, 3);
+  assert.match(rn.err, /E1D-full-APPLE: require_rows: 0 row\(s\) of kind "r" < 1/);
+  assert.equal(n.ledgerRecs().at(-1).step, 'E1D-full-APPLE');
+  // d1-today at 2,000,000 or more: b is refused before its call (the diagnostics' own gate is the plan's 2,500,000)
+  const hi = sat([DIAG_TREE, DIAG_TREE, d1(tick, 520), d1(apple, 512)], { ok: true, date: '2026-12-19', rowsRead: 2000000 });
+  const rh = hi.run(hi.plan({ ...asIs, ledger: hi.ledger }));
+  assert.equal(rh.code, 3);
+  assert.match(rh.err, /E1D-full-APPLE: d1-today rowsRead 2000000 ≥ 2000000/);
+  assert.equal(hi.calls().length, 4);
+  // a diagnostic whose plan scans the holdings table stops at its explain, before any read
+  const sc = sat([e1dTree('SCAN h')]);
+  const rs = sc.run(sc.plan({ ...asIs, ledger: sc.ledger }));
+  assert.equal(rs.code, 3);
+  assert.match(rs.err, /E1D-M0-diag-tickers: M-S1: forbidden "SCAN fund_holdings_monthly": SCAN h \(h = fund_holdings_monthly in the statement\)/);
+  assert.equal(sc.calls().length, 1);
+  // the day cap counts today's 533: a b budget that would cross 1,000,000 is refused before its call
+  const capped = { ...asIs, ledger: undefined, steps: asIs.steps.map((x) => (x.id === 'E1D-full-APPLE' ? { ...x, budget: 999000 } : x)) };
+  const dc = sat([DIAG_TREE, DIAG_TREE, d1(tick, 520), d1(apple, 512)]);
+  const rd = dc.run(dc.plan({ ...capped, ledger: dc.ledger }));
+  assert.equal(rd.code, 3);
+  assert.match(rd.err, /E1D-full-APPLE: spent 1565 \+ budget 999000 > day cap 1000000/);
+});

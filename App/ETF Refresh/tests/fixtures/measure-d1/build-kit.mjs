@@ -159,6 +159,58 @@ SELECT COUNT(*) AS pairs,
 FROM ${cte}`;
 }
 
+// MA-DEC-D1TOOL.E1D item 1a: why the one-series Exposure step found no APPLE INC hit in IVV (MEASURE.E1 step a: 533 rows
+// read, 0 'r' rows). Both statements start with E1′'s own lm CTE (the text of exposure-one-series up to its hit CTE, byte
+// for byte: the route's served-month rule, limited to one series ?1), then read only that series' newest served month
+// through the (series_id, report_month) index — no other holdings rows — plus etf_master primary-key seeks.
+//  exposure-diag-tickers — the shipped hit CTE joins etf_master ON m.ticker = h.ticker. Groups the month's rows by their
+//    fund ticker h.ticker: 'z' (one row) = rows, rows whose ticker has no etf_master row, ticker groups, the month;
+//    'g' (≤ ?2 rows, largest first) = ticker, rows, rows with weight > 0, in etf_master (1/0), etf_master's series_id
+//    for it, the month, length(ticker) (a trailing blank shows); 'm' = etf_master's row for the fund ticker ?3.
+//  exposure-diag-name — the month's rows whose name is LIKE ?2 (a broad pattern) or whose CUSIP is ?5, largest weight
+//    first, ≤ ?6: fund ticker, name, weight, security_ticker, CUSIP, month, whether the row meets the shipped hit test
+//    with the term ?3 / pattern ?4 (UPPER(security_ticker) = ?3 OR UPPER(security_name) LIKE ?4), and whether its fund
+//    ticker has an etf_master row. Together they show which part of the hit CTE drops IVV's Apple row.
+export function diagStatements(oneSeries) {
+  const cut = '\nhit AS MATERIALIZED (';
+  if (oneSeries.split(cut).length !== 2) throw new Error('kit: expected one hit CTE in exposure-one-series');
+  const lm1 = oneSeries.slice(0, oneSeries.indexOf(cut));
+  if (!lm1.endsWith('GROUP BY s.series_id),') || !lm1.includes('AND s.series_id = ?6')) throw new Error('kit: exposure-one-series lm CTE not as expected');
+  const lm = lm1.replace('AND s.series_id = ?6', 'AND s.series_id = ?1');
+  const month = `FROM lm
+  CROSS JOIN fund_holdings_monthly h ON h.series_id = lm.series_id AND h.report_month = lm.report_month`;
+  return {
+    'exposure-diag-tickers': `${lm}
+g AS MATERIALIZED (
+  SELECT h.ticker AS t, MAX(lm.report_month) AS rm, COUNT(*) AS n,
+         SUM(CASE WHEN h.weight_pct > 0 THEN 1 ELSE 0 END) AS n_pos
+  ${month}
+  GROUP BY h.ticker),
+gm AS MATERIALIZED (
+  SELECT g.t, g.rm, g.n, g.n_pos, m.ticker AS mt, m.series_id AS ms
+  FROM g LEFT JOIN etf_master m ON m.ticker = g.t)
+SELECT 'z' AS k, SUM(n) AS c1, SUM(CASE WHEN mt IS NULL THEN n ELSE 0 END) AS c2, COUNT(*) AS c3, MAX(rm) AS c4,
+       NULL AS c5, NULL AS c6, NULL AS c7
+FROM gm
+UNION ALL
+SELECT 'g', t, n, n_pos, CASE WHEN mt IS NULL THEN 0 ELSE 1 END, ms, rm, length(t)
+FROM (SELECT * FROM gm ORDER BY n DESC LIMIT ?2)
+UNION ALL
+SELECT 'm', m2.ticker, m2.series_id, m2.name, NULL, NULL, NULL, NULL
+FROM etf_master m2 WHERE m2.ticker = ?3`,
+    'exposure-diag-name': `${lm.slice(0, -1)}
+SELECT 'n' AS k, h.ticker AS c1, h.security_name AS c2, h.weight_pct AS c3, h.security_ticker AS c4, h.cusip AS c5,
+       h.report_month AS c6,
+       CASE WHEN UPPER(h.security_ticker) = ?3 OR UPPER(h.security_name) LIKE ?4 THEN 1 ELSE 0 END AS c7,
+       CASE WHEN m.ticker IS NULL THEN 0 ELSE 1 END AS c8
+${month}
+LEFT JOIN etf_master m ON m.ticker = h.ticker
+WHERE UPPER(h.security_name) LIKE ?2 OR h.cusip = ?5
+ORDER BY h.weight_pct DESC
+LIMIT ?6`,
+  };
+}
+
 function rungs() {
   const R = [];
   const changes = (step, f, budget, note) => R.push({ step, statement: 'changes', params: [f.series, f.months[0], f.months[1], LIM1, CAP, PLIM1, PCAP], fund: f, budget, note });
@@ -251,6 +303,8 @@ export async function buildKit() {
       noCusip: "cusip IS NULL OR cusip IN ('000000000', '')" }),
     'compare-pair-pairs': pairsCountSql(pair.sql, { cut: '\npo AS (', cte: 'pr', a: 'ha', b: 'hb', rowsCap: '?6', pairsCap: '?8',
       noCusip: "cusip IS NULL OR cusip IN ('000000000', '')" }),
+    // MA-DEC-D1TOOL.E1D 1a: the IVV no-hit diagnosis (one series' newest served month; index seeks only)
+    ...diagStatements(oneSeries),
   };
   const ladder = rungs().map((r) => {
     const statement = r.step.endsWith('-h1-inlined') ? 'changes-h1-inlined' : r.step.endsWith('-h2-notin') ? 'changes-h2-notin' : r.statement;
@@ -347,6 +401,8 @@ function readme(statements, ladder) {
     'changes-pairs': 'EXPO (1a): `changes.sql` up to and including its `pairs` CTE, byte for byte, then one count over it — pairs, name-branch / `\'\'`-CUSIP / zero-weight pairs, rows per side, the gate at the bound caps (?5, ?7); one row, same bind order as `changes.sql`',
     'overlap-pairs': 'EXPO (1a): `overlap.sql` up to and including its `pairs` CTE, byte for byte, then the same count (gate ?6, ?8); same bind order as `overlap.sql`',
     'compare-pair-pairs': 'EXPO (1a): `compare-pair.sql` up to and including its `pr` CTE, byte for byte, then the same count (gate ?6, ?8); same bind order as `compare-pair.sql`',
+    'exposure-diag-tickers': 'E1D (1a): `exposure-one-series.sql`\'s lm CTE (series ?1), then that month\'s rows grouped by fund ticker h.ticker against etf_master (the hit CTE\'s join) — `z` totals (rows, rows with no etf_master ticker, groups, month), `g` groups (≤ ?2), `m` etf_master\'s row for ticker ?3',
+    'exposure-diag-name': 'E1D (1a): the same lm CTE, then that month\'s rows with name LIKE ?2 or CUSIP ?5 (≤ ?6, largest weight first), each with the shipped hit test for term ?3 / pattern ?4 and its etf_master match',
   };
   for (const n of Object.keys(statements)) L.push(`| \`statements/${n}.sql\` | ${what[n]} |`);
   L.push('', '## Step R — served months (header rows only)', '', '| Step | File | Fund | Status | Source |', '|---|---|---|---|---|');

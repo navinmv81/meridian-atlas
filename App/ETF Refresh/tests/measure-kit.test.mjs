@@ -436,3 +436,82 @@ test('EXPO: local plans — each pairs count reads its sides through idx_holding
     assert.deepEqual(mS1(planNodes(rows), expo.m_s1, sql), [], st.id);
   }
 });
+
+// ── MA-DEC-D1TOOL.E1D item 1a: the IVV no-hit diagnosis (exposure-diag-tickers, exposure-diag-name) ──────────────────
+const DIAG = ['exposure-diag-tickers', 'exposure-diag-name'];
+const lmOf = (sql) => sql.slice(0, sql.indexOf('GROUP BY s.series_id)') + 'GROUP BY s.series_id)'.length);   // lm, without the comma
+
+test('E1D: both diagnostics start with E1′\'s lm CTE byte for byte (series as ?1); read-only, lint-clean, ≤ 5 compound terms; indexed in the README', () => {
+  const lm = lmOf(statements['exposure-one-series']).replace('AND s.series_id = ?6', 'AND s.series_id = ?1');
+  for (const n of DIAG) {
+    assert.ok(statements[n].startsWith(lm), n);
+    assert.ok(!/\?6\b/.test(statements[n].slice(0, lm.length)), n);
+    assert.deepEqual(lintViolations(statements[n]), [], n);
+    assert.ok(compoundTerms(statements[n]) <= 5, n);
+    assert.match(files['README.md'], new RegExp(`\`statements/${n}\\.sql\``), n);
+  }
+  assert.ok(shared.checkReadOnlySingle(shared.render(statements['exposure-diag-tickers'], ['S000004310', 20, 'IVV']), 'query'));
+  assert.ok(shared.checkReadOnlySingle(shared.render(statements['exposure-diag-name'], ['S000004310', '%APPLE%', 'APPLE INC', '%APPLE INC%', '037833100', 20]), 'query'));
+  // the hit test in exposure-diag-name is the shipped hit CTE's, with ?3 / ?4 for its ?1 / ?2
+  assert.ok(statements['exposure-stock'].includes('WHERE (UPPER(h.security_ticker) = ?1 OR UPPER(h.security_name) LIKE ?2)'));
+  assert.ok(statements['exposure-diag-name'].includes('CASE WHEN UPPER(h.security_ticker) = ?3 OR UPPER(h.security_name) LIKE ?4 THEN 1 ELSE 0 END AS c7'));
+  assert.ok(statements['exposure-stock'].includes('JOIN etf_master m ON m.ticker = h.ticker'));
+  assert.ok(statements['exposure-diag-tickers'].includes('FROM g LEFT JOIN etf_master m ON m.ticker = g.t'));
+});
+
+test('E1D: local plans — each diagnostic seeks the one month through idx_holdings_series_month and etf_master by primary key, never scans fund_holdings_monthly, and passes e1d.json\'s M-S1', () => {
+  const db = buildFixture(':memory:', { only: [] });
+  const e1d = JSON.parse(fs.readFileSync(path.join(HERE, '../../../tools/d1-measure/plans/e1d.json'), 'utf8'));
+  const ex = e1d.steps.filter((x) => x.kind === 'explain');
+  assert.deepEqual(ex.map((x) => x.statement), DIAG);
+  for (const st of ex) {
+    const sql = render(statements[st.statement], st.params);
+    const rows = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all().map((x) => ({ ...x }));
+    const d = rows.map((x) => x.detail);
+    assert.deepEqual(d.filter((x) => /fund_holdings_monthly|^SEARCH h |^SCAN h/.test(x)), ['SEARCH h USING INDEX idx_holdings_series_month (series_id=? AND report_month=?)'], `${st.id}: ${d.join(' | ')}`);
+    assert.ok(d.some((x) => /^SEARCH s USING (COVERING )?INDEX idx_snapshot_series \(series_id=\?\)/.test(x)), st.id);
+    assert.ok(d.filter((x) => /etf_master|^SEARCH m2? |^SCAN m2? /.test(x)).every((x) => /USING (COVERING )?INDEX sqlite_autoindex_etf_master_1 \(ticker=\?\)/.test(x)), `${st.id}: ${d.join(' | ')}`);
+    assert.ok(!d.some((x) => /^SCAN (fund_holdings_monthly|h|etf_master|m|m2)\b/.test(x)), st.id);
+    assert.deepEqual(mS1(planNodes(rows), e1d.m_s1, sql), [], st.id);
+  }
+});
+
+test('E1D: on the exposure fixture the diagnostics find a fund ticker missing from etf_master, and a row is a hit of the one-series statement iff c7 = 1, weight > 0 and c8 = 1', () => {
+  const db = exposureDb();
+  const series = db.prepare(`SELECT series_id FROM fund_snapshot_monthly GROUP BY series_id ORDER BY series_id`).all().map((x) => x.series_id);
+  const one = (term, s) => db.prepare(render(statements['exposure-one-series'], [term, `%${term}%`, 50, 1000, 13000, s])).all();
+  const name = (s, broad, term) => db.prepare(render(statements['exposure-diag-name'], [s, broad, term, `%${term}%`, '000000000', 50])).all();
+  const tick = (s, t) => db.prepare(render(statements['exposure-diag-tickers'], [s, 20, t])).all();
+  const check = (label) => {
+    let hits = 0;
+    for (const s of series) {
+      for (const term of ['NVIDIA', 'APPLE', 'CORP']) {
+        const r = one(term, s).filter((x) => x.k === 'r');
+        // every row of the month is in the broad diagnostic ('%' matches every non-NULL name); its hit flags reproduce r
+        const n = name(s, '%', term).filter((x) => x.c7 === 1 && x.c3 > 0 && x.c8 === 1);
+        assert.equal(n.length, Math.min(r.length, 50), `${label} ${s} ${term}`);
+        hits += r.length;
+      }
+      const t = tick(s, 'NONE');
+      const z = t.find((x) => x.k === 'z'), g = t.filter((x) => x.k === 'g');
+      assert.equal(z.c1, g.reduce((a, x) => a + x.c2, 0), `${label} ${s}: z rows = Σ groups`);
+      assert.equal(z.c2, g.filter((x) => x.c4 === 0).reduce((a, x) => a + x.c2, 0), `${label} ${s}: z unmatched = Σ unmatched groups`);
+      assert.equal(t.filter((x) => x.k === 'm').length, 0);
+    }
+    return hits;
+  };
+  assert.ok(check('as built') > 0, 'the fixture has hits');
+  // break the join for one series: its fund ticker in the holdings rows gets a trailing blank (no etf_master row)
+  const s0 = series[0];
+  const fund = db.prepare(`SELECT DISTINCT ticker FROM fund_holdings_monthly WHERE series_id = ?`).get(s0).ticker;
+  db.prepare(`UPDATE fund_holdings_monthly SET ticker = ticker || ' ' WHERE series_id = ?`).run(s0);
+  check('broken');
+  assert.equal(one('APPLE', s0).filter((x) => x.k === 'r').length, 0, 'the one-series statement now finds nothing in that series');
+  const t = tick(s0, fund);
+  const z = t.find((x) => x.k === 'z'), g = t.filter((x) => x.k === 'g'), m = t.find((x) => x.k === 'm');
+  assert.equal(z.c2, z.c1, 'every row of the month has no etf_master ticker');
+  assert.deepEqual([g.length, g[0].c1, g[0].c4, g[0].c7], [1, `${fund} `, 0, fund.length + 1]);
+  assert.deepEqual([m.c1, m.c2], [fund, s0], 'etf_master still has the fund under its own ticker and series');
+  const n = name(s0, '%APPLE%', 'APPLE');
+  assert.ok(n.length > 0 && n.every((x) => x.c7 === 1 && x.c8 === 0), 'the Apple row meets the name test; its fund ticker is not in etf_master');
+});

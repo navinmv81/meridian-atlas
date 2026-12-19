@@ -102,6 +102,14 @@ re-run guard, the day cap and every projection see every earlier run.
   `E1-full-APPLE` (shipped `EXPOSURE_STOCK_SQL`, budget 780,000, rows_in 362,593, `project_from` a, b with per_row 2.0 and
   plus 5,000, d1-today < 2,000,000, `require_rows` r ≥ 1). Worst case 820,000. Dry-run it against `test/fixtures/e1-ledger`
   (the real ledger after the EXPO run, 54 lines, sha256 `e1fcf14c…`).
+- `plans/e1d.json` — runnable (MA-DEC-D1TOOL.E1D): why `E1-p-APPLE-IVV` found no hit, then the full search bounded by
+  construction. a: M0 explains, then `E1D-diag-tickers-IVV` (`exposure-diag-tickers`: IVV's newest served month grouped by
+  fund ticker against etf_master — the hit CTE's join — plus etf_master's IVV row) and `E1D-diag-name-IVV`
+  (`exposure-diag-name`: that month's rows named `%APPLE%` or with CUSIP 037833100, each with the shipped hit test and its
+  etf_master match); index seeks only, budget 2,000 each, no `require_rows`. b: `E1D-full-APPLE` (shipped
+  `EXPOSURE_STOCK_SQL`, `APPLE INC`, budget 780,000, rows_in 362,593, the first `exposure-stock` rung: projection = budget
+  ≥ the 771,186 bound; d1-today < 2,000,000; `require_rows` r ≥ 1). Worst case today 533 + 784,000 = 784,533. Dry-run it
+  against `test/fixtures/e1d-ledger` (the real ledger after MEASURE.E1, 55 lines, sha256 `321c57f1…`).
 - `plans/exposure.json` — draft (`runnable: false`) with its inputs listed; not runnable until filled.
 
 ## Tests

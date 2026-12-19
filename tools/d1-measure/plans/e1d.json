@@ -1,0 +1,71 @@
+{
+  "plan": "e1d",
+  "description": "MA-DEC-D1TOOL.E1D (DML-1219-1): (a) why the one-series Exposure step found no APPLE INC hit in IVV S000004310 (MEASURE.E1 step a, 19 Dec: 533 rows read, 0 'r' rows) — two cheap diagnostics on IVV's newest served month, index seeks only, each explained first; then (b) E1D-full-APPLE, the shipped EXPOSURE_STOCK_SQL as committed with term APPLE INC (the route's binds 50 / 1,000 / 13,000), budget 780,000, a first rung of its statement (projection = budget). No other step. New ids E1D-.",
+  "note": "Same ledger as every earlier plan (55 records after MEASURE.E1, sha256 321c57f1…). Sat 19 Dec has 533 rows already spent in the tool's day total (E1-p-APPLE-IVV). Worst case today at budget: 533 + 0 + 0 + 2,000 + 2,000 + 780,000 = 784,533 ≤ day cap 1,000,000. a: exposure-diag-tickers (the month's rows grouped by fund ticker h.ticker against etf_master — the hit CTE's JOIN etf_master m ON m.ticker = h.ticker; rows with no etf_master ticker and the ticker they carry; etf_master's own IVV row) and exposure-diag-name (the month's rows whose name is LIKE '%APPLE%' or whose CUSIP is 037833100, Apple Inc. common stock, with the shipped hit test for APPLE INC and the etf_master match per row). Both use E1′'s lm CTE byte for byte (series ?1) and read only that month through idx_holdings_series_month plus etf_master primary-key seeks: ≈ 507 holdings rows + a few header and etf_master rows (E1-p-APPLE-IVV read 533 for the same month), budget 2,000 each (≈ 3.7× margin); no require_rows — they are evidence, not gates, so b runs whatever they show. b: no exposure-stock query is in the ledger (only the explain E-M0-E1), so b is the statement's first rung and its projection is its budget, 780,000 — the bound by construction (Control C-1): hit scan ≤ 2.0 × 362,593 (Σ holdings of every series' newest served month, EXPO report §5; measured 1.0513 per row twice) + the rest, capped by the statement's binds (tcn ≤ 13,001, CUSIP candidates ≤ 13,000, name candidates ≈ 1,012 for APPLE INC: ≤ about 41,000, taken as 46,000) = 2.0 × 362,593 + 46,000 = 771,186 ≤ 780,000. No project_from (its fixed part would come from a's rows_read, which does not hold tcn / cand / tr). b runs only while d1-today < 2,000,000; stops after the call if rows_read > 1,560,000 or no hit row. M-S1 exemptions as expo.json / e1.json.",
+  "kit": "App/ETF Refresh/tests/fixtures/measure-d1",
+  "ledger": "/Users/navinkumar/MeridianAtlas-work/d1-measure/ledger",
+  "runnable": true,
+  "inputs": {},
+  "day_cap_rows": 1000000,
+  "d1_today_max_rows_read": 2500000,
+  "m_s1": {
+    "forbid": [
+      "SCAN fund_holdings_monthly",
+      "CORRELATED"
+    ],
+    "correlated_allow": [
+      "idx_holdings_status_series_month"
+    ],
+    "inner_scan_allow": [
+      "agg -> hit",
+      "tcn -> tc"
+    ]
+  },
+  "steps": [
+    {
+      "id": "E1D-M0-diag-tickers",
+      "kind": "explain",
+      "statement": "exposure-diag-tickers",
+      "params": ["S000004310", 20, "IVV"],
+      "budget": 0,
+      "note": "a (plan first, 0 rows): the ticker diagnostic must seek the month through an index and pass M-S1 before it reads"
+    },
+    {
+      "id": "E1D-M0-diag-name",
+      "kind": "explain",
+      "statement": "exposure-diag-name",
+      "params": ["S000004310", "%APPLE%", "APPLE INC", "%APPLE INC%", "037833100", 20],
+      "budget": 0,
+      "note": "a (plan first, 0 rows): the name diagnostic, same check"
+    },
+    {
+      "id": "E1D-diag-tickers-IVV",
+      "kind": "query",
+      "statement": "exposure-diag-tickers",
+      "params": ["S000004310", 20, "IVV"],
+      "budget": 2000,
+      "rows_in": 507,
+      "note": "a: IVV S000004310's newest served month (2026-03, 507 rows, D2c-R-IVV): 'z' = rows, rows whose h.ticker has no etf_master row, ticker groups, month; 'g' = each fund ticker (≤ 20, largest first) with rows, rows with weight > 0, in etf_master, etf_master's series_id, length; 'm' = etf_master's row for IVV. First rung: projection = budget"
+    },
+    {
+      "id": "E1D-diag-name-IVV",
+      "kind": "query",
+      "statement": "exposure-diag-name",
+      "params": ["S000004310", "%APPLE%", "APPLE INC", "%APPLE INC%", "037833100", 20],
+      "budget": 2000,
+      "rows_in": 507,
+      "note": "a: the same month's rows naming Apple (LIKE '%APPLE%') or carrying Apple's CUSIP 037833100, largest weight first (≤ 20): ticker, security_name, weight_pct, security_ticker, CUSIP, month, meets the shipped hit test for APPLE INC (1/0), fund ticker in etf_master (1/0). First rung: projection = budget"
+    },
+    {
+      "id": "E1D-full-APPLE",
+      "kind": "query",
+      "statement": "exposure-stock",
+      "params": ["APPLE INC", "%APPLE INC%", 50, 1000, 13000],
+      "budget": 780000,
+      "rows_in": 362593,
+      "d1_today_max_rows_read": 2000000,
+      "require_rows": [{ "k": "r", "min": 1 }],
+      "note": "b: the shipped EXPOSURE_STOCK_SQL as committed, every series' newest served month (Σ 362,593 rows). First rung of exposure-stock in the ledger: projection = budget 780,000 ≥ the computed bound 771,186 (Control C-1). Runs only while d1-today < 2,000,000; stops after the call if rows_read > 1,560,000 or no hit row"
+    }
+  ]
+}
