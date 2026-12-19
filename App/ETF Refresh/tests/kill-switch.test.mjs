@@ -4,6 +4,10 @@
 // unmeasured). Off = HTTP 503 { unavailable: true, reason: 'temporarily unavailable' } with the route's existing fields
 // (empty), before any D1 call, cache read or meter touch: env.DB and caches.default here throw on ANY access. Each
 // switch is independent: turning one on leaves the other three off (the flip-off rollback of runbook v5 is `off`).
+// MA-DEC-EXP.SWITCHON (DML-1219-5/-7): Exposure is now ON for stock search (measured, MEASURE.E1D) and its country search
+// is on its OWN switch, EXPOSURE_COUNTRY_ENABLED, shipped OFF (unmeasured, D1TOOL.CTRY). The reason for each change here:
+// SHIPPED_ON gains EXPOSURE_ENABLED; a country request (no ?stock=, a non-empty ?country=) is 503 with zero touches while
+// the stock search answers; EXPOSURE_ENABLED off still refuses everything on the route, country included.
 //   node --test --no-warnings "App/ETF Refresh/tests/kill-switch.test.mjs"   (PROXY_SRC=<another index.js> checks that copy)
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,16 +32,21 @@ const ROUTES = {
   OVERLAP_ENABLED: ['/api/etf-overlap?a=BND&b=AGG', '/api/etf-overlap?a=BND&b=AGG&meta=fc', '/api/etf-overlap?a=BND', '/api/etf-overlap?a=X&b=X'],
   COMPARE_ENABLED: ['/api/etf-compare?symbols=BND,AGG', '/api/etf-compare?symbols=BND,AGG,MBB&meta=fc', '/api/etf-compare?symbols=BND'],
   EXPOSURE_ENABLED: ['/api/etf-exposure?stock=NVIDIA', '/api/etf-exposure?country=US&meta=fc', '/api/etf-exposure?stock=%25', '/api/etf-exposure'],
+  EXPOSURE_COUNTRY_ENABLED: ['/api/etf-exposure?country=US&meta=fc', '/api/etf-exposure?country=us', '/api/etf-exposure?country=%20GB%20',
+    '/api/etf-exposure?country=ZZZ', '/api/etf-exposure?stock=&country=DE', '/api/etf-exposure?stock=%20%20&country=DE&limit=5'],
 };
 const SHAPE = {
   CHANGES_ENABLED: ['ticker', 'name', 'current_month', 'previous_month', 'new_positions', 'exited_positions', 'weight_changes', 'error', 'unavailable', 'reason'],
   OVERLAP_ENABLED: ['overlap_pct', 'shared_count', 'total_weight_a', 'total_weight_b', 'shared_holdings', 'country_overlap', 'error', 'unavailable', 'reason'],
   COMPARE_ENABLED: ['symbols', 'etfs', 'overlap_scores', 'error', 'unavailable', 'reason'],
   EXPOSURE_ENABLED: ['ok', 'error', 'unavailable', 'reason'],
+  EXPOSURE_COUNTRY_ENABLED: ['ok', 'error', 'unavailable', 'reason'],
 };
+// A switch that works only inside another (the country search lives on the Exposure route).
+const REQUIRES = { EXPOSURE_COUNTRY_ENABLED: ['EXPOSURE_ENABLED'] };
 
-const SHIPPED_ON = ['CHANGES_ENABLED', 'OVERLAP_ENABLED', 'COMPARE_ENABLED'];
-test('the shipped source: Changes, Overlap and Compare on; Exposure off (release default, DML-1218-7)', () => {
+const SHIPPED_ON = ['CHANGES_ENABLED', 'OVERLAP_ENABLED', 'COMPARE_ENABLED', 'EXPOSURE_ENABLED'];
+test('the shipped source: Changes, Overlap, Compare and Exposure on; Exposure country off (release default, DML-1219-5/-7)', () => {
   for (const s of SWITCHES) assert.match(TEXT, new RegExp(`^const ${s} = ${SHIPPED_ON.includes(s)};`, 'm'), s);
 });
 
@@ -72,10 +81,10 @@ test('off: every call is 503 unavailable with the route\'s fields, no-store, COR
   await assertOff(worker, ROUTES);
 });
 
-test('shipped as is: Exposure is off with 0 D1 calls; Changes, Overlap and Compare read D1', async () => {
+test('shipped as is: Exposure country is off with 0 D1 calls; Changes, Overlap, Compare and Exposure stock read D1', async () => {
   const { worker, flipped } = await loadProxy(SRC, { on: [] });
   assert.deepEqual(flipped, []);
-  await assertOff(worker, { EXPOSURE_ENABLED: ROUTES.EXPOSURE_ENABLED });
+  await assertOff(worker, { EXPOSURE_COUNTRY_ENABLED: ROUTES.EXPOSURE_COUNTRY_ENABLED });
   const db = buildFixture(':memory:', { scale: 0.01 });
   for (const sw of SHIPPED_ON) {
     const calls = [];
@@ -86,15 +95,16 @@ test('shipped as is: Exposure is off with 0 D1 calls; Changes, Overlap and Compa
   }
 });
 
-test('each switch is independent: one on → that route reads D1, the other three stay off with no D1 call', async () => {
+test('each switch is independent: one on (with the switch it lives in) → that route reads D1, the others stay off with no D1 call', async () => {
   const db = buildFixture(':memory:', { scale: 0.01 });
   for (const sw of SWITCHES) {
-    const { worker } = await loadProxy(SRC, { on: [sw], off: SWITCHES.filter((x) => x !== sw) });
+    const onSet = [sw, ...(REQUIRES[sw] || [])];
+    const { worker } = await loadProxy(SRC, { on: onSet, off: SWITCHES.filter((x) => !onSet.includes(x)) });
     for (const [other, paths] of Object.entries(ROUTES)) {
       const calls = [];
       globalThis.caches = undefined;
       const res = await worker.fetch(new Request(`https://proxy.test${paths[0]}`), { DB: d1(db, calls) }, { waitUntil() {} });
-      if (other === sw) {
+      if (onSet.includes(other)) {
         assert.notEqual(res.status, 503, `${paths[0]} on`);
         assert.ok(calls.length > 0, `${paths[0]} on reads D1`);
       } else {
@@ -105,10 +115,44 @@ test('each switch is independent: one on → that route reads D1, the other thre
   }
 });
 
-test('other routes are not switched: /api/etf-holdings-stored still answers with all four off', async () => {
+test('other routes are not switched: /api/etf-holdings-stored still answers with every switch off', async () => {
   const { worker } = await loadProxy(SRC, { on: [], off: SWITCHES });
   const calls = [];
   const res = await worker.fetch(new Request('https://proxy.test/api/etf-holdings-stored?symbol=SML'), { DB: d1(buildFixture(':memory:', { only: ['SML'] }), calls) }, { waitUntil() {} });
   assert.equal(res.status, 200);
+  assert.ok(calls.length > 0);
+});
+
+// MA-DEC-EXP.SWITCHON: the country switch does not touch the stock search, and the Exposure switch still covers it.
+test('EXP.SWITCHON shipped: a stock request answers (also with a ?country= beside it), a country request is 503 with zero touches', async () => {
+  const { worker } = await loadProxy(SRC, { on: [] });
+  const db = buildFixture(':memory:', { scale: 0.01 });
+  for (const p of ['/api/etf-exposure?stock=NVIDIA', '/api/etf-exposure?stock=APPLE&meta=fc', '/api/etf-exposure?stock=AAPL&country=US']) {
+    const calls = [];
+    globalThis.caches = undefined;
+    const res = await worker.fetch(new Request(`https://proxy.test${p}`), { DB: d1(db, calls) }, { waitUntil() {} });
+    assert.equal(res.status, 200, p);
+    const body = await res.json();
+    assert.equal(body.search_type, 'stock', p);
+    assert.equal(body.unavailable, undefined, p);
+    assert.ok(calls.length > 0, `${p}: the stock search reads D1`);
+  }
+  await assertOff(worker, { EXPOSURE_COUNTRY_ENABLED: ROUTES.EXPOSURE_COUNTRY_ENABLED });
+});
+
+test('EXP.SWITCHON: Exposure off refuses the whole route even with the country switch on (the flip-off rollback still covers country)', async () => {
+  const { worker, flipped } = await loadProxy(SRC, { on: ['EXPOSURE_COUNTRY_ENABLED'], off: ['EXPOSURE_ENABLED'] });
+  assert.deepEqual(flipped.sort(), ['EXPOSURE_COUNTRY_ENABLED', 'EXPOSURE_ENABLED']);
+  await assertOff(worker, { EXPOSURE_ENABLED: ROUTES.EXPOSURE_ENABLED, EXPOSURE_COUNTRY_ENABLED: ROUTES.EXPOSURE_COUNTRY_ENABLED });
+});
+
+test('EXP.SWITCHON: with the country switch turned on, a country request reads D1 and answers', async () => {
+  const { worker } = await loadProxy(SRC, { on: ['EXPOSURE_COUNTRY_ENABLED'] });
+  const db = buildFixture(':memory:', { scale: 0.01 });
+  const calls = [];
+  globalThis.caches = undefined;
+  const res = await worker.fetch(new Request('https://proxy.test/api/etf-exposure?country=US'), { DB: d1(db, calls) }, { waitUntil() {} });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).search_type, 'country');
   assert.ok(calls.length > 0);
 });

@@ -23,10 +23,16 @@ const PFETCH_ALLOWED_HOSTS = ['feeds.finance.yahoo.com', 'query2.finance.yahoo.c
 // MA-DEC-DIFF.SWITCHON (DML-1218-7): Changes, Overlap and Compare are ON — measured on D1 by MA-DEC-DIFF.MEASURE (v8),
 // within DIFF_MAX_ROWS = 700 holdings per fund-month; a larger month answers too_large. Exposure stays OFF until its own
 // measurement (DML-1215-6: anything not proven by Mon 28 Dec ships off).
+// MA-DEC-EXP.SWITCHON (DML-1219-5/-7): Exposure STOCK search is ON — measured on D1 by MA-DEC-DIFF.MEASURE.E1D (§4: a
+// full search read 248,515 rows; computed bound 771,186), reserve EXPOSURE_CLAIM_RESERVE = 780,000. Exposure COUNTRY
+// search was not measured (MA-DEC-D1TOOL.CTRY §2/§4) and stays OFF on its own switch: a ?country= request (no ?stock=)
+// answers the same 503 before any D1 call, cache read or meter touch; ?stock= is unaffected. It is turned on only by a
+// later reviewed build, after measurement.
 const CHANGES_ENABLED = true;     // /api/etf-changes
 const OVERLAP_ENABLED = true;     // /api/etf-overlap
 const COMPARE_ENABLED = true;     // /api/etf-compare
-const EXPOSURE_ENABLED = false;   // /api/etf-exposure — off (unmeasured)
+const EXPOSURE_ENABLED = true;    // /api/etf-exposure — on (stock measured; country gated below)
+const EXPOSURE_COUNTRY_ENABLED = false;   // /api/etf-exposure?country= — off (unmeasured)
 const ROUTE_UNAVAILABLE_REASON = 'temporarily unavailable';
 function routeUnavailable(corsHeaders, shape) {
   return new Response(JSON.stringify({ ...shape, unavailable: true, reason: ROUTE_UNAVAILABLE_REASON }), {
@@ -81,8 +87,11 @@ const DIFF_MAX_ROWS = 700;
 // the route answers too_large with a plain reason.
 // DIFF_MAX_PAIRS — MA-DEC-DIFF.SWITCHON: 1,400 = 2 × DIFF_MAX_ROWS (two full months matched one to one). It still refuses
 // EEM-type fan-out (MEASURE v7stop §5: one CUSIP on 917 × 929 rows ≈ 850,000 pairs). The worst-case call above counts
-// rows_in only; the pairs cap bounds the temp rows a matched month can add (≤ 1,401 before the gate fails).
-const DIFF_MAX_PAIRS = 1400;
+// rows_in only; the pairs cap bounds the temp rows a matched month can add (≤ cap + 1 before the gate fails).
+// MA-DEC-EXP.SWITCHON (DML-1219-5): 2,000 — IVV measured 1,260 pairs against 1,400 (MEASURE.EXPO §3), so 2,000 leaves it
+// room to grow; SWITCHON.REVIEW F-1: even 2,800 costs about 41k rows per call. Still refuses EEM-type fan-out. The cache
+// key carries this cap (diffCacheKey: r<rows>p<pairs>), so no cache-generation change is needed.
+const DIFF_MAX_PAIRS = 2000;
 const DIFF_COLS = 'id, security_name, cusip, security_ticker, weight_pct, position_value, asset_cat, issuer_country';
 const diffMonth = (name, series, month, limit) =>
   `${name} AS MATERIALIZED (SELECT ${DIFF_COLS} FROM fund_holdings_monthly WHERE series_id = ${series} AND report_month = ${month} LIMIT ${limit})`;
@@ -448,9 +457,13 @@ const EXPOSURE_CACHE_GEN = 'x4';   // x4: MA-DEC-DIFF.BUILD (tcn materialised + 
 // Sundays, unmeasured). Account-wide D1 hard limit is 5M rows read/day; this meter counts uncached exposure searches only.
 const EXPOSURE_DAILY_ROWS_BUDGET_MON_SAT = 2500000;
 const EXPOSURE_DAILY_ROWS_BUDGET_SUN = 1000000;
-const EXPOSURE_CLAIM_RESERVE = 750000;        // ≥ the broad-term worst case (≈ 0.72M rows read); also the no-meta fallback
+// MA-DEC-EXP.SWITCHON (DML-1219-5): 780,000 ≥ the computed bound 771,186 of a full stock search (MA-DEC-DIFF.MEASURE.E1D
+// §4; measured 248,515 rows read on D1). Also the no-meta / failed-compute charge. Admission (EXPOSURE_CLAIM_SQL, ?6 =
+// budget) is committed + every standing claim < budget; the new claim's reserve is not added, so 780,000 ≤ both budgets
+// is not required for admission, and the day's total stays ≤ budget + one reserve.
+const EXPOSURE_CLAIM_RESERVE = 780000;
 // MA-DEC-DIFF.SWITCHON W-3 (HARDEN.REVIEW §8 C): the exposure meter gets the diff meter's call cap and minimum charge, so
-// its writes are bounded by 2 × cap + 1 = 501 a day, not by budget ÷ the cheapest call (unmeasured). Exposure is off.
+// its writes are bounded by 2 × cap + 1 = 501 a day, not by budget ÷ the cheapest call (unmeasured).
 const EXPOSURE_DAILY_CALL_CAP = DIFF_DAILY_CALL_CAP;   // 250 uncached exposure searches per UTC day
 const EXPOSURE_MIN_CHARGE = DIFF_MIN_CHARGE;           // 2,000 rows charged at least per uncached search
 const EXPOSURE_CLAIM_TTL_MS = 120000;         // longer than any compute; an unreconciled claim is charged after this (S-3)
@@ -1408,6 +1421,11 @@ export default {
 
       if (url.pathname === '/api/etf-exposure') {
         if (!EXPOSURE_ENABLED) {  // MA-DEC-DIFF.BUILD kill switch: no D1 call, no cache read, no meter touch
+          return routeUnavailable(corsHeaders, { ok: false, error: ROUTE_UNAVAILABLE_REASON });
+        }
+        // MA-DEC-EXP.SWITCHON: country search on its own switch — same 503, no D1 call, no cache read, no meter touch.
+        // A country request is one exposureParams would treat as country: no ?stock= term and a non-empty ?country=.
+        if (!EXPOSURE_COUNTRY_ENABLED && !(params.get('stock') || '').trim() && (params.get('country') || '').trim()) {
           return routeUnavailable(corsHeaders, { ok: false, error: ROUTE_UNAVAILABLE_REASON });
         }
         return await handleEtfExposure(env, params, corsHeaders, ctx);  // MA-DEC-ETF.EXPOSURE (await: errors → the 500 below)

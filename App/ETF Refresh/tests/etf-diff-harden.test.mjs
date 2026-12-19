@@ -22,7 +22,9 @@ const { worker, internals: I } = await loadProxy(SRC, { expose: ['CHANGES_SQL', 
 const oldWorker = (await import(pathToFileURL(path.join(HERE, 'fixtures/etf-changes/index-1d58e8f.js')).href)).default;
 
 // As shipped by MA-DEC-DIFF.SWITCHON (measured, MEASURE v8; were 100,000 / 20,000 / 40,000 placeholders).
-const BUDGET = 500000, RESERVE = 165000, CALL_CAP = 250, MIN = 2000, ROWS_CAP = 700, PAIRS_CAP = 1400;
+// MA-DEC-EXP.SWITCHON (DML-1219-5): PAIRS_CAP 1,400 → 2,000 (IVV measured 1,260 pairs, MEASURE.EXPO §3); the S-4 fan-out
+// fixture below is re-shaped to sit at 2,000 and 2,001 pairs, and the cap in each reason and cache key follows.
+const BUDGET = 500000, RESERVE = 165000, CALL_CAP = 250, MIN = 2000, ROWS_CAP = 700, PAIRS_CAP = 2000;
 const HEAVY = /\bWITH (cur|ha|h) AS MATERIALIZED\b/;
 const METER = /holdings_pipeline_state/;
 
@@ -65,9 +67,9 @@ async function atTime(iso, fn) { const real = Date.now; const t = Date.parse(iso
 async function noCache(fn) { globalThis.caches = undefined; try { return await fn(); } finally { globalThis.caches = cacheOn; } }
 
 // ── S-4 fixture: |pairs| = count_x × count_y on one repeated NULL-CUSIP name (derivative / cash lines), months far under
-// DIFF_MAX_ROWS. SWITCHON (cap 1,400, not a square): P0 has 40 'DERIV' rows in 2026-05 and 35 in 2026-06, so Changes
-// pairs 35 × 40 = 1,400 (= the cap). P1: the same + one CUSIP row in both months = 1,401 (cap + 1). P2: 40 'DERIV' rows
-// + that CUSIP in 2026-06: P0 vs P2 = 35 × 40 = 1,400, P1 vs P2 = 1,401, P0 vs P1 = 35 × 35 = 1,225.
+// DIFF_MAX_ROWS. EXP.SWITCHON (cap 2,000, not a square): P0 has 50 'DERIV' rows in 2026-05 and 40 in 2026-06, so Changes
+// pairs 40 × 50 = 2,000 (= the cap). P1: the same + one CUSIP row in both months = 2,001 (cap + 1). P2: 50 'DERIV' rows
+// + that CUSIP in 2026-06: P0 vs P2 = 40 × 50 = 2,000, P1 vs P2 = 2,001, P0 vs P1 = 40 × 40 = 1,600.
 function fanDb() {
   const db = buildFixture(':memory:', { only: [] });
   const master = db.prepare(`INSERT INTO etf_master (ticker, name, series_id) VALUES (?, ?, ?)`);
@@ -82,9 +84,9 @@ function fanDb() {
       snap.run(s, m, t, k + (extraCusip ? 1 : 0), `${m}-28`);
     }
   };
-  fund('P0', 'SP0000000', [['2026-05', 40], ['2026-06', 35]], false);
-  fund('P1', 'SP0000001', [['2026-05', 40], ['2026-06', 35]], true);
-  fund('P2', 'SP0000002', [['2026-06', 40]], true);
+  fund('P0', 'SP0000000', [['2026-05', 50], ['2026-06', 40]], false);
+  fund('P1', 'SP0000001', [['2026-05', 50], ['2026-06', 40]], true);
+  fund('P2', 'SP0000002', [['2026-06', 50]], true);
   return db;
 }
 const FAN = fanDb();
@@ -118,7 +120,7 @@ test('S-4 at cap + 1: nothing is compared; too_large with a plain reason, pairs_
   assert.equal(r.res.status, 200);
   assert.equal(r.body.too_large, true);
   assert.equal(r.body.pairs_limit, PAIRS_CAP);
-  assert.equal(r.body.reason, 'P1 has too many matching holdings (more than 1,400 pairs) — too many to compare here.');
+  assert.equal(r.body.reason, 'P1 has too many matching holdings (more than 2,000 pairs) — too many to compare here.');
   assert.deepEqual([r.body.new_positions, r.body.exited_positions, r.body.weight_changes], [[], [], []]);
   assert.equal(r.body.current_month, '2026-06');
   const diff = r.calls.find((c) => HEAVY.test(c.sql));
@@ -127,19 +129,19 @@ test('S-4 at cap + 1: nothing is compared; too_large with a plain reason, pairs_
   r = await get(worker, '/api/etf-overlap?a=P1&b=P2', envWith(FAN));
   assert.equal(r.body.too_large, true);
   assert.equal(r.body.error, r.body.reason, 'the live November page shows data.error');
-  assert.equal(r.body.reason, 'P1 and P2 have too many matching holdings (more than 1,400 pairs) — too many to compare here.');
+  assert.equal(r.body.reason, 'P1 and P2 have too many matching holdings (more than 2,000 pairs) — too many to compare here.');
   assert.deepEqual([r.body.shared_holdings, r.body.country_overlap, r.body.overlap_pct, r.body.total_weight_a, r.body.total_weight_b], [[], [], 0, 0, 0]);
 
   r = await get(worker, '/api/etf-compare?symbols=P1,P2', envWith(FAN));
   assert.equal(r.body.too_large, true);
   assert.equal(r.body.pairs_limit, PAIRS_CAP);
-  assert.match(r.body.reason, /^P1 and P2 have too many matching holdings \(more than 1,400 pairs\)/);
+  assert.match(r.body.reason, /^P1 and P2 have too many matching holdings \(more than 2,000 pairs\)/);
   assert.deepEqual(r.body.overlap_scores, [], 'the pair is not scored');
   assert.equal(r.body.etfs.length, 2, 'fund columns are still answered');
   // P0,P1,P2: P0–P2 at the cap is scored, P1–P2 over it is not, and the call carries the reason.
   r = await get(worker, '/api/etf-compare?symbols=P0,P1,P2', envWith(FAN));
   assert.equal(r.body.too_large, true);
-  assert.deepEqual(r.body.overlap_scores.map((o) => `${o.ticker_a}-${o.ticker_b}`), ['P0-P1', 'P0-P2'], 'P0–P1 (1,225) and P0–P2 (1,400) scored; P1–P2 (1,401) not');
+  assert.deepEqual(r.body.overlap_scores.map((o) => `${o.ticker_a}-${o.ticker_b}`), ['P0-P1', 'P0-P2'], 'P0–P1 (1,600) and P0–P2 (2,000) scored; P1–P2 (2,001) not');
   assert.match(r.body.reason, /^P1 and P2 have too many matching holdings/);
 });
 
@@ -173,18 +175,18 @@ test('S-5 too_large (pairs and month) is cached: the repeat is a hit, never char
     assert.ok(!b.calls.some((x) => HEAVY.test(x.sql) || METER.test(x.sql)), `${p}: no compute, no meter`);
     assert.equal(meterRow(db).c, c, `${p}: a hit is never charged`);
   }
-  assert.ok([...store.keys()].every((k) => k.startsWith('https://meridian-cache/etf-diff/d3/r700p1400/')), [...store.keys()].join(' '));
+  assert.ok([...store.keys()].every((k) => k.startsWith('https://meridian-cache/etf-diff/d3/r700p2000/')), [...store.keys()].join(' '));
   // A build with another cap has other keys: the cached too_large is not served by it.
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'harden-cap-'));
   const alt = path.join(tmp, 'index.js');
   const text = fs.readFileSync(SRC, 'utf8');
-  assert.match(text, /^const DIFF_MAX_PAIRS = 1400;/m);
-  fs.writeFileSync(alt, text.replace(/^const DIFF_MAX_PAIRS = 1400;/m, 'const DIFF_MAX_PAIRS = 1500;'));
+  assert.match(text, /^const DIFF_MAX_PAIRS = 2000;/m);
+  fs.writeFileSync(alt, text.replace(/^const DIFF_MAX_PAIRS = 2000;/m, 'const DIFF_MAX_PAIRS = 2100;'));
   const { worker: w2 } = await loadProxy(alt);
   const r = await get(w2, '/api/etf-changes?symbol=P1', envWith(FAN));
-  assert.equal(r.res.headers.get('x-diff-cache'), 'miss', 'cap 1,500: a new key');
+  assert.equal(r.res.headers.get('x-diff-cache'), 'miss', 'cap 2,100: a new key');
   assert.equal(r.body.too_large, undefined, 'and under that cap P1 is compared');
-  assert.ok([...store.keys()].some((k) => k.includes('/r700p1500/')));
+  assert.ok([...store.keys()].some((k) => k.includes('/r700p2100/')));
   fs.rmSync(tmp, { recursive: true });
 });
 

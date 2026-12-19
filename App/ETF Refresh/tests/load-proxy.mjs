@@ -10,7 +10,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const SWITCHES = ['CHANGES_ENABLED', 'OVERLAP_ENABLED', 'COMPARE_ENABLED', 'EXPOSURE_ENABLED'];
+// MA-DEC-EXP.SWITCHON: EXPOSURE_COUNTRY_ENABLED added — Exposure's country search is on its own switch (shipped off,
+// unmeasured), inside EXPOSURE_ENABLED (shipped on). The feature suites turn it on with the rest, as before.
+export const SWITCHES = ['CHANGES_ENABLED', 'OVERLAP_ENABLED', 'COMPARE_ENABLED', 'EXPOSURE_ENABLED', 'EXPOSURE_COUNTRY_ENABLED'];
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ma-proxy-'));
 let seq = 0;
 

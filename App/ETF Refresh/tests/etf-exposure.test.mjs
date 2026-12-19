@@ -42,6 +42,10 @@ const meterRow = (db, key) => { const r = db.prepare(`SELECT value FROM holdings
 const meter = (db, key) => { const v = meterRow(db, key); return v ? v.c : null; };
 const setMeter = (db, key, v, f = {}, n = 0) => db.prepare(`INSERT OR REPLACE INTO holdings_pipeline_state (key, value) VALUES (?, ?)`).run(key, JSON.stringify({ c: v, n, f }));
 const MIN_CHARGE = 2000, CALL_CAP = 250;   // W-3: EXPOSURE_MIN_CHARGE, EXPOSURE_DAILY_CALL_CAP (= the diff meter's)
+// MA-DEC-EXP.SWITCHON (DML-1219-5): EXPOSURE_CLAIM_RESERVE 750,000 → 780,000 (≥ the computed full-search bound 771,186,
+// MEASURE.E1D §4). Every check below that used the shipped reserve now uses RESERVE; stored claim values set by a test
+// (qother, qdead) are data, not the constant, and are unchanged.
+const RESERVE = 780000;
 const budgetToday = () => (new Date().getUTCDay() === 0 ? 1000000 : 2500000);
 function failing(db, re, calls = []) {
   const real = d1(db, calls);
@@ -145,7 +149,7 @@ test('TTL: results 12 h; empty results and no-data 404 5 min; 400s and errors ne
   const half = makeDb();
   r = await get(null, '/api/etf-exposure?stock=NVIDIA', { env: { DB: failing(half, /fund_snapshot_monthly/) } });
   assert.equal(r.res.status, 500);
-  assert.equal(meter(half, todayKey()), 750000, 'a failed compute keeps the reserve');
+  assert.equal(meter(half, todayKey()), RESERVE, 'a failed compute keeps the reserve');
   assert.deepEqual(meterRow(half, todayKey()).f, {}, 'and its claim is gone');
   assert.equal(store.size, 0, 'neither the 400, the 503 nor the 500 was cached');
 });
@@ -349,7 +353,7 @@ test('meter: under budget, claim then reconcile to meta.rows_read; one row per d
   });
 });
 
-test('meter: meta.rows_read absent → the reserve (750,000) is kept', async () => {
+test('meter: meta.rows_read absent → the reserve (780,000) is kept', async () => {
   store.clear();
   const db = makeDb();
   const calls = [];
@@ -361,7 +365,7 @@ test('meter: meta.rows_read absent → the reserve (750,000) is kept', async () 
   } };
   const r = await get(null, '/api/etf-exposure?stock=AAPL', { env: { DB: noMeta } });
   assert.equal(r.res.status, 200);
-  assert.equal(meter(db, todayKey()), 750000);
+  assert.equal(meter(db, todayKey()), RESERVE);
 });
 
 test('meter: reconcile below and above the reserve commits the actual rows (negative and positive adjustment)', async () => {
@@ -374,7 +378,7 @@ test('meter: reconcile below and above the reserve commits the actual rows (nega
       const r = await get(null, '/api/etf-exposure?stock=NVIDIA', { env: envWith(db, { rows: actual, gate: async () => { during = meterRow(db, todayKey()); } }) });
       assert.equal(r.res.status, 200);
       assert.equal(during.c, 1000000, 'committed unchanged while computing');
-      assert.deepEqual(Object.values(during.f).map((x) => x[0]), [750000], 'one live claim of the reserve');
+      assert.deepEqual(Object.values(during.f).map((x) => x[0]), [RESERVE], 'one live claim of the reserve');
       assert.equal(Object.values(during.f)[0][1], Date.parse(MON) + 120000, 'expires 120 s after the claim');
       assert.deepEqual(meterRow(db, todayKey()), { c: 1000000 + actual, n: 1, f: {} });
       assert.equal(r.res.headers.get('x-exposure-budget'), `${1000000 + actual}/2500000`);
@@ -494,10 +498,10 @@ test('concurrency: the review\'s 10 parallel broad misses (720k each) from 1,499
   const db = makeDb();
   await atTime(MON, async () => {
     const r = await burst(db, 10, 720000, 1499999);
-    assert.equal(r.statuses.filter((s) => s === 200).length, 2, '⌈(2.5M − 1,499,999) / 750k⌉ = 2');
+    assert.equal(r.statuses.filter((s) => s === 200).length, 2, '⌈(2.5M − 1,499,999) / 780k⌉ = 2');
     assert.deepEqual(r.errors.filter(Boolean), Array(8).fill('busy'), 'refused while claims were in flight → busy');
     assert.equal(r.end, 1499999 + 2 * 720000, '2,939,999 (1e966fe: 8,699,999)');
-    assert.ok(r.end <= 2500000 + 750000);
+    assert.ok(r.end <= 2500000 + RESERVE);
     assert.deepEqual(meterRow(db, todayKey()).f, {}, 'all claims reconciled');
     const after = await get(db, '/api/etf-exposure?stock=AFTERBURST');
     assert.equal(body(after).error, 'exhausted', 'once reconciled over budget → exhausted');
@@ -510,11 +514,11 @@ test('concurrency: admitted ≤ ⌈(budget − committed)/reserve⌉ and total �
       store.clear();
       const db = makeDb();
       await atTime(MON, async () => {
-        const r = await burst(db, n, 750000, start);
+        const r = await burst(db, n, RESERVE, start);
         const admitted = r.statuses.filter((s) => s === 200).length;
-        const bound = Math.max(0, Math.ceil((2500000 - start) / 750000));
+        const bound = Math.max(0, Math.ceil((2500000 - start) / RESERVE));
         assert.equal(admitted, Math.min(n, bound), `N=${n} start=${start}`);
-        assert.ok(r.end <= Math.max(start, 2500000 + 750000), `N=${n} start=${start}: end ${r.end}`);
+        assert.ok(r.end <= Math.max(start, 2500000 + RESERVE), `N=${n} start=${start}: end ${r.end}`);
         assert.ok(r.statuses.every((s) => s === 200 || s === 503));
       });
     }
@@ -525,12 +529,12 @@ test('concurrency: admitted ≤ ⌈(budget − committed)/reserve⌉ and total �
   store.clear();
   const db = makeDb();
   await atTime(MON, async () => {
-    const env = envWith(db, { rows: () => Math.floor(rnd() * 750001), gate: () => new Promise((r) => setTimeout(r, Math.floor(rnd() * 5))) });
+    const env = envWith(db, { rows: () => Math.floor(rnd() * (RESERVE + 1)), gate: () => new Promise((r) => setTimeout(r, Math.floor(rnd() * 5))) });
     let admitted = 0;
     for (let w = 0; w < 3; w++) {
       const rs = await Promise.all(Array.from({ length: 20 }, (_, i) => get(null, `/api/etf-exposure?stock=WAVE${w}X${i}`, { env })));
       admitted += rs.filter((r) => r.res.status === 200).length;
-      assert.ok(meter(db, todayKey()) <= 2500000 + 750000, `wave ${w}: ${meter(db, todayKey())}`);
+      assert.ok(meter(db, todayKey()) <= 2500000 + RESERVE, `wave ${w}: ${meter(db, todayKey())}`);
     }
     assert.ok(admitted >= 4, `admitted ${admitted}`);
     assert.deepEqual(meterRow(db, todayKey()).f, {});
@@ -578,11 +582,11 @@ test('S-3 a crashed compute is charged: the claim of a compute that never return
   await atTime(new Date(T + 130000).toISOString(), async () => {
     assert.equal((await get(null, '/api/etf-exposure?stock=LATER', { env: envWith(db, { rows: 10 }) })).res.status, 200);
   });
-  assert.deepEqual(meterRow(db, 'exposure_meter_2026-12-07'), { c: 1000000 + 750000 + MIN_CHARGE, n: 2, f: {} });
+  assert.deepEqual(meterRow(db, 'exposure_meter_2026-12-07'), { c: 1000000 + RESERVE + MIN_CHARGE, n: 2, f: {} });
 });
 
 test('S-3 a late reconcile of a charged claim adds only the rows above its reserve (no double charge)', async () => {
-  for (const [actual, add] of [[100000, 0], [900000, 150000]]) {
+  for (const [actual, add] of [[100000, 0], [900000, 900000 - RESERVE]]) {
     store.clear();
     const db = makeDb();
     const T = Date.parse(MON);
@@ -597,10 +601,10 @@ test('S-3 a late reconcile of a charged claim adds only the rows above its reser
     await atTime(new Date(T + 121000).toISOString(), async () => {
       assert.equal((await get(null, '/api/etf-exposure?stock=OTHER', { env: envWith(db, { rows: 5 }) })).res.status, 200);
     });
-    assert.deepEqual(meterRow(db, 'exposure_meter_2026-12-07'), { c: 750000 + MIN_CHARGE, n: 2, f: {} }, 'the expired claim was charged its reserve');
+    assert.deepEqual(meterRow(db, 'exposure_meter_2026-12-07'), { c: RESERVE + MIN_CHARGE, n: 2, f: {} }, 'the expired claim was charged its reserve');
     release();
     assert.equal((await slow).res.status, 200);
-    assert.deepEqual(meterRow(db, 'exposure_meter_2026-12-07'), { c: 750000 + MIN_CHARGE + add, n: 2, f: {} }, `actual ${actual}: adds ${add}`);
+    assert.deepEqual(meterRow(db, 'exposure_meter_2026-12-07'), { c: RESERVE + MIN_CHARGE + add, n: 2, f: {} }, `actual ${actual}: adds ${add}`);
   }
 });
 
@@ -800,7 +804,7 @@ test('W-3 exposure call cap: the 250th uncached search of the UTC day is admitte
     assert.deepEqual(body(r), { ok: false, error: 'exhausted', resumesAt: '2026-12-08T00:00:00.000Z' });
     assert.ok(!r.calls.some((c) => c.sql.includes('hit AS MATERIALIZED')), 'nothing computed');
     assert.equal(totalChanges(db), before, 'a refusal writes 0 rows');
-    assert.ok(meterRow(db, todayKey()).c + 750000 < 2500000, 'refused by the call cap, not by rows');
+    assert.ok(meterRow(db, todayKey()).c + RESERVE < 2500000, 'refused by the call cap, not by rows');
   });
 });
 
@@ -833,4 +837,71 @@ test('W-3 a meter value without an integer call count is malformed → fail clos
     assert.match(body(r).error, /^busy: exposure search is unavailable/);
     assert.ok(!r.calls.some((c) => c.sql.includes('hit AS MATERIALIZED')));
   });
+});
+
+// MA-DEC-EXP.SWITCHON (DML-1219-5) — reserve 780,000. The exposure admission rule (EXPOSURE_CLAIM_SQL, ?6 = the day's
+// budget) is: admit iff committed + every standing claim < budget. The new claim's own reserve is NOT added (unlike the
+// diff meter's S-2 bound, budget − reserve + 1), so no "reserve ≤ budget ÷ 2" rule applies and the first search of a day
+// is admitted on Sunday too (780,000 ≤ 1,000,000 is not needed for that, but holds). The day's total stays ≤ budget +
+// one reserve whenever each search reads ≤ the reserve (the computed bound 771,186 does).
+test('EXP.SWITCHON: the shipped reserve is 780,000, ≥ the computed bound 771,186 and ≤ both daily budgets', () => {
+  const text = fs.readFileSync(SRC, 'utf8');
+  assert.match(text, /^const EXPOSURE_CLAIM_RESERVE = 780000;/m);
+  assert.ok(RESERVE >= 771186 && RESERVE <= 1000000 && RESERVE <= 2500000);
+});
+
+test('EXP.SWITCHON reserve boundaries: committed budget − 1 is admitted (claim = 780,000), committed = budget is exhausted — Sunday and Mon–Sat', async () => {
+  for (const [iso, budget] of [[SUN, 1000000], [SAT, 2500000], [MON, 2500000]]) {
+    for (const [start, want] of [[budget - 1, 200], [budget, 503]]) {
+      store.clear();
+      const db = makeDb();
+      await atTime(iso, async () => {
+        setMeter(db, todayKey(), start);
+        let during = null;
+        const r = await get(null, `/api/etf-exposure?stock=EDGE${start}`, { env: envWith(db, { rows: 248515, gate: async () => { during = meterRow(db, todayKey()); } }) });
+        assert.equal(r.res.status, want, `${iso} start ${start}`);
+        if (want === 200) {
+          assert.deepEqual(Object.values(during.f).map((x) => x[0]), [RESERVE], `${iso}: the claim holds the 780,000 reserve`);
+          assert.equal(meter(db, todayKey()), start + 248515, `${iso}: reconciled to the measured rows`);
+          assert.ok(meter(db, todayKey()) <= budget + RESERVE, `${iso}: ≤ budget + one reserve`);
+        } else {
+          assert.equal(body(r).error, 'exhausted', `${iso} start ${start}`);
+          assert.ok(!r.calls.some((c) => c.sql.includes('hit AS MATERIALIZED')), 'nothing computed');
+        }
+      });
+    }
+  }
+});
+
+test('EXP.SWITCHON in flight: a live 780,000 claim with 0 committed still admits a second search on Sunday (780,000 < 1,000,000); two live claims (1,560,000) → busy', async () => {
+  store.clear();
+  const db = makeDb();
+  await atTime(SUN, async () => {
+    const now = Date.now();
+    setMeter(db, todayKey(), 0, { qa: [RESERVE, now + 60000] });
+    assert.equal((await get(null, '/api/etf-exposure?stock=SECOND', { env: envWith(db, { rows: 248515 }) })).res.status, 200);
+    setMeter(db, todayKey(), 0, { qa: [RESERVE, now + 60000], qb: [RESERVE, now + 60000] });
+    const r = await get(db, '/api/etf-exposure?stock=THIRD');
+    assert.equal(r.res.status, 503);
+    assert.equal(body(r).error, 'busy');
+  });
+});
+
+test('EXP.SWITCHON arithmetic: one-at-a-time searches of the measured 248,515 rows — Sunday admits 5, Mon–Sat admits 11, then exhausted', async () => {
+  for (const [iso, budget, want] of [[SUN, 1000000, 5], [MON, 2500000, 11]]) {
+    store.clear();
+    const db = makeDb();
+    await atTime(iso, async () => {
+      let admitted = 0;
+      for (let i = 0; i < 20; i++) {
+        const r = await get(null, `/api/etf-exposure?stock=SEQ${i}`, { env: envWith(db, { rows: 248515 }) });
+        if (r.res.status !== 200) { assert.equal(body(r).error, 'exhausted'); break; }
+        admitted++;
+      }
+      assert.equal(admitted, want, iso);
+      assert.equal(admitted, Math.ceil(budget / 248515), `${iso}: admitted while committed < budget`);
+      assert.equal(meter(db, todayKey()), want * 248515);
+      assert.ok(meter(db, todayKey()) <= budget + RESERVE);
+    });
+  }
 });

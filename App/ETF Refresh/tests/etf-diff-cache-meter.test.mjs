@@ -3,6 +3,7 @@
 // charge 2,000, expired claims charged — the S-1…S-5 checks are in etf-diff-harden.test.mjs). MA-DEC-DIFF.SWITCHON: the
 // reserve is 165,000 (2 × the measured worst call 81,438, ≤ budget ÷ 2), caps 700 / 1,400 and cache generation d3 —
 // this suite follows those new values (was 100,000 placeholder, 20,000 / 40,000, d2).
+// MA-DEC-EXP.SWITCHON (DML-1219-5): the pairs cap is 2,000 (IVV measured 1,260 against 1,400) — the cap-scoped key follows.
 // Real src/index.js (switches flipped on by the loader)
 // over node:sqlite on the live index set, with an in-memory caches.default. No network, no D1.
 //   node --test --no-warnings "App/ETF Refresh/tests/etf-diff-cache-meter.test.mjs"
@@ -82,7 +83,7 @@ test('cache: miss computes and meters; the repeat is a hit — same bytes, no he
     assert.equal(b.res.headers.get('x-diff-budget'), null);
     assert.equal(meterRow(db).c, before, `${p}: a hit is never charged`);
   }
-  assert.ok([...store.keys()].every((k) => k.startsWith('https://meridian-cache/etf-diff/d3/r700p1400/')), 'generation- and cap-scoped keys (S-5)');
+  assert.ok([...store.keys()].every((k) => k.startsWith('https://meridian-cache/etf-diff/d3/r700p2000/')), 'generation- and cap-scoped keys (S-5)');
 });
 
 test('cache key: normalised symbols, request order, meta, and the resolved months', async () => {
