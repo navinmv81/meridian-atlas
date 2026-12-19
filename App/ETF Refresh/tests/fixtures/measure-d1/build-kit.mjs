@@ -136,6 +136,42 @@ SELECT COUNT(*) AS series,
        GROUP_CONCAT(CASE WHEN nh.holdings_count BETWEEN 450 AND 750 THEN COALESCE(tk.tickers, '?') || ' ' || nh.series_id || ' ' || nh.report_month || ' ' || nh.holdings_count END, ';') AS series_450_750
 FROM nh LEFT JOIN tk ON tk.series_id = nh.series_id`;
 
+// MA-DEC-D1TOOL.CTRY2 (a): the served-set check before the full country search — header rows only. nh is
+// size-distribution's nh CTE byte for byte: each series' newest SERVED header, the same set the shipped lm CTE serves
+// (same EXISTS probe on idx_holdings_status_series_month, same GROUP BY). It is read once (MATERIALIZED), next to one
+// plain count of every header row (the rows lm scans). One 'z' row: served series, Σ holdings_count of the served
+// headers (S), header rows (L's driver), newest served month, newest header month, served headers with no
+// holdings_count, Σ holdings_count of every header, and the change term
+//   delta = MAX(0, S − ?1) × ?3 + 2 × MAX(0, headers − ?2)
+// with ?1 the lower bound of S on 19 Dec, ?2 the header rows on 19 Dec, ?3 the reads per holdings row; then an 'ok' row
+// with the same columns only if no served header lacks a holdings_count and delta ≤ ?4 (the bound's slack). The plan
+// requires the 'ok' row, so a larger change stops the run after this call, before any holdings row is read.
+export const SERVED_SET_CHECK_SQL = `${NH_CTE.replace('WITH nh AS (', 'WITH nh AS MATERIALIZED (')}
+u AS (
+  SELECT 1 AS served, holdings_count, report_month FROM nh
+  UNION ALL
+  SELECT 0, holdings_count, report_month FROM fund_snapshot_monthly),
+z AS MATERIALIZED (
+  SELECT SUM(served) AS series,
+         SUM(CASE WHEN served = 1 THEN holdings_count END) AS sigma,
+         SUM(1 - served) AS headers,
+         MAX(CASE WHEN served = 1 THEN report_month END) AS max_served,
+         MAX(CASE WHEN served = 0 THEN report_month END) AS max_header,
+         SUM(CASE WHEN served = 1 AND holdings_count IS NULL THEN 1 ELSE 0 END) AS unknown,
+         SUM(CASE WHEN served = 0 THEN holdings_count END) AS sigma_all
+  FROM u),
+d AS (
+  SELECT series, sigma, headers, max_served, max_header, unknown, sigma_all,
+         MAX(0, sigma - ?1) * ?3 + 2 * MAX(0, headers - ?2) AS delta
+  FROM z)
+SELECT 'z' AS k, series AS c1, sigma AS c2, headers AS c3, max_served AS c4, max_header AS c5, unknown AS c6,
+       sigma_all AS c7, delta AS c8, ?4 AS c9
+FROM d
+UNION ALL
+SELECT 'ok', series, sigma, headers, max_served, max_header, unknown, sigma_all, delta, ?4
+FROM d
+WHERE unknown = 0 AND delta <= ?4`;
+
 // MA-DEC-D1TOOL.EXPO 1a: the pairs count of a shipped diff statement — its text up to and including the pairs CTE, byte
 // for byte (so the pairs set is built with exactly the shipped join semantics: '' CUSIP, zero weights, NULL names, the row
 // and pairs LIMITs), then ONE aggregate pass over that CTE instead of the route's output. Returns the count (never the
@@ -313,6 +349,8 @@ export async function buildKit() {
     // MA-DEC-D1TOOL.CTRY: /api/etf-exposure?country= (EXPOSURE_COUNTRY_SQL) and its one-series form
     'exposure-country': country,
     'exposure-country-one-series': countryOneSeries,
+    // MA-DEC-D1TOOL.CTRY2 (a): the served-set check before the full country search (header rows only)
+    'served-set-check': SERVED_SET_CHECK_SQL,
   };
   const ladder = rungs().map((r) => {
     const statement = r.step.endsWith('-h1-inlined') ? 'changes-h1-inlined' : r.step.endsWith('-h2-notin') ? 'changes-h2-notin' : r.statement;
@@ -413,6 +451,7 @@ function readme(statements, ladder) {
     'exposure-diag-name': 'E1D (1a): the same lm CTE, then that month\'s rows with name LIKE ?2 or CUSIP ?5 (≤ ?6, largest weight first), each with the shipped hit test for term ?3 / pattern ?4 and its etf_master match',
     'exposure-country': 'CTRY: /api/etf-exposure?country= (`EXPOSURE_COUNTRY_SQL`), bind (country, limit)',
     'exposure-country-one-series': 'CTRY: the country statement with `lm` limited to one series (`?3`) — the one-series rung before the full search',
+    'served-set-check': 'CTRY2 (a): header rows only — size-distribution\'s nh CTE (each series\' newest served header, the lm set) and a count of every header: `z` (served series, Σ served holdings_count, header rows, newest served / header month, served headers with no holdings_count, Σ every header\'s holdings_count, delta = MAX(0, Σ − ?1) × ?3 + 2 × MAX(0, headers − ?2), ?4); `ok`, the same, only if none lacks a holdings_count and delta ≤ ?4',
   };
   for (const n of Object.keys(statements)) L.push(`| \`statements/${n}.sql\` | ${what[n]} |`);
   L.push('', '## Step R — served months (header rows only)', '', '| Step | File | Fund | Status | Source |', '|---|---|---|---|---|');

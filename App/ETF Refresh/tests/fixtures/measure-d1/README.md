@@ -61,6 +61,7 @@ same without `.explain`; record `meta.rows_read` of each call.
 | `statements/exposure-diag-name.sql` | E1D (1a): the same lm CTE, then that month's rows with name LIKE ?2 or CUSIP ?5 (≤ ?6, largest weight first), each with the shipped hit test for term ?3 / pattern ?4 and its etf_master match |
 | `statements/exposure-country.sql` | CTRY: /api/etf-exposure?country= (`EXPOSURE_COUNTRY_SQL`), bind (country, limit) |
 | `statements/exposure-country-one-series.sql` | CTRY: the country statement with `lm` limited to one series (`?3`) — the one-series rung before the full search |
+| `statements/served-set-check.sql` | CTRY2 (a): header rows only — size-distribution's nh CTE (each series' newest served header, the lm set) and a count of every header: `z` (served series, Σ served holdings_count, header rows, newest served / header month, served headers with no holdings_count, Σ every header's holdings_count, delta = MAX(0, Σ − ?1) × ?3 + 2 × MAX(0, headers − ?2), ?4); `ok`, the same, only if none lacks a holdings_count and delta ≤ ?4 |
 
 ## Step R — served months (header rows only)
 

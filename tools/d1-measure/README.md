@@ -117,6 +117,16 @@ re-run guard, the day cap and every projection see every earlier run.
   **No full step:** Sat 19 Dec already has 250,594 rows in the tool's day total, and 250,594 + 780,000 > the 1,000,000 day
   cap, so the full search (budget 780,000) is left for another day (Control C-5). Worst case today 252,594. Dry-run it
   against `test/fixtures/ctry-ledger` (the real ledger and attempts after MEASURE.E1D, 60 lines, sha256 `020bf443…`).
+- `plans/ctry2.json` — runnable (MA-DEC-D1TOOL.CTRY2), for a fresh day (Mon 21 Dec): the Exposure country search for `US`,
+  each statement explained first. (a) `CT2-served` (`served-set-check`: size-distribution's nh CTE — the shipped lm set —
+  and a count of every header row; header rows only, budget 5,000) must return its `ok` row (`require_rows` ok ≥ 1): it
+  does only if delta = MAX(0, S − 231,771) × 1.0513 + 2 × MAX(0, headers − 744) ≤ 8,968 (S = Σ served holdings_count;
+  231,771 and 744 from R0, the 19 Dec state) and every served header has a holdings_count, which keeps the full step's
+  bound 3.0099 × (248,515 + delta) + 5 × |g| ≤ 780,000 (|g| ≤ 1,000). No `ok` → the run stops before any holdings row.
+  (b) `CT2-p-US-IVV` (as `CT-p-US-IVV`: budget 2,000, `stop_at_rows_read` 1,600, r ≥ 1). (c) `CT2-full-US` (shipped
+  `EXPOSURE_COUNTRY_SQL`, US, limit 50, budget 780,000, first rung: projection = budget; d1-today < 2,000,000; r ≥ 1).
+  Worst case on a fresh day 787,000. If ctry.json's `CT-p-US-IVV` runs first and stops, the tool refuses this plan before
+  any call (no `after_stop`). Dry-run it against `test/fixtures/ctry-ledger` (the real ledger at b6bec0a, 60 lines).
 - `plans/exposure.json` — draft (`runnable: false`) with its inputs listed; not runnable until filled.
 
 ## Tests

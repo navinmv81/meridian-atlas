@@ -573,3 +573,82 @@ test('CTRY: on the exposure fixture the one-series form returns exactly the full
   }
   assert.ok(seen > 0, 'some series hold some country');
 });
+
+// ── MA-DEC-D1TOOL.CTRY2: the served-set check before the full country search (served-set-check) ──────────────────────
+const CTRY2_PLAN = JSON.parse(fs.readFileSync(path.join(HERE, '../../../tools/d1-measure/plans/ctry2.json'), 'utf8'));
+const nhOf = (sql) => sql.slice(0, sql.indexOf('GROUP BY s.series_id),') + 'GROUP BY s.series_id),'.length);
+
+test('CTRY2: served-set-check — nh is size-distribution\'s nh CTE byte for byte (MATERIALIZED), which serves the same set as the shipped lm; read-only, lint-clean, ≤ 5 compound terms; indexed in the README', () => {
+  const st = statements['served-set-check'];
+  assert.equal(nhOf(st), nhOf(statements['size-distribution']).replace('WITH nh AS (', 'WITH nh AS MATERIALIZED ('));
+  // nh's served rule and grouping are lm's: same FROM, EXISTS probe and GROUP BY (lm also carries filing_date)
+  const lm = lmOf(statements['exposure-country']);
+  for (const l of ['    FROM fund_snapshot_monthly s', "    WHERE EXISTS (SELECT 1 FROM fund_holdings_monthly f", "                  WHERE f.snapshot_status = 'complete' AND f.series_id = s.series_id AND f.report_month = s.report_month)", '    GROUP BY s.series_id)']) {
+    assert.ok(lm.includes(l), l);
+    assert.ok(st.includes(l.trim()), l);
+  }
+  assert.ok(st.includes('MAX(0, sigma - ?1) * ?3 + 2 * MAX(0, headers - ?2) AS delta'));
+  assert.ok(st.endsWith('WHERE unknown = 0 AND delta <= ?4'));
+  assert.deepEqual(lintViolations(st), []);
+  assert.ok(compoundTerms(st) <= 5);
+  assert.ok(shared.checkReadOnlySingle(shared.render(st, [231771, 744, 1.0513, 8968]), 'query'));
+  assert.match(files['README.md'], /`statements\/served-set-check\.sql`/);
+});
+
+test('CTRY2: local plan — served-set-check reads headers only (the header index scan, the status-index EXISTS probe, the header table), never a holdings row, and passes ctry2.json\'s M-S1', () => {
+  const db = buildFixture(':memory:', { only: [] });
+  const st = CTRY2_PLAN.steps.find((x) => x.id === 'CT2-M0-served');
+  const sql = render(statements[st.statement], st.params);
+  const rows = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all().map((x) => ({ ...x }));
+  const d = rows.map((x) => x.detail);
+  assert.deepEqual(d.filter((x) => /fund_holdings_monthly|^SEARCH f |^SCAN f\b|^SCAN h|^SEARCH h /.test(x)), ['SEARCH f EXISTS USING COVERING INDEX idx_holdings_status_series_month (snapshot_status=? AND series_id=? AND report_month=?)']);
+  assert.ok(d.some((x) => /^SCAN s USING (COVERING )?INDEX idx_snapshot_series/.test(x)));
+  assert.ok(d.some((x) => /^SCAN fund_snapshot_monthly/.test(x)));
+  assert.ok(d.includes('MATERIALIZE nh') && d.includes('MATERIALIZE z'));
+  assert.ok(!d.some((x) => /etf_master/.test(x)));
+  assert.deepEqual(mS1(planNodes(rows), CTRY2_PLAN.m_s1, sql), [], 'M-S1');
+  // the country explains of ctry2.json pass the same rules (ctry.json's, unchanged)
+  assert.deepEqual(CTRY2_PLAN.m_s1, CTRY_PLAN.m_s1);
+});
+
+test('CTRY2: on the fixture the check returns the served set\'s exact figures (newest served header per series, the lm rule) and its ok row exactly while delta ≤ ?4 and no served header lacks a holdings_count', () => {
+  const db = exposureDb();
+  const run = (p) => db.prepare(render(statements['served-set-check'], p)).all().map((x) => ({ ...x }));
+  const expected = () => {
+    const hdr = db.prepare('SELECT series_id, report_month, holdings_count FROM fund_snapshot_monthly').all();
+    const served = hdr.filter((h) => db.prepare("SELECT 1 FROM fund_holdings_monthly WHERE snapshot_status = 'complete' AND series_id = ? AND report_month = ? LIMIT 1").get(h.series_id, h.report_month));
+    const nh = new Map();
+    for (const h of served) if (!nh.has(h.series_id) || h.report_month > nh.get(h.series_id).report_month) nh.set(h.series_id, h);
+    const v = [...nh.values()];
+    return { series: v.length, sigma: v.reduce((a, x) => a + (x.holdings_count ?? 0), 0), headers: hdr.length,
+      maxServed: v.map((x) => x.report_month).sort().at(-1), maxHeader: hdr.map((x) => x.report_month).sort().at(-1),
+      sigmaAll: hdr.reduce((a, x) => a + (x.holdings_count ?? 0), 0), lm: db.prepare(`${lmOf(statements['exposure-country'])}\nSELECT COUNT(*) AS n FROM lm`).get().n };
+  };
+  const check = (label) => {
+    const e = expected();
+    assert.equal(e.lm, e.series, `${label}: nh serves as many series as the shipped lm`);
+    const [floor, h0] = [Math.max(0, e.sigma - 7), Math.max(0, e.headers - 2)];
+    const delta = 7 * 1.0513 + 2 * 2;
+    const z = run([floor, h0, 1.0513, 1000]);
+    assert.deepEqual(z.map((x) => x.k), ['z', 'ok'], label);
+    assert.deepEqual([z[0].c1, z[0].c2, z[0].c3, z[0].c4, z[0].c5, z[0].c6, z[0].c7, z[0].c9], [e.series, e.sigma, e.headers, e.maxServed, e.maxHeader, 0, e.sigmaAll, 1000], label);
+    assert.ok(Math.abs(z[0].c8 - delta) < 1e-9, `${label}: delta`);
+    assert.deepEqual(run([floor, h0, 1.0513, delta + 1e-6]).map((x) => x.k), ['z', 'ok'], `${label}: at the threshold`);
+    assert.deepEqual(run([floor, h0, 1.0513, delta - 0.01]).map((x) => x.k), ['z'], `${label}: just above it — no ok`);
+    // a fall in S or in header rows never counts against the threshold
+    assert.equal(run([e.sigma + 500, e.headers + 9, 1.0513, 0])[0].c8, 0, label);
+    return e;
+  };
+  const before = check('as built');
+  // the newest header of one series loses its complete rows (stranded): the check moves that series to its older month,
+  // like lm; and a served header with no holdings_count withholds 'ok'
+  const s0 = db.prepare('SELECT series_id, MAX(report_month) AS m FROM fund_snapshot_monthly GROUP BY series_id HAVING COUNT(*) > 1 ORDER BY series_id').get();
+  db.prepare('UPDATE fund_holdings_monthly SET snapshot_status = NULL WHERE series_id = ? AND report_month = ?').run(s0.series_id, s0.m);
+  const after = check('stranded');
+  assert.equal(after.headers, before.headers);
+  const s1 = db.prepare('SELECT series_id FROM fund_snapshot_monthly ORDER BY series_id LIMIT 1').get().series_id;
+  db.prepare('UPDATE fund_snapshot_monthly SET holdings_count = NULL WHERE series_id = ?').run(s1);
+  const u = run([0, 0, 1.0513, 1e12]);
+  assert.deepEqual(u.map((x) => x.k), ['z']);
+  assert.ok(u[0].c6 >= 1);
+});

@@ -1,0 +1,78 @@
+{
+  "plan": "ctry2",
+  "description": "MA-DEC-D1TOOL.CTRY2 (DML-1219-10): the Exposure country search for US on a fresh day (Mon 21 Dec, from 07:10Z), in three reads, each bounded before it runs: (a) CT2-served, a header-only served-set check (served-set-check: size-distribution's nh CTE, i.e. the shipped lm set, plus a count of every header row) that returns an 'ok' row only if the served set's change since 19 Dec keeps the full step's bound valid — the plan requires that row, so a material change stops the run after (a), before any holdings row is read; (b) CT2-p-US-IVV, the one-series country statement on IVV S000004310, budget 2,000; (c) CT2-full-US, the shipped EXPOSURE_COUNTRY_SQL for US with the route's default limit 50, budget 780,000, d1-today < 2,000,000, require_rows r ≥ 1. Each statement is explained first (0 rows). No other step. New ids CT2-.",
+  "note": "Same ledger as every earlier plan (60 records at b6bec0a, sha256 020bf443…; no CT- or CT2- line). Worst case on a fresh day at budget: 0 + 5,000 + 2,000 + 780,000 = 787,000 ≤ day cap 1,000,000 (+ 2,000 if ctry.json's CT-p-US-IVV runs the same day first: 789,000). THE BOUND (c) RESTS ON (MA-DEC-D1TOOL.CTRY report §4): rows_read ≤ X + M + 1.0099·M + 5·|g| ≤ 3.0099·X + 5·|g|, X = L + S (lm's header reads + the served months' holdings rows), M ≤ S ≤ X the rows passing the country filter; on 19 Dec X ≤ 248,515 (E1D-full-APPLE, the same lm CTE and per-series SEARCH h, plus stock-only stages). With |g| ≤ 1,000 (etf_master ≈ 264 rows in every record): 3.0099·X + 5,000 ≤ 780,000 while X ≤ 257,483, i.e. while X grew by at most 8,968 since 19 Dec. THE THRESHOLD (a): delta = MAX(0, S_now − 231,771) × 1.0513 + 2 × MAX(0, headers_now − 744) ≤ 8,968, and no served header without a holdings_count. Why it keeps the bound valid: S_now is the exact Σ holdings_count of the served headers now (the lm set). On 19 Dec each of the 245 served series served one of its own header rows, all in R0 (17 Dec 07:17Z, 744 header rows; the only writer of the header table is the Sunday 04:00Z holdings cron, and 13 Dec's ran before R0), so S_19 ≥ Σ per-series minimum over R0 = 231,771 (and ≤ Σ per-series maximum = 239,541). So the served rows grew by at most MAX(0, S_now − 231,771); each costs ≤ 1.0513 reads (one SEARCH h row; E-E1p-NVDA-IVV read 533 for 507 rows, its lm included). lm reads each header row once and makes one status-index probe per header: ≤ 2 reads per added header over 744. Hence X_now ≤ 248,515 + delta ≤ 257,483 → bound ≤ 780,000. With the set unchanged, delta ≤ 1.0513 × (239,541 − 231,771) = 8,169 ≤ 8,968, so an unchanged set always passes, whichever months were served. PROJECTION BASIS: CT2-served — first rung of served-set-check: projection = budget 5,000 (estimate ≈ 3,500: nh as D2-size, 1,740 for 744 headers, + one 744-row header scan + one pass over the ≈ 989-row union; 2 × budget = 10,000 stops). CT2-p-US-IVV — if no exposure-country-one-series line is in the ledger, first rung: projection = budget 2,000 ≥ the 1,541 bound of ctry.json (517 + 507 + 512 + 5); if ctry.json's CT-p-US-IVV ran cleanly first, its ratio × 507 (≤ 2,000 since it read < 1,600); stops after the call if rows_read ≥ 1,600 or no 'r' row (Condition 3: a clean same-day one-series rung). If CT-p-US-IVV ran and STOPPED, the tool refuses this plan before any call (no after_stop here): a new plan is needed then. CT2-full-US — first rung of exposure-country: projection = budget 780,000 ≥ the bound ≤ 779,998 (3.0099 × 257,483 + 5,000) whenever (a) passed; runs only while d1-today < 2,000,000; stops after the call if rows_read > 1,560,000 or no 'r' row. M-S1 as ctry.json: forbid SCAN fund_holdings_monthly and CORRELATED (the EXISTS probe on idx_holdings_status_series_month allowed); no inner-scan exemption (local EXPLAIN of served-set-check: SCAN s USING INDEX idx_snapshot_series, SEARCH f EXISTS …idx_holdings_status_series_month, SCAN nh, SCAN fund_snapshot_monthly, SCAN u, SCAN z twice — no inner loop).",
+  "kit": "App/ETF Refresh/tests/fixtures/measure-d1",
+  "ledger": "/Users/navinkumar/MeridianAtlas-work/d1-measure/ledger",
+  "runnable": true,
+  "inputs": {},
+  "day_cap_rows": 1000000,
+  "d1_today_max_rows_read": 2500000,
+  "m_s1": {
+    "forbid": [
+      "SCAN fund_holdings_monthly",
+      "CORRELATED"
+    ],
+    "correlated_allow": [
+      "idx_holdings_status_series_month"
+    ],
+    "inner_scan_allow": []
+  },
+  "steps": [
+    {
+      "id": "CT2-M0-served",
+      "kind": "explain",
+      "statement": "served-set-check",
+      "params": [231771, 744, 1.0513, 8968],
+      "budget": 0,
+      "note": "a (plan first, 0 rows): the served-set check must read headers only — the header scan, the status-index EXISTS probe, never fund_holdings_monthly — and pass M-S1"
+    },
+    {
+      "id": "CT2-served",
+      "kind": "query",
+      "statement": "served-set-check",
+      "params": [231771, 744, 1.0513, 8968],
+      "budget": 5000,
+      "require_rows": [{ "k": "ok", "min": 1 }],
+      "note": "a: 'z' = served series, S (Σ served holdings_count), header rows, newest served month, newest header month, served headers with no holdings_count, Σ every header's holdings_count, delta, 8,968. 19 Dec reference: 245 served series; 744 headers, Σ every header 740,009, newest header 2026-09 (R0); 231,771 ≤ S ≤ 239,541. 'ok' only if delta = MAX(0, S − 231,771) × 1.0513 + 2 × MAX(0, headers − 744) ≤ 8,968 and none lacks a holdings_count; no 'ok' row stops the run here, before (b) and (c). First rung: projection = budget"
+    },
+    {
+      "id": "CT2-M0-one-series",
+      "kind": "explain",
+      "statement": "exposure-country-one-series",
+      "params": ["US", 50, "S000004310"],
+      "budget": 0,
+      "note": "b (plan first, 0 rows): today's tree of the one-series country statement — index seeks of IVV's headers and month, etf_master by primary key, M-S1"
+    },
+    {
+      "id": "CT2-M0-full",
+      "kind": "explain",
+      "statement": "exposure-country",
+      "params": ["US", 50],
+      "budget": 0,
+      "note": "c (plan first, 0 rows): today's tree of the shipped country statement for ?country=US (default limit 50) — per-series SEARCH h, etf_master by primary key, M-S1 — before any read"
+    },
+    {
+      "id": "CT2-p-US-IVV",
+      "kind": "query",
+      "statement": "exposure-country-one-series",
+      "params": ["US", 50, "S000004310"],
+      "budget": 2000,
+      "rows_in": 507,
+      "stop_at_rows_read": 1600,
+      "require_rows": [{ "k": "r", "min": 1 }],
+      "note": "b: one series before all series, the same day as (c) (Condition 3). IVV S000004310's newest served month (2026-03, 507 rows on 19 Dec). Bound 517 + 507 + 512 + 5 = 1,541 ≤ budget 2,000 (first rung: projection = budget; or CT-p-US-IVV's ratio × 507 if ctry.json ran first). (rows_read − 517) ÷ the 'r' row's c7 is the per-matched-row cost the bound of (c) takes as ≤ 2. Stops if rows_read ≥ 1,600 or no 'r' row"
+    },
+    {
+      "id": "CT2-full-US",
+      "kind": "query",
+      "statement": "exposure-country",
+      "params": ["US", 50],
+      "budget": 780000,
+      "rows_in": 362593,
+      "d1_today_max_rows_read": 2000000,
+      "require_rows": [{ "k": "r", "min": 1 }],
+      "note": "c: the shipped EXPOSURE_COUNTRY_SQL as committed, US, the route's default limit 50, every series' newest served month (rows_in 362,593: the Σ holdings upper band, as E1D-full-APPLE). First rung of exposure-country: projection = budget 780,000 ≥ the bound 3.0099 × (248,515 + delta) + 5 × |g| ≤ 779,998 once (a) passed (delta ≤ 8,968, |g| ≤ 1,000). Runs only while d1-today < 2,000,000; stops after the call if rows_read > 1,560,000 or no 'r' row"
+    }
+  ]
+}
