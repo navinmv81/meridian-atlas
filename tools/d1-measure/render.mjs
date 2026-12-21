@@ -124,8 +124,16 @@ export function checkRendered(sql, params, rendered) {
 // Read-only, single-statement check on rendered text. kind 'explain' must start with EXPLAIN QUERY PLAN; kind 'query'
 // with SELECT or WITH. No ';' except one at the very end; no write / schema / transaction keyword outside literals
 // (replace(...) as a function is allowed).
+// MA-DEC-D1TOOL.REH v2 (DML-1221-9 decision 3, runbook M-6): an EXPLAIN step may carry ONE write statement — and only as
+// `EXPLAIN QUERY PLAN INSERT|REPLACE|UPDATE|DELETE …`, the verb straight after the prefix. EXPLAIN QUERY PLAN only plans
+// the statement; it never runs it. For such a step the DML words INSERT, UPDATE, DELETE and REPLACE are allowed; every
+// schema / transaction / PRAGMA word, RETURNING and UPSERT stay refused, and so does a second statement. A query step, an
+// explain of SELECT/WITH (so WITH … DELETE too) and anything without the prefix keep the read-only rule unchanged. The
+// run's stops (rows_read > 0 for an explain, rows_written > 0) are not touched.
 const FORBIDDEN = ['INSERT', 'UPDATE', 'DELETE', 'UPSERT', 'REPLACE', 'CREATE', 'DROP', 'ALTER', 'ATTACH', 'DETACH',
   'PRAGMA', 'VACUUM', 'REINDEX', 'ANALYZE', 'BEGIN', 'COMMIT', 'ROLLBACK', 'SAVEPOINT', 'RELEASE', 'RETURNING', 'TRANSACTION'];
+export const EXPLAIN_WRITE_VERBS = ['INSERT', 'REPLACE', 'UPDATE', 'DELETE'];
+const EXPLAIN_WRITE_ALLOWED = new Set(EXPLAIN_WRITE_VERBS);
 export function checkReadOnlySingle(text, kind) {
   const toks = tokenize(text);
   if (toks.some((x) => x.t === 'ph')) throw new Error('refused: placeholder left in the statement');
@@ -134,9 +142,11 @@ export function checkReadOnlySingle(text, kind) {
   if (semi >= 0 && code.slice(semi + 1).trim() !== '') throw new Error('refused: more than one statement (a ; before the end)');
   const words = code.toUpperCase().match(/[A-Z_][A-Z0-9_]*/g) || [];
   const head = words.slice(0, 3).join(' ');
+  let explainWrite = false;
   if (kind === 'explain') {
     if (!head.startsWith('EXPLAIN QUERY PLAN')) throw new Error('refused: an explain step must start with EXPLAIN QUERY PLAN');
-    if (!['SELECT', 'WITH'].includes(words[3])) throw new Error('refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH');
+    explainWrite = EXPLAIN_WRITE_ALLOWED.has(words[3]);
+    if (!['SELECT', 'WITH'].includes(words[3]) && !explainWrite) throw new Error(`refused: EXPLAIN QUERY PLAN must be followed by SELECT, WITH, ${EXPLAIN_WRITE_VERBS.join(', ')}`);
   } else if (kind === 'query') {
     if (!['SELECT', 'WITH'].includes(words[0])) throw new Error(`refused: statement starts with ${words[0] || '(nothing)'}, not SELECT or WITH`);
   } else throw new Error(`refused: unknown kind ${kind}`);
@@ -145,6 +155,7 @@ export function checkReadOnlySingle(text, kind) {
     const re = new RegExp(`\\b${w}\\b(\\s*\\()?`, 'g');
     for (const m of upper.matchAll(re)) {
       if (w === 'REPLACE' && m[1]) continue;   // replace(x, y, z) is a function
+      if (explainWrite && EXPLAIN_WRITE_ALLOWED.has(w)) continue;   // REH v2: the explained write statement's own DML words
       throw new Error(`refused: ${w} is not allowed in a read-only measurement`);
     }
   }

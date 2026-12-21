@@ -10,7 +10,7 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { render, checkReadOnlySingle, sha256 } from '../render.mjs';
 import { validatePlan, LEDGER_DIR, REPO } from '../d1m.mjs';
-import { build, statements, m6List, d1qText, accList, RELEASE, RUNBOOK_V4, M3_PAIR } from '../kits/reh/build-kit.mjs';
+import { build, statements, m6List, d1qText, d1qStatements as m6Split, accList, RELEASE, RUNBOOK_V4, M3_PAIR, M6_FILES } from '../kits/reh/build-kit.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TOOL = path.resolve(HERE, '..');
@@ -64,15 +64,34 @@ test('kit: the committed statements/, rendered/ and manifest.json equal a fresh 
   for (const [f, t] of files) assert.equal(fs.readFileSync(path.join(KITDIR, f), 'utf8'), t, f);
   for (const d of ['statements', 'rendered']) for (const f of fs.readdirSync(path.join(KITDIR, d))) assert.ok(files.has(`${d}/${f}`), `${d}/${f} is not built`);
   const S = statements();
-  assert.deepEqual(S.map((s) => s.name), ['m1-g2', 'm2-days-postcheck', 'm2-jobs-precheck-2', 'm2-jobs-precheck-1', 'm2-jobs-postcheck', 'm3-pair-read', 'm3-cost-3b',
+  assert.deepEqual(S.filter((s) => s.group !== 'M-6').map((s) => s.name), ['m1-g2', 'm2-days-postcheck', 'm2-jobs-precheck-2', 'm2-jobs-precheck-1', 'm2-jobs-postcheck', 'm3-pair-read', 'm3-cost-3b',
     'm4-ptotal-pre-120', 'm4-ptotal-pre-121', 'm4-ptotal-post', 'm5-uit-p1', 'm5-uit-p2', 'm5-uit-p3', 'm5-uit-p4', 'm5-uit-p5', 'm5-uit-g3', 'm5-uit-q1', 'm5-uit-q2', 'm5-uit-q3', 'm5-uit-q4']);
   assert.deepEqual(S.filter((s) => s.form === 'helper').map((s) => s.name), ['m3-pair-read'], 'one statement only is not a go-live statement');
-  for (const s of S) checkReadOnlySingle(render(s.text, /\?/.test(s.text) ? M3_PAIR : []), 'query');
+  for (const s of S.filter((x) => !x.explain_only)) checkReadOnlySingle(render(s.text, /\?/.test(s.text) ? M3_PAIR : []), 'query');
+  // M-6 (v2): 88 explain-only statements, in M6_FILES order; each passes the explain check and has no read rendering
+  const m6 = S.filter((s) => s.group === 'M-6');
+  assert.equal(m6.length, 88);
+  assert.ok(m6.every((s) => s.explain_only && s.form === 'D1Q'));
+  assert.deepEqual(m6.map((s) => s.name), M6_FILES.flatMap((f) => Array.from({ length: f.n }, (_, i) => `m6-${f.short}-${String(i + 1).padStart(String(f.n).length, '0')}`)));
+  for (const s of m6) {
+    checkReadOnlySingle(`EXPLAIN QUERY PLAN ${render(s.text, [])}`, 'explain');
+    assert.ok(!files.has(`rendered/${s.name}.sql`), `${s.name} has no read rendering`);
+    assert.match(s.text, /^(INSERT|UPDATE|DELETE)\b/, s.name);
+  }
+  assert.equal(S.filter((s) => s.explain_only).length, 88);
+});
+
+test('kit: the G2 line it takes from runbook v5.1 (79bf174) is unchanged in the working-tree runbook (v5.2)', () => {
+  const g2 = fs.readFileSync(path.join(KITDIR, 'statements/m1-g2.sql'), 'utf8').trimEnd();
+  const rb = fs.readFileSync(path.join(REPO, 'claude/packets/MA-DEC-GOLIVE_Runbook.md'), 'utf8');
+  assert.equal(rb.split(`D1R "${g2}"`).length - 1, 1);
+  assert.match(rb, /^VERSION:\s+v5\.2\b/m);
 });
 
 test('kit: the D1Q sources at the release commit equal the working tree, and the kit\'s D1Q rendering equals `grep -v \'^[[:space:]]*--\'` inside $(…)', () => {
   const files = ['App/Ops/migrations/registry-2026-12-holdings-days-postcheck.sql', 'App/Ops/migrations/registry-2026-12-jobs-precheck.sql', 'App/Ops/migrations/registry-2026-12-jobs-postcheck.sql',
-    'App/Corporate Atlas/migrations/ma-dec-hld-uit-link-1-precheck.sql', 'App/Corporate Atlas/migrations/ma-dec-hld-uit-link-3-postcheck.sql', 'App/Corporate Atlas/bonds/apply/ptotal-rows.tsv'];
+    'App/Corporate Atlas/migrations/ma-dec-hld-uit-link-1-precheck.sql', 'App/Corporate Atlas/migrations/ma-dec-hld-uit-link-3-postcheck.sql', 'App/Corporate Atlas/bonds/apply/ptotal-rows.tsv',
+    ...M6_FILES.map((f) => f.file)];
   for (const f of files) {
     const rel = git(['show', `${RELEASE}:${f}`]);
     assert.equal(fs.readFileSync(path.join(REPO, f), 'utf8'), rel, `${f} differs from ${RELEASE}`);
@@ -117,35 +136,47 @@ test('kit: the vendored splitter is the release build\'s copy (body sha dae7a5ff
   for (const f of fns) assert.ok(src.includes(f), `not in cli.js: ${f.slice(0, 40)}`);
 });
 
-test('M-6: the tool refuses EXPLAIN QUERY PLAN of every apply and rollback statement the day runs (88 reproducible + 2 day-rendered) — listed, not planned', () => {
+test('M-6 (v2): the tool accepts EXPLAIN QUERY PLAN of all 88 reproducible apply/rollback statements; each is explained once in the plan, budget 0; E4 and R3 stay on the day', () => {
   const L = m6List();
   assert.equal(L.filter((x) => x.reproducible).length, 88);
   assert.deepEqual(Object.entries(L.reduce((a, x) => ({ ...a, [x.step]: (a[x.step] ?? 0) + 1 }), {})), [
     ['S8.3 registry apply', 10], ['S8.3 registry apply-manual', 26], ['S8 rollback (registry)', 36], ['S8.4 DAYS F2 apply', 2], ['S8 / §6.2 #5 DAYS F2 rollback', 2],
     ['S6b.3 ptotal apply', 5], ['S6b / §6.2 #7b ptotal rollback', 5], ['S7.3 UIT apply', 1], ['S7 UIT rollback', 1], ['S4.2 COST delete (E4)', 1], ['S4 rollback R3 (optional)', 1]]);
-  for (const x of L) assert.match(String(x.tool_refusal), /^refused: /, `${x.step} ${x.statement}`);
+  for (const x of L.filter((y) => y.reproducible)) assert.equal(x.tool_refusal, null, `${x.step} ${x.statement}`);
+  // the day-rendered two are not in the plan: E4 (WITH … DELETE) is still refused by the narrow feature; R3 is rendered on the day
+  const day = L.filter((y) => !y.reproducible);
+  assert.deepEqual(day.map((y) => [y.step, y.kit_statement]), [['S4.2 COST delete (E4)', null], ['S4 rollback R3 (optional)', null]]);
+  assert.match(day[0].tool_refusal, /DELETE is not allowed/);
   const manifest = JSON.parse(fs.readFileSync(path.join(KITDIR, 'manifest.json'), 'utf8'));
   assert.deepEqual(manifest.m6, L);
   const p = plan();
-  for (const s of p.steps) assert.ok(!/apply|rollback|delete/i.test(s.statement), s.id);
+  const m6steps = p.steps.filter((s) => group(s) === 'M6');
+  assert.deepEqual(m6steps.map((s) => s.statement), L.filter((y) => y.reproducible).map((y) => y.kit_statement));
+  for (const s of m6steps) assert.deepEqual([s.kind, s.budget, s.params, s.id], ['explain', 0, [], `REH-${s.statement.replace(/^m6/, 'M6')}-plan`]);
+  // no query step ever names an apply/rollback statement; the kit text explained is the release text
+  for (const s of p.steps.filter((x) => x.kind === 'query')) assert.ok(!/^m6-/.test(s.statement) && !/apply|rollback|delete/i.test(s.statement), s.id);
+  for (const y of L.filter((z) => z.reproducible)) assert.equal(fs.readFileSync(path.join(KITDIR, 'statements', `${y.kit_statement}.sql`), 'utf8'), `${d1qStatementsAt(y.file)[Number(y.statement.split(' ')[0]) - 1].trim()}\n`);
 });
+const d1qStatementsAt = (() => { const c = new Map(); return (f) => { if (!c.has(f)) c.set(f, m6Split(git(['show', `${RELEASE}:${f}`]))); return c.get(f); }; })();
 
 // =====================================================================================================================
 // The plan
 // =====================================================================================================================
-const LIMITS = { M1: { set: 20 }, M2: { set: 250, single: 100 }, M3: { set: 2 * 1 + 10 }, M4: { set: 1000 }, M5: { set: 1100 } };
+const LIMITS = { M1: { set: 20 }, M2: { set: 250, single: 100 }, M3: { set: 2 * 1 + 10 }, M4: { set: 34000 }, M5: { set: 1100 }, M6: { set: 0 } };
 const group = (s) => s.id.split('-')[1];
 
-test('reh.json: §7.1 order, explain before every read, budgets whose sum is each set limit, the tool\'s stop at the budget, gates and worst case ≤ 10,000', () => {
+test('reh.json: §7.1 order, explain before every read, budgets whose sum is each set limit, the tool\'s stop at the budget, gates and worst case ≤ 100,000', () => {
   const p = plan();
   validatePlan(structuredClone(p));
-  assert.deepEqual([p.plan, p.runnable, p.ledger, p.kit, p.day_cap_rows, p.d1_today_max_rows_read, p.inputs], ['reh', true, LEDGER_DIR, 'tools/d1-measure/kits/reh', 10000, 2000000, {}]);
-  assert.deepEqual(p.m_s1, { forbid: ['SCAN fund_holdings_monthly', 'SCAN bond_offering_fact', 'SCAN ops_case_event', 'SCAN fund_snapshot_monthly', 'ANY('], inner_scan_allow: [] });
+  assert.deepEqual([p.plan, p.runnable, p.ledger, p.kit, p.day_cap_rows, p.d1_today_max_rows_read, p.inputs], ['reh', true, LEDGER_DIR, 'tools/d1-measure/kits/reh', 100000, 2000000, {}]);
+  // v2 (DML-1221-9 decision 1): SCAN bond_offering_fact allowed plan-wide — the tool cannot scope M-S1 to a step
+  assert.deepEqual(p.m_s1, { forbid: ['SCAN fund_holdings_monthly', 'SCAN ops_case_event', 'SCAN fund_snapshot_monthly', 'ANY('], inner_scan_allow: [] });
   // groups in the §7.1 order, each statement explained right before its read
   const order = [...new Set(p.steps.map(group))];
-  assert.deepEqual(order, ['M1', 'M2', 'M3', 'M4', 'M5']);
+  assert.deepEqual(order, ['M1', 'M2', 'M3', 'M4', 'M5', 'M6']);
   p.steps.forEach((s, i) => {
-    assert.match(s.id, /^REH-M[1-5]-/);
+    assert.match(s.id, /^REH-M[1-6]-/);
+    if (group(s) === 'M6') assert.equal(s.kind, 'explain', `${s.id}: M-6 is explain only`);
     if (s.kind === 'query') assert.deepEqual([p.steps[i - 1].kind, p.steps[i - 1].statement, p.steps[i - 1].params], ['explain', s.statement, s.params], s.id);
     if (s.kind === 'explain') assert.equal(s.budget, 0, s.id);
     if (s.kind === 'query') assert.equal(s.stop_at_rows_read, s.budget + 1, `${s.id}: stops when rows_read > budget`);
@@ -163,20 +194,22 @@ test('reh.json: §7.1 order, explain before every read, budgets whose sum is eac
   // set limits: per-statement budgets whose sum equals the §7.1 limit; M-2 single ≤ 100
   const sum = {};
   for (const s of p.steps) sum[group(s)] = (sum[group(s)] ?? 0) + s.budget;
-  assert.deepEqual(sum, { M1: 20, M2: 250, M3: 10, M4: 1000, M5: 1100 });
+  assert.deepEqual(sum, { M1: 20, M2: 250, M3: 10, M4: 34000, M5: 1100, M6: 0 });
+  assert.deepEqual(['REH-M4-pre-120', 'REH-M4-pre-121', 'REH-M4-post'].map((id) => p.steps.find((s) => s.id === id).budget), [4000, 15000, 15000]);
   for (const [g, l] of Object.entries(LIMITS)) assert.ok(sum[g] <= l.set, g);
   assert.ok(p.steps.filter((s) => group(s) === 'M2').every((s) => s.budget <= LIMITS.M2.single));
-  // worst case at the tool's 2 × budget stop, computed: 4,760 ≤ 10,000
+  // worst case at the tool's 2 × budget stop, computed: 2 × (20 + 250 + 10 + 34,000 + 1,100) = 70,760 ≤ 100,000
   const worst = p.steps.reduce((a, s) => a + 2 * s.budget, 0);
-  assert.equal(worst, 4760);
-  assert.ok(worst <= 10000 && worst <= p.day_cap_rows);
+  assert.equal(worst, 70760);
+  assert.ok(worst <= 100000 && worst <= p.day_cap_rows);
+  assert.equal(p.steps.length, 127);
   // ids are new: not in the ledger fixture nor in any other plan
   const used = new Set();
   for (const f of ['ledger.jsonl', 'attempts.jsonl']) for (const l of fs.readFileSync(path.join(REH_LEDGER, f), 'utf8').trim().split('\n')) used.add(JSON.parse(l).step.toLowerCase());
   for (const f of fs.readdirSync(path.join(TOOL, 'plans')).filter((f) => f.endsWith('.json') && f !== 'reh.json')) for (const x of JSON.parse(fs.readFileSync(path.join(TOOL, 'plans', f), 'utf8')).steps) used.add(x.id.toLowerCase());
   assert.ok(p.steps.every((s) => !used.has(s.id.toLowerCase())));
   // the day is not a tool gate: it is written in the plan note
-  assert.match(p.note, /run only on Wed 23 Dec 2026, after 08:15Z/);
+  assert.match(p.note, /run only on Wed 23 Dec 2026, after 08:15Z and before 11:37Z/);
 });
 
 test('reh.json: dry-run against the fixture copy of the real ledger (c2688df4…, 66 lines) prints every rendered statement — no collision, nothing deferred, each = the kit\'s rendered file', () => {
@@ -193,19 +226,20 @@ test('reh.json: dry-run against the fixture copy of the real ledger (c2688df4…
     const block = out.split('\n').findIndex((l) => l.startsWith(`${s.id}  [${s.kind}]`));
     assert.ok(block >= 0, s.id);
     assert.match(out.split('\n')[block + 1], /= kit rendered\//, `${s.id} equals a kit rendered file`);
-    assert.match(out.split('\n')[block + 2], /^      \| (EXPLAIN QUERY PLAN )?(SELECT|WITH)\b/, `${s.id} prints its SQL`);
+    assert.match(out.split('\n')[block + 2], group(s) === 'M6' ? /^      \| EXPLAIN QUERY PLAN (INSERT|UPDATE|DELETE)\b/ : /^      \| (EXPLAIN QUERY PLAN )?(SELECT|WITH)\b/, `${s.id} prints its SQL`);
   }
   assert.equal((out.match(/^      \| EXPLAIN QUERY PLAN /gm) ?? []).length, p.steps.filter((s) => s.kind === 'explain').length);
-  assert.match(out, /planned maximum \(every step at budget\): 2,380 rows ≤ day cap 10,000/);
+  assert.match(out, /planned maximum \(every step at budget\): 35,380 rows ≤ day cap 100,000/);
 });
 
-test('reh.json: canned Wednesday run over the real ledger — 39 calls, the exact kit statements are sent, 3b is rendered from the pair read', () => {
+test('reh.json: canned Wednesday run over the real ledger — 127 calls (88 of them M-6 explains of write statements), the exact kit statements are sent, 3b is rendered from the pair read', () => {
   const p = plan();
   const s = sandbox({ responses: cleanResponses(p) });
   const r = s.run(p);
   assert.equal(r.code, 0, r.err + r.out);
   const calls = s.calls();
-  assert.equal(calls.length, 39);
+  assert.equal(calls.length, 127);
+  assert.equal(calls.filter((c) => /^EXPLAIN QUERY PLAN (INSERT|UPDATE|DELETE)\b/.test(c.at(-1))).length, 88);
   p.steps.forEach((st, i) => {
     const f = st.kind === 'explain' ? `${st.statement}.explain.sql` : `${st.statement}.sql`;
     assert.equal(`${calls[i].at(-1)};\n`, fs.readFileSync(path.join(KITDIR, 'rendered', f), 'utf8'), st.id);
@@ -225,18 +259,38 @@ test('reh.json: stops — over a statement\'s budget (the set limit holds), the 
   assert.equal(ra.code, 3);
   assert.match(ra.err, /REH-M2-jobs-pre-1: rows_read 101 ≥ stop_at_rows_read 101/);
   assert.equal(a.calls().length, idx('REH-M2-jobs-pre-1') + 1);
-  // M-4 as the local copy of the bond facts predicts: the 1.2.0 precondition reads 1,990 → stop before M-5
-  const b = sandbox({ responses: cleanResponses(p, { 'REH-M4-pre-120': d1([{ n: 171 }], 1990) }) });
+  // M-4 (v2): the 1.2.0 precondition at the LOCAL estimate 1,990 runs on; above 4,000 it stops before M-5
+  const b0 = sandbox({ responses: cleanResponses(p, { 'REH-M4-pre-120': d1([{ n: 171 }], 1990) }) });
+  assert.equal(b0.run(p).code, 0);
+  const b = sandbox({ responses: cleanResponses(p, { 'REH-M4-pre-120': d1([{ n: 171 }], 4001) }) });
   const rb = b.run(p);
   assert.equal(rb.code, 3);
-  assert.match(rb.err, /REH-M4-pre-120: rows_read 1990 > 2 × budget 520 \| rows_read 1990 ≥ stop_at_rows_read 521/);
+  assert.match(rb.err, /REH-M4-pre-120: rows_read 4001 ≥ stop_at_rows_read 4001/);
   assert.ok(!b.recs().some((x) => /^REH-M5/.test(x.step)));
-  // the 1.2.1 count scans bond_offering_fact (no index on field) → stop at its plan, 0 rows, before the read
-  const c = sandbox({ responses: cleanResponses(p, { 'REH-M4-pre-121-plan': tree('SCAN bond_offering_fact') }) });
+  // 1.2.1 and the post-check: SCAN bond_offering_fact is allowed now (v2); each read of 11,576 runs on, 15,001 stops
+  const c = sandbox({ responses: cleanResponses(p, { 'REH-M4-pre-121-plan': tree('SCAN bond_offering_fact'), 'REH-M4-pre-121': d1([{ n: 0 }], 11576),
+    'REH-M4-post-plan': tree('SCAN bond_offering_fact'), 'REH-M4-post': d1([{ n: 0, before_exp: null }], 11576) }) });
   const rc = c.run(p);
-  assert.equal(rc.code, 3);
-  assert.match(rc.err, /REH-M4-pre-121-plan: M-S1: forbidden "SCAN bond_offering_fact"/);
-  assert.equal(c.calls().length, idx('REH-M4-pre-121-plan') + 1);
+  assert.equal(rc.code, 0, rc.err);
+  assert.equal(c.calls().length, p.steps.length);
+  for (const id of ['REH-M4-pre-121', 'REH-M4-post']) {
+    const c2 = sandbox({ responses: cleanResponses(p, { [id]: d1([{ n: 0 }], 15001) }) });
+    const rc2 = c2.run(p);
+    assert.equal(rc2.code, 3);
+    assert.match(rc2.err, new RegExp(`${id}: rows_read 15001 ≥ stop_at_rows_read 15001`));
+    assert.equal(c2.calls().length, idx(id) + 1);
+  }
+  // M-6: an explain of a write statement that reads or writes a row stops; an M-S1 scan in its tree stops; the run never sends a bare write
+  for (const [over, re] of [[{ json: [{ ...SEEK.json[0], meta: { rows_read: 0, rows_written: 1 } }] }, /rows_written 1/], [{ json: [{ ...SEEK.json[0], meta: { rows_read: 3, rows_written: 0 } }] }, /rows_read 3 > 2 × budget 0/],
+    [tree('SEARCH ops_job_registry USING INDEX sqlite_autoindex_ops_job_registry_1 (job_id=?)', 'SCAN ops_case_event'), /M-S1: forbidden "SCAN ops_case_event"/]]) {
+    const id = 'REH-M6-jobs-rollback-02-plan';
+    const m = sandbox({ responses: cleanResponses(p, { [id]: over }) });
+    const rm = m.run(p);
+    assert.equal(rm.code, 3);
+    assert.match(rm.err, new RegExp(`${id}: .*${re.source}`));
+    assert.equal(m.calls().length, idx(id) + 1);
+    assert.ok(m.calls().every((x) => /^(EXPLAIN QUERY PLAN |SELECT|WITH)/.test(x.at(-1))));
+  }
   // a skip-scan reads the table without the word SCAN
   const k = sandbox({ responses: cleanResponses(p, { 'REH-M4-pre-121-plan': tree('SEARCH bond_offering_fact USING PRIMARY KEY (ANY(accession_number) AND ANY(tranche_seq) AND field=?)') }) });
   assert.match(k.run(p).err, /REH-M4-pre-121-plan: M-S1: forbidden "ANY\("/);
@@ -257,10 +311,10 @@ test('reh.json: stops — over a statement\'s budget (the set limit holds), the 
     assert.match(rx.err, re);
     assert.equal(x.calls().length, 0);
   }
-  // the day cap: a Wednesday that already spent 9,000 in the tool refuses REH-M2-jobs-pre-1 (9,000 + 100 + … > 10,000)
+  // the day cap: a Wednesday that already spent 99,950 in the tool refuses the first read over 50 (100,000)
   const f = sandbox({ responses: cleanResponses(p) });
-  fs.appendFileSync(path.join(f.ledger, 'ledger.jsonl'), `${JSON.stringify({ step: 'X-earlier', kind: 'query', statement: 'x', t_start: '2026-12-23T08:30:00.000Z', rows_read: 9950 })}\n`);
+  fs.appendFileSync(path.join(f.ledger, 'ledger.jsonl'), `${JSON.stringify({ step: 'X-earlier', kind: 'query', statement: 'x', t_start: '2026-12-23T08:30:00.000Z', rows_read: 99950 })}\n`);
   const rf = f.run(p);
   assert.equal(rf.code, 3);
-  assert.match(rf.err, /spent 99\d\d \+ budget \d+ > day cap 10000/);
+  assert.match(rf.err, /spent 999\d\d \+ budget \d+ > day cap 100000/);
 });

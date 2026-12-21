@@ -1,0 +1,4 @@
+INSERT OR IGNORE INTO ops_case_event (subject_type, subject_id, event_type, from_value, to_value, payload, actor, actor_source, actor_role, occurred_at, idempotency_key)
+  SELECT 'ops_control', job_id, 'registry_updated', json_object('intended_schedule', intended_schedule), json_object('intended_schedule', json_set(intended_schedule, '$.observed_since', '2026-11-22T05:50:00Z')),
+         json_object('packet', 'MA-DEC-OPS.JOBS', 'item', '#3', 'reason', 'slots before go-live (switch-on 2026-11-22) are unobserved, not missed (7 false cases 15-21 Nov)'), 'ops_lead:wrangler', 'system', 'Operations Lead', strftime('%Y-%m-%dT%H:%M:%fZ','now'), 'registry:MA-DEC-OPS.JOBS:#3:cf.meridian-entities-enrich.expbf'
+    FROM ops_job_registry WHERE job_id = 'cf.meridian-entities-enrich.expbf' AND json_valid(intended_schedule) AND json_extract(intended_schedule, '$.observed_since') IS NOT '2026-11-22T05:50:00Z'

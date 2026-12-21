@@ -1,0 +1,4 @@
+EXPLAIN QUERY PLAN UPDATE ops_job_registry SET emitter_id = (SELECT json_extract(from_value, '$.emitter_id') FROM ops_case_event WHERE idempotency_key = 'registry:MA-DEC-OPS.JOBS:#5:local.firds-weekly-seed'), intended_schedule = (SELECT json_extract(from_value, '$.intended_schedule') FROM ops_case_event WHERE idempotency_key = 'registry:MA-DEC-OPS.JOBS:#5:local.firds-weekly-seed'), updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+ WHERE job_id = 'local.firds-weekly-seed' AND emitter_id = 'firds-local' AND json_type(intended_schedule, '$.observed_since') IS NOT NULL
+   AND EXISTS (SELECT 1 FROM ops_case_event WHERE idempotency_key = 'registry:MA-DEC-OPS.JOBS:#5:local.firds-weekly-seed')
+   AND EXISTS (SELECT 1 FROM ops_case_event WHERE idempotency_key = 'registry-rollback:MA-DEC-OPS.JOBS:#5:local.firds-weekly-seed');

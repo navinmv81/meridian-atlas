@@ -109,7 +109,9 @@ test('transport: read-only — only SELECT, WITH or EXPLAIN QUERY PLAN; any writ
     assert.throws(() => checkReadOnlySingle(bad, 'query'), /refused/, bad);
   }
   assert.throws(() => checkReadOnlySingle('EXPLAIN SELECT 1', 'explain'), /EXPLAIN QUERY PLAN/);
-  assert.throws(() => checkReadOnlySingle('EXPLAIN QUERY PLAN DELETE FROM t', 'explain'), /SELECT or WITH/);
+  // REH v2 (DML-1221-9 decision 3): an explain of ONE write statement is accepted; anything else after the prefix is not
+  assert.ok(checkReadOnlySingle('EXPLAIN QUERY PLAN DELETE FROM t', 'explain'));
+  assert.throws(() => checkReadOnlySingle('EXPLAIN QUERY PLAN DROP TABLE t', 'explain'), /must be followed by SELECT, WITH, INSERT/);
   assert.throws(() => checkReadOnlySingle('EXPLAIN QUERY PLAN SELECT 1', 'query'), /not SELECT or WITH/);
   assert.ok(checkReadOnlySingle("SELECT replace(a, 'x', '') FROM t WHERE b = 'DELETE'", 'query'), 'replace() and words inside literals are fine');
   for (const st of ['delete', 'with-update']) {
@@ -119,6 +121,62 @@ test('transport: read-only — only SELECT, WITH or EXPLAIN QUERY PLAN; any writ
     assert.match(r.err, /refused/);
     assert.equal(s.calls().length, 0);
   }
+});
+
+test('transport (REH v2, DML-1221-9 decision 3): an explain step may carry a write statement only as EXPLAIN QUERY PLAN <INSERT|REPLACE|UPDATE|DELETE …>; a bare or hidden write is refused', () => {
+  // accepted: one write statement straight after the prefix (its own DML words allowed)
+  for (const ok of ['EXPLAIN QUERY PLAN INSERT INTO t VALUES (1)', 'EXPLAIN QUERY PLAN INSERT OR IGNORE INTO t (a) SELECT a FROM u WHERE NOT EXISTS (SELECT 1 FROM t)',
+    'EXPLAIN QUERY PLAN INSERT OR REPLACE INTO t VALUES (1);', 'EXPLAIN QUERY PLAN REPLACE INTO t VALUES (1)', 'EXPLAIN QUERY PLAN UPDATE t SET a = (SELECT b FROM u) WHERE k = 1',
+    'EXPLAIN QUERY PLAN DELETE FROM t WHERE k IN (\'a\', \'b\');\n', 'EXPLAIN QUERY PLAN INSERT INTO t VALUES (1) ON CONFLICT (k) DO UPDATE SET a = 2', 'EXPLAIN QUERY PLAN /* c */ DELETE FROM t']) {
+    assert.ok(checkReadOnlySingle(ok, 'explain'), ok);
+  }
+  // a bare write is refused, as an explain step and as a query step
+  for (const bare of ['DELETE FROM t', 'INSERT INTO t VALUES (1)', 'UPDATE t SET a = 1', 'REPLACE INTO t VALUES (1)', 'EXPLAIN DELETE FROM t']) {
+    assert.throws(() => checkReadOnlySingle(bare, 'explain'), /refused: an explain step must start with EXPLAIN QUERY PLAN/, bare);
+    assert.throws(() => checkReadOnlySingle(bare, 'query'), /refused/, bare);
+  }
+  assert.throws(() => checkReadOnlySingle('EXPLAIN QUERY PLAN DELETE FROM t', 'query'), /not SELECT or WITH/, 'a query step never carries a write, explained or not');
+  // a write hidden after a comment or a second statement is refused
+  for (const [hid, re] of [
+    ['-- EXPLAIN QUERY PLAN\nDELETE FROM t', /must start with EXPLAIN QUERY PLAN/],
+    ['/* EXPLAIN QUERY PLAN */ DELETE FROM t', /must start with EXPLAIN QUERY PLAN/],
+    ['EXPLAIN QUERY PLAN SELECT 1; DELETE FROM t', /more than one statement/],
+    ['EXPLAIN QUERY PLAN SELECT 1 -- x\n; DELETE FROM t', /more than one statement/],
+    ['EXPLAIN QUERY PLAN SELECT 1 /* ; */ DELETE FROM t', /DELETE is not allowed/],
+    ['EXPLAIN QUERY PLAN DELETE FROM t; DELETE FROM u', /more than one statement/],
+    ['EXPLAIN QUERY PLAN DELETE FROM t /* ; */; DROP TABLE t', /more than one statement/],
+    ['EXPLAIN QUERY PLAN UPDATE t SET a = 1 -- ;\n; PRAGMA writable_schema = 1', /more than one statement/],
+    ["EXPLAIN QUERY PLAN SELECT ';' AS x; INSERT INTO t VALUES (1)", /more than one statement/],
+    ['EXPLAIN QUERY PLAN WITH x AS (SELECT 1) DELETE FROM t', /DELETE is not allowed/],
+    ['EXPLAIN QUERY PLAN DELETE FROM t RETURNING *', /RETURNING is not allowed/],
+    ['EXPLAIN QUERY PLAN UPDATE t SET a = 1 WHERE EXISTS (SELECT 1) AND 1 = (SELECT 1) ; ', null],
+    ['EXPLAIN QUERY PLAN CREATE TABLE t (a)', /must be followed by SELECT, WITH, INSERT/],
+    ['EXPLAIN QUERY PLAN DROP TABLE t', /must be followed by SELECT, WITH, INSERT/],
+    ['EXPLAIN QUERY PLAN PRAGMA table_info(t)', /must be followed by SELECT, WITH, INSERT/],
+    ['EXPLAIN QUERY PLAN EXPLAIN DELETE FROM t', /must be followed by SELECT, WITH, INSERT/],
+    ['EXPLAIN QUERY PLAN INSERT INTO t SELECT * FROM u WHERE a = (SELECT 1) AND b IN (VALUES (1)) AND c = \'x\' ATTACH', /ATTACH is not allowed/]]) {
+    if (re === null) { assert.ok(checkReadOnlySingle(hid, 'explain'), 'one statement, trailing ; only'); continue; }
+    assert.throws(() => checkReadOnlySingle(hid, 'explain'), re, hid);
+  }
+  // through the tool: an explain step with a write statement sends EXPLAIN QUERY PLAN <statement> and keeps both stops
+  const seek = { json: [{ results: [{ id: 2, parent: 0, notused: 0, detail: 'SEARCH fund_snapshot_monthly USING PRIMARY KEY (series_id=?)' }], success: true, meta: { rows_read: 0, rows_written: 0 } }] };
+  const a = sandbox({ responses: [seek] });
+  const ra = a.run(a.plan(basePlan([{ id: 'X-del-plan', kind: 'explain', statement: 'delete', params: ['S'], budget: 0 }], { kit: TKIT })));
+  assert.equal(ra.code, 0, ra.err);
+  assert.equal(a.calls().length, 1);
+  assert.equal(a.calls()[0].at(-1), "EXPLAIN QUERY PLAN DELETE FROM fund_snapshot_monthly WHERE series_id = 'S'");
+  for (const [meta, re] of [[{ rows_read: 0, rows_written: 1 }, /rows_written 1/], [{ rows_read: 1, rows_written: 0 }, /rows_read 1 > 2 × budget 0/]]) {
+    const b = sandbox({ responses: [{ json: [{ ...seek.json[0], meta }] }] });
+    const rb = b.run(b.plan(basePlan([{ id: 'X-del-plan', kind: 'explain', statement: 'delete', params: ['S'], budget: 0 }], { kit: TKIT })));
+    assert.equal(rb.code, 3, rb.out);
+    assert.match(rb.err, re);
+  }
+  // WITH … UPDATE stays refused as an explain too (the feature is the verb straight after the prefix only)
+  const c = sandbox({ responses: [seek] });
+  const rc = c.run(c.plan(basePlan([{ id: 'X-wu-plan', kind: 'explain', statement: 'with-update', params: [], budget: 0 }], { kit: TKIT })));
+  assert.equal(rc.code, 2);
+  assert.match(rc.err, /UPDATE is not allowed/);
+  assert.equal(c.calls().length, 0);
 });
 
 // =====================================================================================================================

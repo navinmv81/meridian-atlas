@@ -18,7 +18,10 @@ re-run guard, the day cap and every projection see every earlier run.
 
 ## What it enforces (each has a test in `test/d1m.test.mjs`)
 - **Transport:** the only command is `npx wrangler d1 execute meridian-etf --remote --json --command <sql>`; one statement
-  per call; `SELECT`, `WITH` or `EXPLAIN QUERY PLAN` only. Once per run it also reads `npx --no -- wrangler --version` (local,
+  per call; `SELECT`, `WITH` or `EXPLAIN QUERY PLAN` only. An explain step may carry one write statement, and only as
+  `EXPLAIN QUERY PLAN INSERT|REPLACE|UPDATE|DELETE …` (MA-DEC-D1TOOL.REH v2, DML-1221-9): it is planned, never run; schema,
+  transaction, PRAGMA, RETURNING words, `WITH … <write>` and a second statement stay refused; a query step never carries a
+  write; an explain that reads or writes a row stops. Once per run it also reads `npx --no -- wrangler --version` (local,
   `npm_config_offline`; "unknown" if it cannot), recorded in the ledger and summary. The `--` matters: without it npx
   answers `--version` itself with npm's version (MA-DEC-D1TOOL.DAY2 N-1).
 - **Rendering:** `render.mjs`, shared with the measurement kit (`App/ETF Refresh/tests/fixtures/measure-d1/build-kit.mjs`):
@@ -127,20 +130,23 @@ re-run guard, the day cap and every projection see every earlier run.
   `EXPOSURE_COUNTRY_SQL`, US, limit 50, budget 780,000, first rung: projection = budget; d1-today < 2,000,000; r ≥ 1).
   Worst case on a fresh day 787,000. If ctry.json's `CT-p-US-IVV` runs first and stops, the tool refuses this plan before
   any call (no `after_stop`). Dry-run it against `test/fixtures/ctry-ledger` (the real ledger at b6bec0a, 60 lines).
-- `plans/reh.json` — runnable (MA-DEC-D1TOOL.REH): the C-10 rehearsal measurement plan, runbook v5.1 §7.1 M-1…M-5,
-  **to run once on Wed 23 Dec 2026 after 08:15Z — the tool has no date gate; check the date and time before `run`.**
-  Its statements are a kit of its own, `kits/reh/` (`node tools/d1-measure/kits/reh/build-kit.mjs [--check]`): D1Q files
-  from the release commit `c99256d`, comment lines dropped as D1Q does and split with wrangler 4.96.0's own splitter
-  (vendored from the release build, `;` inside literals kept), and the D1R texts from the runbook lines (v5.1 G2; v4 S4.3
-  3b, S6b.2/S6b.4, S7.2 G3, which v5.1 runs "as v4"); `manifest.json` names each source and sha256. Each statement is
-  explained (budget 0) right before its one read; groups M-1 → M-5 in order, smallest first inside a group. Each read stops
-  when rows_read > its budget (`stop_at_rows_read` = budget + 1), and a group's budgets add up to its §7.1 set limit:
-  M-1 20, M-2 250 (each ≤ 100), M-3 10 (pair read; 3b explain only, option (b), rendered with the one 1a pair
-  AVEM S000066454 2026-05 that `REH-M3-pair` reads), M-4 1,000, M-5 1,100. d1-today < 2,000,000; day cap 10,000; worst
-  case 2 × 2,380 = 4,760. M-S1 forbids a SCAN of fund_holdings_monthly, bond_offering_fact, ops_case_event and
-  fund_snapshot_monthly, and any skip-scan (`ANY(`). **M-6 is not in the plan:** the tool refuses `EXPLAIN QUERY PLAN` of a
-  write statement; `kits/reh/manifest.json` `m6` lists the 88 + 2 statements. Dry-run it against `test/fixtures/reh-ledger`
-  (the real ledger after MEASURE.CTRY2, 66 lines, sha256 `c2688df4…`); tests in `test/reh.test.mjs`.
+- `plans/reh.json` — runnable (MA-DEC-D1TOOL.REH v2): the C-10 rehearsal measurement plan, runbook v5.2 §7.1 M-1…M-6,
+  **to run once on Wed 23 Dec 2026 after 08:15Z and before 11:37Z — the tool has no date gate; check the date and time
+  before `run`.** Its statements are a kit of its own, `kits/reh/` (`node tools/d1-measure/kits/reh/build-kit.mjs [--check]`):
+  D1Q files from the release commit `c99256d`, comment lines dropped as D1Q does and split with wrangler 4.96.0's own splitter
+  (vendored from the release build, `;` inside literals kept), and the D1R texts from the runbook lines (v5.1 G2 at
+  `79bf174`, unchanged in v5.2; v4 S4.3 3b, S6b.2/S6b.4, S7.2 G3, which v5.x runs "as v4"); `manifest.json` names each source
+  and sha256. M-1…M-5: each statement is explained (budget 0) right before its one read; groups in order, smallest first
+  inside a group. Each read stops when rows_read > its budget (`stop_at_rows_read` = budget + 1), and a group's budgets add
+  up to its §7.1 set limit: M-1 20, M-2 250 (each ≤ 100), M-3 10 (pair read; 3b explain only, option (b), rendered with the
+  one 1a pair AVEM S000066454 2026-05 that `REH-M3-pair` reads), M-4 34,000 (1.2.0 4,000, 1.2.1 15,000, post-check 15,000),
+  M-5 1,100. M-6 last: `EXPLAIN QUERY PLAN` of the 88 reproducible apply/rollback statements (`m6-*`, explain-only kit
+  statements, budget 0); the 2 day-rendered ones (COST delete E4, R3) stay on the day (manifest `m6`). 127 steps;
+  d1-today < 2,000,000; day cap 100,000; worst case 2 × 35,380 = 70,760. M-S1 (plan-wide) forbids a SCAN of
+  fund_holdings_monthly, ops_case_event and fund_snapshot_monthly, and any skip-scan (`ANY(`); `SCAN bond_offering_fact` is
+  allowed plan-wide (M-4's 1.2.1 and post-check scan it by design; the tool cannot scope M-S1 to a step), so the 10 ptotal
+  M-6 trees are checked by reading them. Dry-run it against `test/fixtures/reh-ledger` (the real ledger after
+  MEASURE.CTRY2, 66 lines, sha256 `c2688df4…`); tests in `test/reh.test.mjs`.
 - `plans/exposure.json` — draft (`runnable: false`) with its inputs listed; not runnable until filled.
 
 ## Tests

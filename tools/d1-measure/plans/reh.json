@@ -1,17 +1,16 @@
 {
   "plan": "reh",
-  "description": "MA-DEC-D1TOOL.REH (DML-1221-8): the C-10 rehearsal measurement plan, runbook v5.1 §7.1 M-1…M-5, read-only, to run ONCE on Wed 23 Dec after 08:15Z against the release commit c99256d. Every statement is explained (0 rows) right before its one read; groups in the §7.1 order (M-1 G2 → M-2 registry/DAYS checks → M-3 COST 3b → M-4 S6b checks → M-5 UIT checks), smallest first inside each group. Statements: kit tools/d1-measure/kits/reh (built by build-kit.mjs from the release commit and the runbook lines; manifest.json names each source). M-3 is option (b): 3b explain-only on a one-pair rendering whose pair comes from REH-M3-pair. M-6 (EXPLAIN of the applies and rollbacks) is NOT in this plan: the tool refuses EXPLAIN QUERY PLAN of a write statement (render.mjs checkReadOnlySingle); kits/reh/manifest.json \"m6\" lists all 88 reproducible statements and the 2 day-rendered ones.",
-  "note": "DAY AND TIME — NOT ENFORCED BY THE TOOL: run only on Wed 23 Dec 2026, after 08:15Z. d1m.mjs has no date gate (it blocks Sundays, 04:00–05:00, 05:50–07:10, 11:40–12:10, 17:40–18:10 and 23:50–00:10Z, and 180 s before each); whoever runs it checks the date and time first. LIMITS: each query step stops after the call when rows_read > its budget (stop_at_rows_read = budget + 1; the tool's own 2 × budget stop is looser), so a §7.1 set limit is enforced as per-statement budgets whose sum equals it — M-1 20 (> 20); M-2 10 + 40 + 100 + 100 = 250 (> 250 for the set, each ≤ 100); M-3 pair read 10 + 3b explain 0 ≤ 2 × 1 + 10 = 12; M-4 520 + 240 + 240 = 1,000; M-5 5 × 10 + 20 + 175 + 3 × 285 = 1,100. Every explain step has budget 0 (any row read stops). A stop ends the run (one run per statement, no retry: the ledger refuses a step id twice). GATES: d1-today < 2,000,000 on every call (plan) and on the first query step (REH-M1-g2); day cap 10,000 (today's ledger spend + the next budget). WORST CASE at the tool's 2 × budget stop: 2 × (20 + 250 + 10 + 1,000 + 1,100) = 4,760 ≤ 10,000. M-S1: forbid a SCAN of every table these statements touch that is over 1,000 rows or has no size on record — fund_holdings_monthly, bond_offering_fact (11,576 facts on 25 Nov), ops_case_event (no size on record) — and of fund_snapshot_monthly (744 headers; the only allowed SCAN of it is the documented E4 `SCAN s`, runbook v5.1 §7.1 M-6 and S0.8a, which is not in this plan); \"ANY(\" (a skip-scan reads a whole table without the word SCAN); no inner-loop SCAN exemption. Tables scanned and allowed (≤ 1,000 rows): fund_entity_link 264 (ROUTE.COST L6), sqlite_master 167 (REHEARSAL.ONLINE X9). EXPECTED STOP (local estimate, not a D1 figure): REH-M4-pre-120 reads ≈ 1,990 rows (> 520) and REH-M4-pre-121-plan shows SCAN bond_offering_fact — either ends the run before M-5. See MA-DEC-D1TOOL.REH_Report.md.",
+  "description": "MA-DEC-D1TOOL.REH v2 (DML-1221-8, DML-1221-9): the C-10 rehearsal measurement plan, runbook v5.2 §7.1 M-1…M-6, read-only, to run ONCE on Wed 23 Dec after 08:15Z (before 11:37Z) against the release commit c99256d. M-1…M-5: every statement is explained (0 rows) right before its one read; groups in the §7.1 order (M-1 G2 → M-2 registry/DAYS checks → M-3 COST 3b → M-4 S6b checks → M-5 UIT checks), smallest first inside each group. M-6 last: EXPLAIN QUERY PLAN of all 88 reproducible apply/rollback statements (registry apply 10, apply-manual 26, rollback 36; DAYS apply 2, rollback 2; ptotal apply 5, rollback 5; UIT apply 1, rollback 1), explain only, budget 0 — never run; their recorded trees are C-3's per-apply seek basis for Thu 24. The 2 day-rendered M-6 statements (COST delete E4, rollback R3) are not here: runbook S0.8a / S4 on the day. Statements: kit tools/d1-measure/kits/reh (built by build-kit.mjs from the release commit and the runbook lines; manifest.json names each source). M-3 is option (b): 3b explain-only on a one-pair rendering whose pair comes from REH-M3-pair.",
+  "note": "DAY AND TIME — NOT ENFORCED BY THE TOOL: run only on Wed 23 Dec 2026, after 08:15Z and before 11:37Z. d1m.mjs has no date gate (it blocks Sundays, 04:00–05:00, 05:50–07:10, 11:40–12:10, 17:40–18:10 and 23:50–00:10Z, and 180 s before each); whoever runs it checks the date and time first. LIMITS: each query step stops after the call when rows_read > its budget (stop_at_rows_read = budget + 1; the tool's own 2 × budget stop is looser), so a §7.1 set limit is enforced as per-statement budgets whose sum equals it — M-1 20 (> 20); M-2 10 + 40 + 100 + 100 = 250 (> 250 for the set, each ≤ 100); M-3 pair read 10 + 3b explain 0 ≤ 2 × 1 + 10 = 12; M-4 4,000 + 15,000 + 15,000 = 34,000 (DML-1221-9 decision 1: pre-120 ≈ 2 × the LOCAL estimate 1,990; pre-121 and post each ≥ the 11,576 facts of Release_Ledger_November_2026 with room for growth); M-5 5 × 10 + 20 + 175 + 3 × 285 = 1,100; M-6 88 × 0. Every explain step has budget 0 (any row read stops; any row written stops). A stop ends the run (one run per statement, no retry: the ledger refuses a step id twice). GATES: d1-today < 2,000,000 on every call (plan) and on the first query step (REH-M1-g2); day cap 100,000 (today's ledger spend + the next budget). WORST CASE at the tool's 2 × budget stop: 2 × (20 + 250 + 10 + 34,000 + 1,100 + 0) = 70,760 ≤ 100,000. M-S1 (plan-wide; the tool cannot scope M-S1 to a step): forbid a SCAN of fund_holdings_monthly, ops_case_event (no size on record) and fund_snapshot_monthly (744 headers; the only allowed SCAN of it is the documented E4 `SCAN s`, not in this plan); \"ANY(\" (a skip-scan reads a whole table without the word SCAN); no inner-loop SCAN exemption. SCAN bond_offering_fact is ALLOWED plan-wide (v2, DML-1221-9 decision 1): M-4's 1.2.1 and post-check are full scans by design. It is therefore also not an M-S1 stop for the 10 M-6 ptotal apply/rollback explains, which touch bond_offering_fact too — their trees are recorded and reviewed (a LOCAL advisory EXPLAIN shows SEARCH … USING PRIMARY KEY for all 10, not a D1 figure). Tables scanned and allowed (≤ 1,000 rows): fund_entity_link 264 (ROUTE.COST L6), sqlite_master 167 (REHEARSAL.ONLINE X9). See MA-DEC-D1TOOL.REH_Report.md.",
   "kit": "tools/d1-measure/kits/reh",
   "ledger": "/Users/navinkumar/MeridianAtlas-work/d1-measure/ledger",
   "runnable": true,
   "inputs": {},
-  "day_cap_rows": 10000,
+  "day_cap_rows": 100000,
   "d1_today_max_rows_read": 2000000,
   "m_s1": {
     "forbid": [
       "SCAN fund_holdings_monthly",
-      "SCAN bond_offering_fact",
       "SCAN ops_case_event",
       "SCAN fund_snapshot_monthly",
       "ANY("
@@ -158,9 +157,9 @@
       "kind": "query",
       "statement": "m4-ptotal-pre-120",
       "params": [],
-      "budget": 520,
-      "stop_at_rows_read": 521,
-      "note": "M-4 (C6b-1, S6b.2): precondition 1.2.0 — 171 PK-prefix seeks (accession_number, tranche_seq 0). Budget 520 = the runbook's only figure (BND.BUILD §4 \"≈ 350–520\", the apply guard). LOCAL ESTIMATE (not D1): the 171 accessions hold 1,990 tranche-0 fact rows in the 25 Nov offering load, so this read is expected to stop the run after the call (> 520)."
+      "budget": 4000,
+      "stop_at_rows_read": 4001,
+      "note": "M-4 (C6b-1, S6b.2): precondition 1.2.0 — 171 PK-prefix seeks (accession_number, tranche_seq 0). Budget 4,000 (DML-1221-9 decision 1) ≈ 2 × the LOCAL estimate 1,990 tranche-0 rows of the 25 Nov offering load (a budget input, not a D1 figure); the rehearsal measures it. Stops when rows_read > 4,000."
     },
     {
       "id": "REH-M4-pre-121-plan",
@@ -168,16 +167,16 @@
       "statement": "m4-ptotal-pre-121",
       "params": [],
       "budget": 0,
-      "note": "M-4 (plan first, 0 rows): today's tree of m4-ptotal-pre-121; M-S1 before its read"
+      "note": "M-4 (plan first, 0 rows): today's tree of m4-ptotal-pre-121; expected SCAN bond_offering_fact (allowed plan-wide, v2); other M-S1 rules before its read"
     },
     {
       "id": "REH-M4-pre-121",
       "kind": "query",
       "statement": "m4-ptotal-pre-121",
       "params": [],
-      "budget": 240,
-      "stop_at_rows_read": 241,
-      "note": "M-4 (C6b-1, S6b.2): precondition 1.2.1. bond_offering_fact has PK (accession_number, tranche_seq, field) only, so field/parser_version filters cannot seek: a local EXPLAIN shows SCAN bond_offering_fact (11,576 facts on 25 Nov) — M-S1 forbids it, so its plan step stops the run before this read."
+      "budget": 15000,
+      "stop_at_rows_read": 15001,
+      "note": "M-4 (C6b-1, S6b.2): precondition 1.2.1. bond_offering_fact has PK (accession_number, tranche_seq, field) only, so field/parser_version cannot seek: a full SCAN of bond_offering_fact (11,576 facts, Release_Ledger_November_2026), allowed in M-S1 (v2). Budget 15,000 (DML-1221-9 decision 1): ≥ 11,576 with room for growth. Stops when rows_read > 15,000."
     },
     {
       "id": "REH-M4-post-plan",
@@ -185,16 +184,16 @@
       "statement": "m4-ptotal-post",
       "params": [],
       "budget": 0,
-      "note": "M-4 (plan first, 0 rows): today's tree of m4-ptotal-post; M-S1 before its read"
+      "note": "M-4 (plan first, 0 rows): today's tree of m4-ptotal-post; expected SCAN bond_offering_fact (allowed plan-wide, v2); other M-S1 rules before its read"
     },
     {
       "id": "REH-M4-post",
       "kind": "query",
       "statement": "m4-ptotal-post",
       "params": [],
-      "budget": 240,
-      "stop_at_rows_read": 241,
-      "note": "M-4 (C6b-1, S6b.4): post-check, pre-apply (expects n 0). Same filter as 1.2.1 (local EXPLAIN: SCAN bond_offering_fact). Set: 520 + 240 + 240 = 1,000 = the §7.1 set limit."
+      "budget": 15000,
+      "stop_at_rows_read": 15001,
+      "note": "M-4 (C6b-1, S6b.4): post-check, pre-apply (expects n 0). Same filter as 1.2.1: a full SCAN of bond_offering_fact (allowed, v2). Budget 15,000 (DML-1221-9 decision 1). Set: 4,000 + 15,000 + 15,000 = 34,000 = the §7.1 set limit (v5.2)."
     },
     {
       "id": "REH-M5-p1-plan",
@@ -365,6 +364,710 @@
       "budget": 285,
       "stop_at_rows_read": 286,
       "note": "M-5 (S7.2 G3): SCAN fund_entity_link (264) + 4 PK seeks. Set: 10 × 5 + 20 + 175 + 3 × 285 = 1,100 = the §7.1 set limit."
+    },
+    {
+      "id": "REH-M6-jobs-apply-01-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-apply-01",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply.sql@c99256d statement 1 of 10 (S8.3 registry apply); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-apply-02-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-apply-02",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply.sql@c99256d statement 2 of 10 (S8.3 registry apply); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-apply-03-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-apply-03",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply.sql@c99256d statement 3 of 10 (S8.3 registry apply); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-apply-04-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-apply-04",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply.sql@c99256d statement 4 of 10 (S8.3 registry apply); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-apply-05-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-apply-05",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply.sql@c99256d statement 5 of 10 (S8.3 registry apply); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-apply-06-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-apply-06",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply.sql@c99256d statement 6 of 10 (S8.3 registry apply); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-apply-07-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-apply-07",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply.sql@c99256d statement 7 of 10 (S8.3 registry apply); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-apply-08-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-apply-08",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply.sql@c99256d statement 8 of 10 (S8.3 registry apply); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-apply-09-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-apply-09",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply.sql@c99256d statement 9 of 10 (S8.3 registry apply); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-apply-10-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-apply-10",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply.sql@c99256d statement 10 of 10 (S8.3 registry apply); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-01-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-01",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 1 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-02-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-02",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 2 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-03-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-03",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 3 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-04-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-04",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 4 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-05-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-05",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 5 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-06-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-06",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 6 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-07-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-07",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 7 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-08-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-08",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 8 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-09-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-09",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 9 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-10-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-10",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 10 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-11-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-11",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 11 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-12-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-12",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 12 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-13-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-13",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 13 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-14-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-14",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 14 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-15-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-15",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 15 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-16-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-16",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 16 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-17-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-17",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 17 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-18-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-18",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 18 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-19-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-19",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 19 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-20-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-20",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 20 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-21-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-21",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 21 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-22-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-22",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 22 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-23-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-23",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 23 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-24-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-24",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 24 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-25-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-25",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 25 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-manual-26-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-manual-26",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql@c99256d statement 26 of 26 (S8.3 registry apply-manual); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-01-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-01",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 1 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-02-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-02",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 2 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-03-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-03",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 3 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-04-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-04",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 4 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-05-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-05",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 5 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-06-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-06",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 6 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-07-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-07",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 7 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-08-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-08",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 8 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-09-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-09",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 9 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-10-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-10",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 10 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-11-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-11",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 11 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-12-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-12",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 12 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-13-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-13",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 13 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-14-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-14",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 14 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-15-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-15",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 15 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-16-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-16",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 16 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-17-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-17",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 17 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-18-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-18",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 18 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-19-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-19",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 19 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-20-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-20",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 20 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-21-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-21",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 21 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-22-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-22",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 22 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-23-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-23",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 23 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-24-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-24",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 24 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-25-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-25",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 25 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-26-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-26",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 26 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-27-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-27",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 27 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-28-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-28",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 28 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-29-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-29",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 29 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-30-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-30",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 30 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-31-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-31",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 31 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-32-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-32",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 32 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-33-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-33",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 33 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-34-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-34",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 34 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-35-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-35",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 35 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-jobs-rollback-36-plan",
+      "kind": "explain",
+      "statement": "m6-jobs-rollback-36",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-jobs-rollback.sql@c99256d statement 36 of 36 (S8 rollback (registry)); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-days-apply-1-plan",
+      "kind": "explain",
+      "statement": "m6-days-apply-1",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-holdings-days-apply.sql@c99256d statement 1 of 2 (S8.4 DAYS F2 apply); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-days-apply-2-plan",
+      "kind": "explain",
+      "statement": "m6-days-apply-2",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-holdings-days-apply.sql@c99256d statement 2 of 2 (S8.4 DAYS F2 apply); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-days-rollback-1-plan",
+      "kind": "explain",
+      "statement": "m6-days-rollback-1",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-holdings-days-rollback.sql@c99256d statement 1 of 2 (S8 / §6.2 #5 DAYS F2 rollback); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-days-rollback-2-plan",
+      "kind": "explain",
+      "statement": "m6-days-rollback-2",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Ops/migrations/registry-2026-12-holdings-days-rollback.sql@c99256d statement 2 of 2 (S8 / §6.2 #5 DAYS F2 rollback); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-ptotal-apply-1-plan",
+      "kind": "explain",
+      "statement": "m6-ptotal-apply-1",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Corporate Atlas/bonds/apply/ptotal-apply.sql@c99256d statement 1 of 5 (S6b.3 ptotal apply); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-ptotal-apply-2-plan",
+      "kind": "explain",
+      "statement": "m6-ptotal-apply-2",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Corporate Atlas/bonds/apply/ptotal-apply.sql@c99256d statement 2 of 5 (S6b.3 ptotal apply); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-ptotal-apply-3-plan",
+      "kind": "explain",
+      "statement": "m6-ptotal-apply-3",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Corporate Atlas/bonds/apply/ptotal-apply.sql@c99256d statement 3 of 5 (S6b.3 ptotal apply); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-ptotal-apply-4-plan",
+      "kind": "explain",
+      "statement": "m6-ptotal-apply-4",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Corporate Atlas/bonds/apply/ptotal-apply.sql@c99256d statement 4 of 5 (S6b.3 ptotal apply); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-ptotal-apply-5-plan",
+      "kind": "explain",
+      "statement": "m6-ptotal-apply-5",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Corporate Atlas/bonds/apply/ptotal-apply.sql@c99256d statement 5 of 5 (S6b.3 ptotal apply); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-ptotal-rollback-1-plan",
+      "kind": "explain",
+      "statement": "m6-ptotal-rollback-1",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Corporate Atlas/bonds/apply/ptotal-rollback.sql@c99256d statement 1 of 5 (S6b / §6.2 #7b ptotal rollback); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-ptotal-rollback-2-plan",
+      "kind": "explain",
+      "statement": "m6-ptotal-rollback-2",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Corporate Atlas/bonds/apply/ptotal-rollback.sql@c99256d statement 2 of 5 (S6b / §6.2 #7b ptotal rollback); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-ptotal-rollback-3-plan",
+      "kind": "explain",
+      "statement": "m6-ptotal-rollback-3",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Corporate Atlas/bonds/apply/ptotal-rollback.sql@c99256d statement 3 of 5 (S6b / §6.2 #7b ptotal rollback); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-ptotal-rollback-4-plan",
+      "kind": "explain",
+      "statement": "m6-ptotal-rollback-4",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Corporate Atlas/bonds/apply/ptotal-rollback.sql@c99256d statement 4 of 5 (S6b / §6.2 #7b ptotal rollback); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-ptotal-rollback-5-plan",
+      "kind": "explain",
+      "statement": "m6-ptotal-rollback-5",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Corporate Atlas/bonds/apply/ptotal-rollback.sql@c99256d statement 5 of 5 (S6b / §6.2 #7b ptotal rollback); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-uit-apply-1-plan",
+      "kind": "explain",
+      "statement": "m6-uit-apply-1",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Corporate Atlas/migrations/ma-dec-hld-uit-link-2-apply.sql@c99256d statement 1 of 1 (S7.3 UIT apply); explain only. The tree is C-3's per-apply seek basis on Thu 24."
+    },
+    {
+      "id": "REH-M6-uit-rollback-1-plan",
+      "kind": "explain",
+      "statement": "m6-uit-rollback-1",
+      "params": [],
+      "budget": 0,
+      "note": "M-6 (explain only, 0 rows; never run): App/Corporate Atlas/migrations/ma-dec-hld-uit-link-rollback.sql@c99256d statement 1 of 1 (S7 UIT rollback); explain only. The tree is C-3's per-apply seek basis on Thu 24."
     }
   ]
 }

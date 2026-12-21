@@ -1,7 +1,15 @@
-# MA-DEC-GOLIVE — Runbook v5.1: the single December go-live, Thu 24 Dec 2026
+# MA-DEC-GOLIVE — Runbook v5.2: the single December go-live, Thu 24 Dec 2026
 
 ```text
-VERSION:     v5.1 — MA-DEC-RUNBOOK5.FIX (Control v1 7710d63f…e2a6, Task v1 92084df8…de2a), run r-20261221T083827Z-c123,
+VERSION:     v5.2 — MA-DEC-D1TOOL.REH v2 (Control v2 fd19c272…a99e, Task v2 26b6dbd1…8a1d), run r-20261221T144932Z-760a,
+             Mon 21 Dec 2026, DML-1221-9. Desk only. Go-live date, step order and the set of live calls are unchanged.
+             Changes from v5.1 (runbook sha 6dacb309…, commit 79bf174):
+             R-1 M-4 limit > 1,000 → > 34,000 for the set (1.2.0 4,000 · 1.2.1 15,000 · post-check 15,000; §7.1; error 44)
+             · R-2 C6b-1 step total ≤ 1,000 → ≤ 35,000 (M-4 set + apply guard ≤ 1,000): unmetered go-live + 34,000, worst-day
+             base 4,520,524 → 4,554,524, R0 ≤ 124,476 → R0 gate 120,000 (worst 4,845,524), Block 4 gate account ≤ 311,000,
+             S14 read gate −135,524 (S0.6, S14, S17, §4.1, §4.2, §4.3, §4.5) · R-3 rehearsal Tue 22 → Wed 23, after 08:15Z,
+             before 11:37Z (header, §1.1, D-6, S12, O-1, §7) · R-4 M-6: 88 statements explained at the rehearsal, 2 on the day (§7.1).
+             v5.1 — MA-DEC-RUNBOOK5.FIX (Control v1 7710d63f…e2a6, Task v1 92084df8…de2a), run r-20261221T083827Z-c123,
              Mon 21 Dec 2026: the RUNBOOK5.REVIEW edits (FAIL, e26c482f…) applied. Desk only. Go-live date, step order and the set
              of live calls are unchanged. Changes from v5:
              E-1 country-flip test rewrite (§1.2 P5, §1.3, D-3) · E-2 switch-off variants prepared and tested (D-12, §6.2, R2, O-5)
@@ -13,7 +21,7 @@ VERSION:     v5.1 — MA-DEC-RUNBOOK5.FIX (Control v1 7710d63f…e2a6, Task v1 9
              Assumes release HEAD = 02ab548 + the release-packet commit (country switch on at `App/ETF Refresh/src/index.js:35`,
              stamp rel-20261224, docs/ regenerated). v4 (Sat 12, 1d58e8f, sha 39daa64c…) is in git; why it failed: §8.1.
 FOR:         the go-live release packet (MA-DEC-GOLIVE, issued ≈ Wed 23 with its /change-request, after the C-10 rehearsal
-             (Tue 22) and the C-11 readiness review). This runbook is not permission for anything: every step runs only under
+             (Wed 23, after 08:15Z) and the C-11 readiness review). This runbook is not permission for anything: every step runs only under
              that packet's Founder-approved Control and its /change-request.
 BASE:        branch December-2026. Release code: proxy b6bec0a + earlier (Changes/Overlap/Compare on at 700 rows / 2,000 pairs;
              Exposure stock on, reserve 780,000) + the release-packet commit (Exposure country on, DML-1221-2). Holdings, Ops,
@@ -124,7 +132,7 @@ can read anonymous `d1-today` before and after every D1 block (Control "What" 1)
 
 ## 1. Preconditions
 
-### 1.1 Before the day (Tue 22 – Wed 23)
+### 1.1 Before the day (Wed 23)
 | # | Check | Pass |
 |---|---|---|
 | D-1 | MA-DEC-GOLIVE release packet issued with Control, Task, Start Approval (= release approval, on final hashes after the C-11 PASS) and a `/change-request` covering: Pages source switch; COST migration (N headers) + UIT migration; bond `ptotal-apply.sql` (171 rows); registry writes; `OPS_INGEST_KEYS` put; two LaunchAgent reinstalls; holdings cron change; Access paths; entities-api deploy (BND-02, `proceeds_total`); **meridian-proxy deploy with Changes/Overlap/Compare/Exposure stock and country on**; **the switch-off edit as the proxy's rollback (§6.2 R-P)** | Founder-approved |
@@ -132,7 +140,7 @@ can read anonymous `d1-today` before and after every D1 block (Control "What" 1)
 | D-3 | `git diff 02ab548 HEAD --stat -- App/ docs/` lists only: `App/ETF Refresh/src/index.js` (the `:35` flip — `git diff 02ab548 HEAD -- "App/ETF Refresh/src/index.js"` shows `EXPOSURE_COUNTRY_ENABLED = false` → `true` and nothing else), `App/ETF Refresh/tests/kill-switch.test.mjs` (`SHIPPED_ON` gains the country switch **and** the three country-off tests `:84–96`, `:127–141`, `:143–147` are rewritten to derive every expectation from `SHIPPED_ON` and `REQUIRES` — E-1, §1.3), the stamp files (`App/index.html`, `App/Ops/src/console-page.js`, `App/Ops/tests/patch-rel.test.mjs`, and any test the stamp needs), and `docs/` — or the release packet names any other `App/` change | nothing else |
 | D-4 | Suites (§1.4) green on HEAD, `ops-a` M-2 mirror check included (RF-1) | all pass |
 | D-5 | Cron three-point check for the holdings expression change on record (count stays 4 of 5) | present |
-| D-6 | **C-10 rehearsal (Tue 22) done** on the release commit: every read-only D1 statement of §4.1 marked **B** measured once by the §7.1 table (M-1…M-6, order and limits), and the six D-12 switch-off patches tested and bundled (R2), every D1Q apply rendered and run against a local node:sqlite copy in the D1Q form (§7 R5/R13), no route call | recorded, figures folded into the release packet |
+| D-6 | **C-10 rehearsal (Wed 23, after 08:15Z, before 11:37Z) done** on the release commit: every read-only D1 statement of §4.1 marked **B** measured once by the §7.1 table (M-1…M-6, order and limits), and the six D-12 switch-off patches tested and bundled (R2), every D1Q apply rendered and run against a local node:sqlite copy in the D1Q form (§7 R5/R13), no route call | recorded, figures folded into the release packet |
 | D-7 | Founder usage room after the Wed 23 reset; safe pause points: before S4, after S10 (§6.3) | Founder confirms |
 | D-8 | Founder can sign in to: GitHub (Settings → Pages), Cloudflare dashboard, Zero Trust (meridian-ops Access app), the Ops console; `"$W" whoami` shows `workers_scripts` and `d1` | confirmed |
 | D-9 | **No ETF-tab Changes/Overlap/Compare/Exposure use by anyone until S5 on Thu 24** (old proxy `9253b611`: Changes measured 5,946,020 rows for one EEM call on the a4a9087 SQL and ≈ 861M for 12 calls on the live SQL — ROUTE.COST §3, GOLIVE stop2 §3; risk of public calls accepted, DML-1212-3/-7) | Founder aware |
@@ -180,7 +188,7 @@ changes only the constant(s) in `src/index.js:31–35` and `SHIPPED_ON` (D-12, �
 | S0.3 | Suites §1.3 | green; `firds-ops-seed` `(old path)` | any red → STOP |
 | S0.4 | **Rollback targets, re-read now.** For each Worker `"$W" deployments list -c <toml> --json` (Cloudflare API, 0 D1) → `$GL/targets.txt` | expected (unchanged since 12 Dec, GOLIVE stop2 §2): meridian-holdings **`b12dc029-1da4-44be-925d-e459b8fc049b`** · meridian-proxy `9253b611-341b-4c70-8e24-d2b3bc642553` (**not a rollback target**, §6.2 R-P) · meridian-entities-api `e35d7c55-013f-4bf5-8bb2-a7d75fe60eca` · meridian-ops `d9c3c386-e6e1-45bd-afd9-26cc3a06d409` · meridian-entities-enrich `aa39edf6-6509-4931-9aef-b306c694fbec` · meridian-control `0b832475…` (not touched) | holdings ≠ `b12dc029…` → STOP. Any other differs → record it as that Worker's target |
 | S0.5 | **Hold record for S4–S10:** no `/run` caller active; holdings cron is Sunday-only until S10; `"App/Corporate Atlas/scripts/entities-enrich-boost-status.sh"` → **Paused: YES**, `ops_job_pause` pause_id 4 open to 2027-01-15; `"App/Corporate Atlas/scripts/firds-seed-status.sh"` → idle; **S-3: no mapper run planned** | `$GL/hold.txt` | boost not paused → STOP |
-| S0.6 | **`TODAY`** (after 07:10Z; analytics lag 25–30 min, so the 06:50 enrich may not show until ≈ 07:20) → `W0` = rowsWritten, `R0` = rowsRead. **Do not open the console's Drift & Budget tab before S2** (old meridian-ops recounts `openfigi-status`, ≈ 171k reads a load), **nor after S2 on Thu 24** (E-4, S2 check 2) | recorded | **Go/no-go §4.3: `R0` ≤ 150,000** |
+| S0.6 | **`TODAY`** (after 07:10Z; analytics lag 25–30 min, so the 06:50 enrich may not show until ≈ 07:20) → `W0` = rowsWritten, `R0` = rowsRead. **Do not open the console's Drift & Budget tab before S2** (old meridian-ops recounts `openfigi-status`, ≈ 171k reads a load), **nor after S2 on Thu 24** (E-4, S2 check 2) | recorded | **Go/no-go §4.3: `R0` ≤ 120,000** |
 | S0.7 | **EXPLAINs** (0 rows each, measured 12 Dec): E1, E2, E3 as v4 S0.7 (`D1R "EXPLAIN QUERY PLAN <statement>"`, literals `'S000000000'` / `'2026-09'`) | E1 `SEARCH … COVERING INDEX idx_holdings_series_month`; E2 subquery on that index + rowid lookup; E3 `SCAN e` + `SEARCH f … idx_holdings_status_series_month` + `SEARCH s … idx_snapshot_series` | any `SCAN` of `fund_holdings_monthly` → §6.4. E3 differs → STOP before S4 |
 | S0.8 | **Holdings state and the day's COST set:** (a) `D1R "SELECT key, value FROM holdings_pipeline_state WHERE key IN ('hold_all_jobs','etf_offset','last_run_status','etf_cursor_series','etf_cursor_stall','etf_tier_state')"`; (b) **1c** and **1d**, one D1R each, text verbatim from `App/ETF Refresh/migrations/ma-dec-hld-cost-1-precheck.sql`; (c) **1a** → `$GL/cost-1a.json` | `hold_all_jobs` = `false`; no `etf_cursor_series` / `etf_tier_state`; **1d `ok` = 1**, **N = `n_headers`**, 1a ↔ 1c one to one. Record N and rows in `$GL/state-before.json` | `hold_all_jobs` = `true` → find out why first. **1d `ok` = 0 → no COST today** (§6.4). N = 0 → S4 steps 2 and 3b skipped |
 | S0.8a | **E4/E5** (0 rows each, measured 11–12 Dec): `EXPLAIN QUERY PLAN` + the step-2 delete rendered with S0.8's N; + 3b rendered with S0.8's 1a pairs. Skip if N = 0 | E4: target PK seek on `sqlite_autoindex_fund_snapshot_monthly_1`; `MATERIALIZE st` with `SCAN s` (header table, expected) + `SEARCH f … idx_holdings_status_series_month`; E5: PK probes only | D1 rejects → STOP before S4. `SCAN f` in E4 → STOP before S4 |
@@ -347,16 +355,16 @@ Pass: `hold_all_jobs` = `false`; `etf_offset` and the N `offset_*` keys as at S4
 
 ### S14 — Manual holdings `/run` — **not run by default** (DML-1215-6 kept it as a gated option)
 - **Why not by default:** its writes are bounded by code (Thursday limit 15,000 + 2,000 overshoot + 500 uncounted = 17,500, [DAYS] §3), but its **reads have no D1 measurement** — the new code has never run, and the old code's end events carry `rows_read: null` (REHEARSAL.ONLINE §3.2). The only figure is the DAYS estimate ≤ 260k. Control: every prescribed live call carries a measured cost. So the first new-code run is the **Fri 25 04:00Z cron (55k)**, unattended, with heartbeats (M2 of v4 holds: the cron writes `ops_job_run`, a manual `/run` does not).
-- **S14 stays off on Thu 24 (v5.1).** With the second openfigi recount in the worst day (E-4), its read gate is R0 ≤ −101,524 (§4.3): no morning can pass it. The text below is kept for a later day only.
-- **If the Founder chooses to run it at S17** (their call, recorded with this cost basis): gates (§4.3) W ≤ 75,698 and R0 ≤ −101,524 (cannot pass on Thu 24) at that moment; [L] `"$W" tail meridian-holdings --format pretty | tee "$GL/holdings-run-tail.txt"`; [F] in their own Terminal: `S="$(cat "App/ETF Refresh/.env.holdings-run")"` (the file holds the bare secret: one line, no `=`, DML-1211-10) → `curl -s -X POST -H "X-Holdings-Run-Secret: $S" https://meridian-holdings.navinmv1981.workers.dev/run` → `{"ok":true,"message":"Pipeline triggered"}` → `unset S`. Start by 17:05 so it ends before 17:40. Stop: `exceededCpu`, an exception, or no `Batch done` within 15 min → hold (§6.3) and decide at S17.
+- **S14 stays off on Thu 24 (v5.1; gate v5.2).** With the second openfigi recount in the worst day (E-4), its read gate is R0 ≤ −135,524 (§4.3): no morning can pass it. The text below is kept for a later day only.
+- **If the Founder chooses to run it at S17** (their call, recorded with this cost basis): gates (§4.3) W ≤ 75,698 and R0 ≤ −135,524 (cannot pass on Thu 24) at that moment; [L] `"$W" tail meridian-holdings --format pretty | tee "$GL/holdings-run-tail.txt"`; [F] in their own Terminal: `S="$(cat "App/ETF Refresh/.env.holdings-run")"` (the file holds the bare secret: one line, no `=`, DML-1211-10) → `curl -s -X POST -H "X-Holdings-Run-Secret: $S" https://meridian-holdings.navinmv1981.workers.dev/run` → `{"ok":true,"message":"Pipeline triggered"}` → `unset S`. Start by 17:05 so it ends before 17:40. Stop: `exceededCpu`, an exception, or no `Batch done` within 15 min → hold (§6.3) and decide at S17.
 
 ### S12 — Case clean-up (**not on Thu 24**; earliest Mon 28 after 05:00Z, outside 05:50–07:10Z and the windows)
-- After the Main Lane reads the cases of the first new-code runs (Fri 25 04:00 holdings, Sun 27 04:00 holdings, Sun 27 11:00 FIRDS). Steps as v4 S12, with **D1Q** in place of D1F for the apply and rollback: `node App/Ops/tools/case-cleanup.mjs --apply --G1 <n> --G2 <n> --G3 <n> --I3 <n> --I4 <n> --with I1,I2,I3,I4 --out App/Ops/migrations/cases-2026-12-cleanup-apply.sql` → `D1Q` it; rollback `D1Q App/Ops/migrations/cases-2026-12-cleanup-rollback.sql`. Its pre-check (≈ 2–3k, *est.*) is a **B** row: measured read-only **on its own day** (not at the Tue 22 rehearsal, review §4), smallest first, before the apply.
+- After the Main Lane reads the cases of the first new-code runs (Fri 25 04:00 holdings, Sun 27 04:00 holdings, Sun 27 11:00 FIRDS). Steps as v4 S12, with **D1Q** in place of D1F for the apply and rollback: `node App/Ops/tools/case-cleanup.mjs --apply --G1 <n> --G2 <n> --G3 <n> --I3 <n> --I4 <n> --with I1,I2,I3,I4 --out App/Ops/migrations/cases-2026-12-cleanup-apply.sql` → `D1Q` it; rollback `D1Q App/Ops/migrations/cases-2026-12-cleanup-rollback.sql`. Its pre-check (≈ 2–3k, *est.*) is a **B** row: measured read-only **on its own day** (not at the Wed 23 rehearsal, review §4), smallest first, before the apply.
 
 ### S16 — Manual FIRDS run — skipped. First new-code FIRDS run: **Sun 27 Dec 11:00Z** (scheduled, observed, §5).
 
 ### S17 — End-of-day decision (≈ 15:00Z) [F+L]
-Keep or roll back using S1–S11, S13, S15-lite, S6c and the S5 figures. Keep = all hard checks passed. Roll back = §6 (full or partial), before 17:40Z or after 18:10Z, always before 23:50Z. Record S14 as not run (v5.1: its gate cannot pass on Thu 24, §4.3). Write the watch-list owners (§5) into the release record.
+Keep or roll back using S1–S11, S13, S15-lite, S6c and the S5 figures. Keep = all hard checks passed. Roll back = §6 (full or partial), before 17:40Z or after 18:10Z, always before 23:50Z. Record S14 as not run (v5.2: its read gate, −135,524, cannot pass on Thu 24, §4.3). Write the watch-list owners (§5) into the release record.
 
 ### S18 — Records (≈ 15:20Z, ≈ 45 min; no D1, no deploy) [L], per the release packet's Control
 1. **Release Ledger December** rows: Pages; meridian-ops code (ops-v1) and secret (ops-v2); COST (N, 1b sha, rendered delete sha); meridian-proxy (proxy-v1; switches; S5 Δ figures; meter `c`); meridian-entities-api (api-v1); bond rows (vector, post-check); UIT link; registry (JOBS, DAYS F2); enrich-v1; holdings-v1 + cron; LaunchAgents; Access; any R-P switch-off deploy.
@@ -441,7 +449,7 @@ bound one statement — ROUTE.COST §0; the bound comes from the plan and the so
 | C5-u | S5 | unmetered served-month look-ups inside C5-2…C5-8 | D1 | ≈ 5 per call → 35 | SWITCHON.REVIEW §5 | — | — |
 | C6-1…3 | S6 | `/api/exposure/etf/IYLD`, `/MBB`, `/EEM` (cold, g4) | entities-api | 786 / 742 / 6,503 | M · as C0-8…C0-10 | status ≠ S0.10's → S6 rollback | L |
 | C6-4 | S6 | `/api/fi/coverage?golive=1` (miss) | entities-api | 1,528 (BND-02's ≈ 305 already included — N-3) | M · BND.CHECK §5 (1 + 34 + 943 + 550 after BND-02) | no `totals.documents` → S6 rollback | L |
-| C6b-1 | S6b | precondition ×2, apply (D1Q, 5 statements), post-check | D1 | ≤ 1,000 total; writes 171 | **B** · guard ≈ 350–520 (BND.BUILD §4, *est.*), PK seeks (PT1 EXPLAIN, REHEARSAL2) | vector ≠ `[40,40,40,40,11]`; read-only statement > 2 × its rehearsal figure (M-4); **apply statement > 2 × its EXPLAIN-proven seek count (M-6, C-3)**; step total > 1,000 → rollback | L |
+| C6b-1 | S6b | precondition ×2, apply (D1Q, 5 statements), post-check | D1 | ≤ 35,000 total (v5.2, DML-1221-9: read-only checks = the M-4 set 34,000 — 1.2.0 4,000, 1.2.1 15,000, post-check 15,000 — + apply guard ≤ 1,000); writes 171 | **B** · 1.2.0: 171 PK-prefix seeks, ≈ 1,990 rows (local copy, *est.*, not a D1 figure); 1.2.1 and post-check: full `SCAN bond_offering_fact` (PK only; 11,576 facts, Release_Ledger_November_2026) each; apply guard ≈ 350–520 (BND.BUILD §4, *est.*), PK seeks (PT1 EXPLAIN, REHEARSAL2) | vector ≠ `[40,40,40,40,11]`; read-only statement > 2 × its rehearsal figure (M-4); **apply statement > 2 × its EXPLAIN-proven seek count (M-6, C-3)**; step total > 35,000 → rollback | L |
 | C6c-1 | S6c | `#/fi` page load | entities-api | 1,528 | M · BND.CHECK §5 | page error → S6c stop rule | F |
 | C6c-2 | S6c | `#/bond/0000092122-24-000083/0` → **F2 `/api/fi/bonds/{acc}/{seq}`** (E-3) | entities-api | ≤ 1,528 | M · inventory row 40 (`/api/fi/{issuers,ciks,bonds}/…` ≈ 1.5k measured) | as S6c | F |
 | C7-1 | S7 | P1–P5, G3, apply, Q1–Q4 (D1Q/D1R) | D1 | ≤ 1,100 total; writes ≈ 8 | **B** · P5 catalogue 167 (REHEARSAL.ONLINE §6, M); `fund_entity_link` whole table 264 (ROUTE.COST L6, M) × ≤ 4 reads | any EXPECT fails → no apply; read-only statement > 2 × its rehearsal figure (M-5); **apply statement > 2 × its EXPLAIN-proven seek count (M-6, C-3)**; step total > 1,100 → STOP / rollback | L |
@@ -454,15 +462,15 @@ baselines; S0.11 Cases tab; S5 `etf-holdings-stored` SPY/MBB, `etf-changes` QQQ,
 S6 R-EXP1 on SPY/QQQ/AGG/BND (no per-fund figure; replaced by IYLD/MBB/EEM, measured W1R5); browser loads of the home page and
 ETF tab; S14 by default.
 
-### 4.2 Day totals (computed with `node`, 21 Dec — v5.1 recomputed by RUNBOOK5.FIX; inputs = the §4.1 budgets; N = 8 shown — 3 × N writes, N reads)
+### 4.2 Day totals (computed with `node`, 21 Dec — v5.1 recomputed by RUNBOOK5.FIX, v5.2 by D1TOOL.REH v2 (S6b 1,000 → 35,000); inputs = the §4.1 budgets; N = 8 shown — 3 × N writes, N reads)
 
 ```
 S4 (N-2):                 1a 750 + 1c 9 + 1d 791 + 1b 750 + delete (791 + N) 799 + 3a 750 + 3b N 8 + 3c 9 = 3,866  (v5: 3,858)
-unmetered go-live reads:  S0 11,133 · S2 171,493 · S8 250 · S4 3,866 · S5u 37 · S6 9,559 · S6b 1,000 · S6c 3,056 · S7 1,100
-                          · S10 10 · S15 20                                                      = 201,524
+unmetered go-live reads:  S0 11,133 · S2 171,493 · S8 250 · S4 3,866 · S5u 37 · S6 9,559 · S6b 35,000 · S6c 3,056 · S7 1,100
+                          · S10 10 · S15 20                                                      = 235,524
 diff meter (actual rows): 1,002 + 22,287 + 16,547 + 12,173 + 21,060 + 11,267 + 20,912           = 105,248  (charged 106,246)
 exposure meter:           248,515 + 539,394                                                      = 787,909
-GO-LIVE READS (planned)                                                     201,524 + 105,248 + 787,909 = 1,094,681
+GO-LIVE READS (planned)                                                     235,524 + 105,248 + 787,909 = 1,128,681
 GO-LIVE WRITES (planned): S2 4 · S4 3×8 = 24 · S5 meters 2×7 + 2×2 = 18 · S6b 171 · S7 8 · S8 100 = 325
 ```
 **N-5:** D1 `rows_written` also counts index entries, so the S6b, S7 and S8 write figures above run low (the real figures are
@@ -470,20 +478,20 @@ recorded from `meta.rows_written`). Immaterial against 100,000.
 
 | | Reads | Writes | Limit | Source / arithmetic |
 |---|---|---|---|---|
-| Go-live, planned (all steps, S14 not run) | **1,094,681** | **325** | 5,000,000 / 100,000 | above |
+| Go-live, planned (all steps, S14 not run) | **1,128,681** | **325** | 5,000,000 / 100,000 | above |
 | Rest of the day, not go-live (after S0) | ≤ 374,000 (Ops ≤ 74k, site ≈ 0.3M; [DAYS] §3.2 Tue/Thu/Sat, *est.*) | ≤ 1,802 (Ops ingest/sweep 600 + public meter writes ≤ 501 + 501 (R-3, W-3) + site/admin 200) | | v4 §4.1; SWITCHON.REVIEW R-3 |
 | Metered routes, worst case for the whole day (public + go-live) | ≤ 3,945,000 (exposure 3,280,000 + diff 500,000 + 165,000) | in the line above | | EXP.SWITCHON.REVIEW RF-3 |
-| **Expected day** (Thursday background as measured: 72,018 reads / 133 writes for Fri 11 to 18:30Z, REHEARSAL2 §3; no second openfigi recount, E-4 (a)) | **≈ 1,166,699** (23 % of 5M) | **≈ 2,260** (2.3 % of 100k) | | 72,018 + 1,094,681; 133 + 325 + 1,802 |
-| **Worst day** = R0 + unmetered go-live + metered ceiling + rest **+ a second openfigi recount (E-4 (b))** | R0 + 4,691,524 | W0 + 2,131 | | 201,524 + 3,945,000 + 374,000 + 171,000; 325 + 1,802 + 4 (the recount's snapshot row, ≈ 4 row-writes, `ops-api.js:131`) |
+| **Expected day** (Thursday background as measured: 72,018 reads / 133 writes for Fri 11 to 18:30Z, REHEARSAL2 §3; no second openfigi recount, E-4 (a)) | **≈ 1,200,699** (24 % of 5M) | **≈ 2,260** (2.3 % of 100k) | | 72,018 + 1,128,681; 133 + 325 + 1,802 |
+| **Worst day** = R0 + unmetered go-live + metered ceiling + rest **+ a second openfigi recount (E-4 (b))** | R0 + 4,725,524 | W0 + 2,131 | | 235,524 + 3,945,000 + 374,000 + 171,000; 325 + 1,802 + 4 (the recount's snapshot row, ≈ 4 row-writes, `ops-api.js:131`) |
 
 **N-6 — the worst day is not a bound for 08:45Z (S1) to ≈ 12:10Z (S5).** In that window the new site is served but the old
 proxy `9253b611` still answers its unbounded `/api/etf-*` routes to anyone (D-9; one EEM Changes call measured 5,946,020 rows,
 ROUTE.COST §3). The worst-day line counts only the new code's metered ceiling; it says nothing about a public call to the old
 routes before S5. That risk is the one accepted in DML-1212-3/-7.
 
-**Margins (v5.1, E-4).** Worst reads stay ≤ 4,850,000 (150k under 5M) only while **R0 ≤ 158,476** (4,850,000 − 4,520,524 −
-171,000); gate **150,000**: 150,000 + 4,520,524 + 171,000 = 4,841,524. Worst writes stay ≤ 95,000 while **W0 ≤ 92,869**
-(gate 90,000, unchanged). v5's R0 figures (329,484 / gate 320,000) are withdrawn. Measured Thursday-morning analogues: R0 ≈ 46k (Thu 17, ≈ 167k account after the tool's 121,378 at 07:18Z —
+**Margins (v5.2, E-4 + DML-1221-9).** Worst reads stay ≤ 4,850,000 (150k under 5M) only while **R0 ≤ 124,476** (4,850,000 −
+4,554,524 − 171,000; 4,554,524 = 235,524 + 3,945,000 + 374,000); gate **120,000**: 120,000 + 4,554,524 + 171,000 = 4,845,524.
+Worst writes stay ≤ 95,000 while **W0 ≤ 92,869** (gate 90,000, unchanged). The v5 and v5.1 R0 figures are withdrawn (history in git). Measured Thursday-morning analogues: R0 ≈ 46k (Thu 17, ≈ 167k account after the tool's 121,378 at 07:18Z —
 DML-1217-3) and 46,382 (Sat 12 08:42Z — stop2 §2); W0 70 (Sat 12). The country call C5-12 alone is 539,394 = 10.8 % of 5M.
 
 **Per block (`TODAY` read before and after each; expected account increase, lagged 25–30 min):**
@@ -495,22 +503,22 @@ DML-1217-3) and 46,382 (Sat 12 08:42Z — stop2 §2); W0 70 (Sat 12). The countr
 | 2 | S8, S9, S11 | 250 | 100 |
 | 3 | S4 | 3,866 | 24 |
 | 4 | S5 | 893,194 (105,248 + 787,909 + 37) | 18 |
-| 5 | S6, S6b, S6c, S7 | 14,715 | 179 |
+| 5 | S6, S6b, S6c, S7 | 48,715 | 179 |
 | 6 | S10, S15-lite, S13 | 30 | 0 |
-| | **Total** | **1,094,681** | **325** |
+| | **Total** | **1,128,681** | **325** |
 
 ### 4.3 Go / no-go gates (hard limits 100k writes, 5M reads, account-wide, DML-1203-1)
-- **At S0.6:** **GO if `W0` ≤ 90,000 and `R0` ≤ 150,000** (rounded down from 92,869 and 158,476; v5.1, E-4). Otherwise
+- **At S0.6:** **GO if `W0` ≤ 90,000 and `R0` ≤ 120,000** (rounded down from 92,869 and 124,476; v5.2, E-4 + DML-1221-9). Otherwise
   **NO-GO for every D1 step and route check** → fallback **Thu 31** (DML-1221-2).
 - **Before S5 (Block 4):** worst case from here = account now (M3) + metered ceiling 3,945,000 (it contains the S5 calls) +
-  unmetered go-live still to come 14,782 (S5u 37 + Block 5 14,715 + Block 6 30) + rest of day 374,000 + a second openfigi
-  recount 171,000 (E-4) ≤ 4,850,000 → **GO for S5's checks while account ≤ 345,218** (use 345,000). Expected at that point
-  ≈ R0 + 186,742 (Blocks 0–3) ≈ 0.23–0.26M; at the R0 gate, 336,742 ≤ 345,000.
+  unmetered go-live still to come 48,782 (S5u 37 + Block 5 48,715 + Block 6 30) + rest of day 374,000 + a second openfigi
+  recount 171,000 (E-4) ≤ 4,850,000 → **GO for S5's checks while account ≤ 311,218** (use 311,000). Expected at that point
+  ≈ R0 + 186,742 (Blocks 0–3) ≈ 0.23–0.26M; at the R0 gate, 306,742 ≤ 311,000.
   Otherwise deploy S5 but skip C5-10…C5-13 (Exposure checks) and decide at S17 (Exposure stays on unchecked, or R-P off).
 - **Before each uncached Exposure call (C5-10, C5-12):** account (M3) + 780,000 ≤ 2,000,000 (the tool's gate for the same
   calls, CTRY2/E1D plans).
-- **Before S14:** current writes + 17,500 + 1,802 ≤ 95,000 (→ W ≤ 75,698) and R0 ≤ 4,850,000 − 4,520,524 − 171,000 − 260,000
-  = **−101,524** (the 260k *est.* and the E-4 recount added to the worst case; v5: 69,484). **No R0 passes: S14 stays off on
+- **Before S14:** current writes + 17,500 + 1,802 ≤ 95,000 (→ W ≤ 75,698) and R0 ≤ 4,850,000 − 4,554,524 − 171,000 − 260,000
+  = **−135,524** (the 260k *est.* and the E-4 recount added to the worst case; v5.2 base 4,554,524). **No R0 passes: S14 stays off on
   Thu 24.** (Any later reading would come from the Cloudflare dashboard, not Drift & Budget, E-4.)
 
 ### 4.4 Sources (short names)
@@ -527,10 +535,10 @@ MEASURE v4stop (`MA-DEC-DIFF.MEASURE_Report_v4stop.md`, XLE/C2 rungs) · v7stop 
 - **O-1** The **B** rows (C8-1, C4-4 3b, C6b-1, C7-1, C10-1) have no D1 figure yet: measure them read-only at the C-10
   rehearsal by the §7.1 table (M-1…M-6, order and limits), and put the figures into the release packet; the applies' write
   counts are fixed by their `changes` vectors and their read stop is 2 × the EXPLAIN-proven seek count (C-3). The S12
-  pre-check is measured on its own day, not Tue 22.
+  pre-check is measured on its own day, not at the Wed 23 rehearsal.
 - **O-2** A go-live plan for `tools/d1-measure` (Control C-4 "prefer the tool") would need new kit statements and a plan file —
   outside this packet's allowed paths. Decide whether the release packet adds one (e.g. for S0.8/S15-lite reads) or keeps D1R.
-- **O-3** S14: **off on Thu 24** (reads unmeasured; v5.1 read gate −101,524, §4.3). The Fri 25 cron is its first measurement (§5.1).
+- **O-3** S14: **off on Thu 24** (reads unmeasured; v5.2 read gate −135,524, §4.3). The Fri 25 cron is its first measurement (§5.1).
 - **O-4** The country bound (CTRY §8 (b)): 5,585 of 8,968 delta used; the Fri 25 cron (55k writes ≈ 6.1k rows at c ≈ 9.0)
   can use the rest, so **after Fri 25 04:00Z the 780,000 bound is no longer proven** until a new `served-set-check` (3,471 rows
   measured) runs — needs a new plan file (step ids cannot repeat). Until then a country miss is still charged its real cost,
@@ -649,7 +657,7 @@ checks C5-1…C5-14 still apply. Holdings stays on `b12dc029` (Sunday-only) unti
 
 ---
 
-## 7. Rehearsal checklist (C-10, Tue 22 Dec; not Sunday, after 07:10Z, outside the windows)
+## 7. Rehearsal checklist (C-10, Wed 23 Dec, after 08:15Z and before 11:37Z; not a live holdings day — the live cron is Sunday-only until S10; outside the windows)
 
 v4 §7 R1–R13 hold with these changes:
 - **R2** dry runs (`WRANGLER_SEND_METRICS=false "$W" deploy --dry-run --outdir … -c <toml>`) on the release commit for all five
@@ -668,7 +676,7 @@ v4 §7 R1–R13 hold with these changes:
 - **New R15:** every §4.1 command line is printed from this runbook and diffed against the release packet's copy.
 
 ### 7.1 Rehearsal measurement table (R14; RUNBOOK5.REVIEW §4 and C-1)
-Read-only, after 07:10Z, outside the windows. `TODAY` before and after; it must be ≤ 2,000,000 before the first statement.
+Read-only, Wed 23 after 08:15Z and before 11:37Z, outside the windows. `TODAY` before and after; it must be ≤ 2,000,000 before the first statement.
 Smallest first, in the order below. **One run per statement, no retry.** Record `meta.rows_read` per statement in the release
 packet's §4.1 copy (R15 diffs it). On Thu 24 the per-statement stop for these read-only statements is 2 × that figure.
 
@@ -677,14 +685,14 @@ packet's §4.1 copy (R15 diffs it). On Thu 24 the per-statement stop for these r
 | M-1 | G2 `etf_master` PK, 3 tickers (C10-1) | 1st | > 20 |
 | M-2 | DAYS F2 post-check (read-only), `registry-2026-12-jobs-precheck.sql` (D1Q, 18 rows) and `…-jobs-postcheck.sql`, before any apply | 2nd | > 250 for the set; any single statement > 100 |
 | M-3 | COST 3b rendered from Tue's 1a (N PK probes) | 3rd | > 2 × N + 10 |
-| M-4 | S6b precondition 1.2.0 / 1.2.1 and the post-check (pre-apply: expects n 0) | 4th | > 1,000 for the set |
+| M-4 | S6b precondition 1.2.0 / 1.2.1 and the post-check (pre-apply: expects n 0) | 4th | > 34,000 for the set: 1.2.0 > 4,000, 1.2.1 > 15,000, post-check > 15,000 (v5.2, DML-1221-9; 1.2.1 and the post-check are full scans of `bond_offering_fact`, 11,576 facts, by design) |
 | M-5 | UIT P1–P5, G3, Q1–Q4 (pre-apply) | 5th | > 1,100 for the set |
-| M-6 | `EXPLAIN QUERY PLAN` of every **apply** and **rollback** statement the day runs (registry ×2 + rollback, DAYS, ptotal, UIT, COST delete E4, R3) | any (0 rows) | any `SCAN` of a table over 1,000 rows, other than the documented E4 `SCAN s` |
+| M-6 | `EXPLAIN QUERY PLAN` of every **apply** and **rollback** statement the day runs (registry ×2 + rollback, DAYS, ptotal, UIT, COST delete E4, R3). **v5.2:** the **88 reproducible** statements are explained at the rehearsal (last, 0 rows each); the **2 day-rendered** ones — COST delete E4 (S0.8a) and R3 (S4) — on the day | last (0 rows) | any `SCAN` of a table over 1,000 rows, other than the documented E4 `SCAN s` (the tool allows `SCAN bond_offering_fact` plan-wide for M-4, so for the 10 ptotal statements this is checked on their recorded plans) |
 
 - **Applies** cannot be measured read-only. On Thu 24 their per-statement stop is **> 2 × the EXPLAIN-proven seek count** (from
   M-6) plus the step's total budget in §4.1 (C-3) — not "2 × rehearsal figure", which they will not have.
 - **S14** is not measurable without running the new holdings code; it **stays off on Thu 24** (§2 S14, §4.3).
-- **S12 pre-check** (≈ 2–3k, *est.*) is measured **on its own day** (≥ Mon 28), not on Tue 22.
+- **S12 pre-check** (≈ 2–3k, *est.*) is measured **on its own day** (≥ Mon 28), not at the Wed 23 rehearsal.
 
 ---
 
@@ -699,5 +707,6 @@ packet's §4.1 copy (R15 diffs it). On Thu 24 the per-statement stop for these r
 - **The full change list by step is in `claude/packets/MA-DEC-RUNBOOK5_Report.md` §1.**
 
 ### 8.2 History
-v5.1 (this file): RUNBOOK5.FIX, change list in the header; item → line table in `claude/packets/MA-DEC-RUNBOOK5.FIX_Report.md`.
+v5.2 (this file): D1TOOL.REH v2, change list in the header; figures and commands in `claude/packets/MA-DEC-D1TOOL.REH_Report.md`.
+v5.1: `git show 79bf174:claude/packets/MA-DEC-GOLIVE_Runbook.md` (RUNBOOK5.FIX; item → line table in `claude/packets/MA-DEC-RUNBOOK5.FIX_Report.md`).
 v5: `git show 74b64eb:claude/packets/MA-DEC-GOLIVE_Runbook.md`. v4 (Sat 12 plan): `git show 1d58e8f:claude/packets/MA-DEC-GOLIVE_Runbook.md`. v3: `397ff07`. v2: `39b2c73`. v1: `bc4ab7b`.

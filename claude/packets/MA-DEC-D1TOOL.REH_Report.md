@@ -1,155 +1,168 @@
-STOPPED AT GATE: runbook v5.1 §7.1 M-4 / §4.1 C6b-1 is wrong — the S6b checks cost far more than their 1,000-row limit (local copy of the bond facts: 1.2.0 precondition ≈ 1,990 rows; 1.2.1 and the post-check are full SCANs of bond_offering_fact, 11,576 rows each), so the rehearsal stops at M-4 and never reaches M-5. Also M-6 cannot run in the tool, as the Control anticipated. The plan is built and dry-run to the runbook as written; the Main Lane must amend M-4 before Wed 23.
-
-# MA-DEC-D1TOOL.REH — Report (rehearsal measurement plan reh.json; desk, no D1)
+# MA-DEC-D1TOOL.REH v2 — Report (rehearsal plan v2: M-4 limits, M-6 explains of write statements, runbook v5.2; desk, no D1)
 
 ```text
-PACKET:   MA-DEC-D1TOOL.REH · Control v1 1b58e997…0356 · Task v1 53881bb9…181 · run r-20261221T131222Z-81be
+PACKET:   MA-DEC-D1TOOL.REH · Control v2 fd19c272…a99e · Task v2 26b6dbd1…8a1d · run r-20261221T144932Z-760a
 ROLE:     Builder lane (LANE_OPENER_v4, sha256 fc17f98b…b707)
-BASE:     91a36af = origin/December-2026 · release commit c99256d · runbook v5.1 6dacb30986d11e3c… · release build report 380697786b07f68e…
-D1/HTTP:  none (no D1 call, no deploy, no route call; git to GitHub only)
-OUTCOME:  STOPPED AT GATE (runbook §7.1 M-4 / §4.1 C6b-1 — §1). Deliverables committed for the Main Lane review.
+BASE:     4926acb = origin/December-2026 (checked) · release commit c99256d · runbook v5.1 6dacb30986d11e3c… (79bf174)
+          · pinned v1 report MA-DEC-D1TOOL.REH_Report_v1stop.md dec05371…8288 (checked)
+D1/HTTP:  none (no D1 call, no deploy, no route call; git to GitHub only). No write statement was run anywhere; the
+          88 M-6 statements were only planned by a LOCAL node:sqlite EXPLAIN (advisory, §6), never against D1.
+OUTCOME:  done — plan v2 + tool feature + runbook v5.2, for Main Lane review.
 ```
 
-## 1. Why the run stops (the gate)
+## 1. Results
 
-**Finding G-1: M-4 cannot stay within its §7.1 limit, so a plan built to that limit ends the rehearsal at M-4, before M-5.**
-- **What §7.1 says.** M-4 = "S6b precondition 1.2.0 / 1.2.1 and the post-check", limit "> 1,000 for the set". §4.1 C6b-1 budgets the whole S6b step at ≤ 1,000. Its only basis is "guard ≈ 350–520 (BND.BUILD §4, *est.*)". That figure is for the **apply's guard** (an EXISTS that stops at its first row), not for these three read-only statements.
-- **Schema.** `bond_offering_fact` has `PRIMARY KEY (accession_number, tranche_seq, field) WITHOUT ROWID` and no other index anywhere in the repo (`ma-nov-bond-cr2.sql`).
-- **What the statements do on that schema:**
-  - **1.2.0** (`tranche_seq = 0 … accession_number IN (171)`) does a PK-prefix seek per accession and reads every tranche-0 fact row of each.
-  - **1.2.1** and the **post-check** (`field = 'proceeds_total' AND parser_version = 'bonds-offering-1.2.1'`) cannot seek. They are a full `SCAN bond_offering_fact`.
-- **Local copy.** I loaded the 25 Nov offering load into node:sqlite: `offer-apply-run1/2.sql`, with their bond_issuance guards stripped. This is a local estimate, not a D1 figure (C-17).
-  - It holds **11,576 facts**, the exact figure in `Release_Ledger_November_2026.md`.
-  - The 171 accessions have **1,990 tranche-0 rows**.
-  - `EXPLAIN QUERY PLAN` gives `SEARCH … USING PRIMARY KEY (accession_number=? AND tranche_seq=?)` for 1.2.0, and `SCAN bond_offering_fact` for 1.2.1 and the post-check. Running `ANALYZE` changes neither plan.
-- **Result.** The set costs about 1,990 + 2 × 11.6k ≈ 25k rows against a 1,000 limit. With §7.1's order (M-4 before M-5), the plan stops in one of two places:
-  - at `REH-M4-pre-120`, after its call (≈ 1,990 > 520 rows read);
-  - or at `REH-M4-pre-121-plan`, where M-S1 forbids `SCAN bond_offering_fact`.
-
-  Either way **M-5 (S7 UIT, C7-1) is never measured**, and D-6 cannot be met for S6b or S7. The same arithmetic makes §4.1 C6b-1's "≤ 1,000 total" and the S6b step-total stop wrong for Thu 24.
-- **Not decided here (Main Lane).** Options include:
-  - new M-4 limits and budgets backed by a measured figure (also changing §4.1/§4.2);
-  - running M-5 before M-4;
-  - rewriting the 1.2.1 and post-check statements to use the PK (e.g. `accession_number IN (…) AND tranche_seq = 0 AND field = 'proceeds_total'`).
-
-  Each is a runbook change: Control "No in-session deviations".
-
-**Finding G-2: M-6 is not runnable with this tool (Control item 2: "say so and list it").**
-- `render.mjs` `checkReadOnlySingle` refuses an `EXPLAIN QUERY PLAN` that is not followed by `SELECT`/`WITH`, or that contains a write keyword. That covers all 90 M-6 statements:
-  - 88 reproducible statements: registry apply 10, apply-manual 26, registry rollback 36, DAYS apply 2 and rollback 2, ptotal apply 5 and rollback 5, UIT apply 1 and rollback 1;
-  - 2 day-rendered statements: COST delete E4 and R3.
-- `kits/reh/manifest.json` `m6` lists each one with its refusal. The test "M-6: the tool refuses…" checks every one.
-- No tool change was made: Control item 2 prescribes listing them, and item 4 says "no new tool feature just for this". So the C-3 per-apply stop on Thu 24 ("2 × the EXPLAIN-proven seek count") still has no M-6 source.
-- REHEARSAL2 shows D1 itself accepts these EXPLAINs (PT1: `EXPLAIN QUERY PLAN` of ptotal-apply statement 1). The open question is a tool decision, not a D1 limit.
-
-**Note N-1 (no action):** runbook §7 still says "C-10, Tue 22". This Control says Wed 23 after 08:15Z, and the plan follows the Control.
-
-## 2. What was built (allowed paths only: `tools/d1-measure/`, this report, the Control and Task)
-
-| File | sha256 | What |
+| Item | Value | Command |
 |---|---|---|
-| `tools/d1-measure/plans/reh.json` | `ea17c3fd3d7525693960ea7885b67036bdfb1dd2ff9df641c73fbabc083d21fa` | the plan: 39 steps (20 explains at budget 0, 19 reads), runnable |
-| `tools/d1-measure/kits/reh/build-kit.mjs` | `91fd0759…c9ec` | builds the statement kit from `git show c99256d:` and the runbook lines; `--check` |
-| `tools/d1-measure/kits/reh/wrangler-splitter-4.96.0.mjs` | `c6af1f3d…a7d990` | the release build's splitter, vendored (body sha `dae7a5ff…77cf` = MA-DEC-RELEASE.BUILD §8's copy) + 5-line provenance header |
-| `tools/d1-measure/kits/reh/statements/*.sql` (20), `rendered/*.sql` (40), `manifest.json` (`7003ca6e…4284243`) | — | the statements, their renderings (the dry-run cross-check), sources, M-6 list |
-| `tools/d1-measure/test/reh.test.mjs` | `076ae03a…e604` | 10 tests |
-| `tools/d1-measure/test/fixtures/reh-ledger/{ledger,attempts}.jsonl` | `c2688df4…1e7c` / `7d82bb90…00c8` | the real ledger copied byte for byte (66 + 66 lines, after MEASURE.CTRY2; `cmp` identical) |
-| `tools/d1-measure/README.md` | `0d129e89…5267` | "Plans" entry, including the date note |
+| Plan `tools/d1-measure/plans/reh.json` | sha256 `8171706556ff57995ee6737152dcbbe54d3b0189289d8b1ecd2997319f25b252` | `shasum -a 256` |
+| Plan worst case | **70,760** ≤ 100,000 (= 2 × (20 + 250 + 10 + 34,000 + 1,100 + 0)) | `node -e 'const p=require("./tools/d1-measure/plans/reh.json");let w=0;for(const s of p.steps)w+=2*s.budget;console.log(w)'` → `70760` |
+| Plan shape | 127 steps: 108 explains (20 M-1…M-5 + 88 M-6), 19 reads; day cap 100,000; d1-today < 2,000,000 | same `node -e`, step counts |
+| Runbook `claude/packets/MA-DEC-GOLIVE_Runbook.md` v5.2 | sha256 `c07327b22a9773cad6b7d134cb83cee5f13c41aaeeb8614d82487d6c5e399ec9` | `shasum -a 256` |
+| Tests | **107 pass, 0 fail** (95 before + 1 new transport test + 11 in `reh.test.mjs`, 10 of them rewritten for v2, 1 new) | `node --test --no-warnings tools/d1-measure/test/*.test.mjs` |
+| Kit | 237 files, identical to a fresh build | `node tools/d1-measure/kits/reh/build-kit.mjs --check` |
+| Dry-run | exit 0, 879 lines, output sha256 `dc52dfe1…a8f5`; runnable yes; 66 ledger records, no collision, after_stop ok; nothing DEFERRED; **all 127 statements printed**, each `= kit rendered/…`; 88 lines `EXPLAIN QUERY PLAN INSERT/UPDATE/DELETE…`; "planned maximum (every step at budget): 35,380 rows ≤ day cap 100,000" | `node tools/d1-measure/d1m.mjs dry-run tools/d1-measure/plans/reh.json --show-sql --ledger tools/d1-measure/test/fixtures/reh-ledger` |
 
-**Tool code (`d1m.mjs`, `render.mjs`, `tree.mjs`): not changed** (Control item 7). The kit builder and its test are new files, not tool changes.
+## 2. Decision 1 — M-4 limits (plan)
 
-## 3. Statement → source (Control item 1)
+- **Budgets.** `REH-M4-pre-120` is 4,000 (stop at 4,001). `REH-M4-pre-121` is 15,000 (stop at 15,001). `REH-M4-post` is 15,000 (stop at 15,001). **The set is 34,000.** The statements are unchanged: the kit's M-4 files are byte-identical to v1's.
+- **M-S1 scope: plan-wide (the tool cannot scope it).**
+  - `m_s1` is a plan-level field only. `STEP` has no `m_s1` (`d1m.mjs:91–94`), and the Control authorised no other tool feature.
+  - So `SCAN bond_offering_fact` is removed from `forbid` for the whole plan.
+  - Still forbidden: `SCAN fund_holdings_monthly`, `SCAN ops_case_event`, `SCAN fund_snapshot_monthly` and `ANY(`. There is no inner-loop exemption.
+- **Correction to the Control's premise.** The Control says "only M-4 touches that table". That is not so: the **10 M-6 ptotal statements** do too (apply ×5 `INSERT … bond_offering_fact`, rollback ×5 `DELETE FROM bond_offering_fact`).
+  - With the plan-wide allowance, a `SCAN bond_offering_fact` in their trees would **not** stop the tool.
+  - A LOCAL advisory EXPLAIN (§6, not a D1 figure) shows PK seeks for all 10:
+    - apply: `SCAN n-ROW VALUES CLAUSE` + `SEARCH o EXISTS USING PRIMARY KEY (accession_number=? AND tranche_seq=?)`;
+    - rollback: `SEARCH bond_offering_fact USING PRIMARY KEY (accession_number=?)`.
+  - Their recorded D1 trees must be read after the run. The runbook M-6 row says so (v5.2).
 
-Every D1Q statement is taken from `c99256d`; these files are identical at HEAD (tested). Comment lines are dropped as D1Q drops them (`grep -v '^[[:space:]]*--'` inside `$(…)`; tested against bash). The text is then split with wrangler 4.96.0's splitter, which keeps `;` inside string literals. D1R texts are taken from the runbook line, with the shell expansion the runbook's command performs.
+## 3. Decision 3 — tool feature (`render.mjs` only) and tests
 
-| Step ids | Kit statement | Form | Source |
-|---|---|---|---|
-| REH-M1-g2(-plan) | m1-g2 | D1R | v5.1 S10 (2) G2 |
-| REH-M2-jobs-pre-2 | m2-jobs-precheck-2 | D1Q | `App/Ops/migrations/registry-2026-12-jobs-precheck.sql` statement 2 of 2 |
-| REH-M2-days-post | m2-days-postcheck | D1Q | `registry-2026-12-holdings-days-postcheck.sql` 1 of 1 |
-| REH-M2-jobs-pre-1 | m2-jobs-precheck-1 | D1Q | `registry-2026-12-jobs-precheck.sql` 1 of 2 |
-| REH-M2-jobs-post | m2-jobs-postcheck | D1Q | `registry-2026-12-jobs-postcheck.sql` 1 of 1 |
-| REH-M3-pair(-plan) | m3-pair-read | **helper** | not a go-live statement. Control item 4 (b) wants the pair taken from a read in the plan; this is a PK point read of AVEM `S000066454` `2026-05` |
-| REH-M3-3b-plan | m3-cost-3b | D1R | v4 `1d58e8f` S4.3 3b (v5.1: "as v4 S4.3"); `$PAIRS` → `(?1, ?2)`, one tuple in the jq format |
-| REH-M4-pre-120 | m4-ptotal-pre-120 | D1R | v4 S6b.2 first D1R (v5.1: "as v4 S6b.2"). `$ACC` from `ptotal-rows.tsv@c99256d` equals the v4 shell line run as written (tested; 171 distinct accessions) |
-| REH-M4-pre-121 | m4-ptotal-pre-121 | D1R | v4 S6b.2 second D1R |
-| REH-M4-post | m4-ptotal-post | D1R | v4 S6b.4 |
-| REH-M5-p1…p5 | m5-uit-p1…p5 | D1Q | `ma-dec-hld-uit-link-1-precheck.sql` statements 1–5 |
-| REH-M5-g3 | m5-uit-g3 | D1R | v4 S7.2 G3 (v5.1: "the v4 S7.2 statement") |
-| REH-M5-q1…q4 | m5-uit-q1…q4 | D1Q | `ma-dec-hld-uit-link-3-postcheck.sql` statements 1–4 |
+- **The change.** `checkReadOnlySingle(text, 'explain')` now also accepts `EXPLAIN QUERY PLAN` followed **straight** by `INSERT`, `REPLACE`, `UPDATE` or `DELETE`.
+  - For such a step, only those four DML words are exempt from the forbidden list.
+  - These stay refused: `UPSERT`, `RETURNING`, every schema, transaction and `PRAGMA` word, `WITH … <write>`, and a second statement.
+  - A `query` step is unchanged: SELECT/WITH only, no write word.
+  - Unchanged files: `d1m.mjs` (`20a8ef34…`) and `tree.mjs` (`282310d0…`), so the stops are untouched. An explain stops at rows_read > 2 × 0. Any explain stops at rows_written > 0 (or `changes` / `changed_db`).
+- **Existing assertion changed.** The `d1m.test.mjs` assertion "`EXPLAIN QUERY PLAN DELETE FROM t` is refused" now asserts it is accepted, and that `EXPLAIN QUERY PLAN DROP TABLE t` is refused.
+- **New test** "transport (REH v2 …)" covers four groups of cases:
+  - **Accepted:** INSERT, INSERT OR IGNORE … SELECT, INSERT OR REPLACE, REPLACE INTO, UPDATE with a subquery, DELETE with a trailing `;`, `ON CONFLICT … DO UPDATE`, and a comment after the prefix.
+  - **Bare writes refused:** DELETE, INSERT, UPDATE, REPLACE and `EXPLAIN DELETE`, as both an explain step and a query step. `EXPLAIN QUERY PLAN DELETE` in a query step is refused too.
+  - **Hidden writes refused:**
+    - the prefix inside a `--` or `/* */` comment;
+    - `SELECT 1; DELETE`;
+    - `; DELETE` after a `--` comment;
+    - DELETE after `/* ; */`;
+    - two writes;
+    - `/* ; */; DROP`;
+    - `-- ;` then `PRAGMA`;
+    - `';'` in a literal then `; INSERT`;
+    - `WITH … DELETE`;
+    - `DELETE … RETURNING`;
+    - `CREATE`, `DROP`, `PRAGMA` and `EXPLAIN` after the prefix;
+    - `ATTACH` inside an INSERT.
+  - **Through the CLI:**
+    - an explain step of the fixture `delete` statement sends exactly `EXPLAIN QUERY PLAN DELETE FROM fund_snapshot_monthly WHERE series_id = 'S'`;
+    - a canned rows_written 1 stops it, and so does a canned rows_read 1;
+    - a `with-update` explain is refused with 0 calls.
 
-**Byte-identity, stated exactly:**
-- **D1R statements and the pieces of multi-statement D1Q files:** the exact text.
-- **One-statement D1Q files:** wrangler returns these unsplit, and the tool trims every statement (`render.mjs`). So the kit text is the D1Q text without its leading and trailing whitespace. Only `m2-jobs-postcheck` loses anything: one leading newline (`day_text_edge_whitespace_trimmed: true` in the manifest). The trailing `;` is kept.
-- **Server-side split:** D1 splits a remote `--command` itself (release build §8), which cannot be observed offline. The kit uses wrangler's split.
-- **P2 and Q2** are byte-identical text (pre-apply). Both are kept, because the day runs both.
+## 4. M-6 in the plan (decision 3, second half)
 
-**M-3 choice: (b).** Option (a) is not available: the tool cannot render 3b from 1a's output (its only result-fed parameters are a R0-style `pick` and a `months_as` month look-up).
-- `REH-M3-pair` reads the pair's month with `months_as`, `expect_months ["2026-05"]`.
-- `REH-M3-3b-plan` is rendered with that month.
-- The pair comes from the day's 1a set (MA-DEC-HLD.COST.FIX.REVIEW "Today's set", 11 Dec; REHEARSAL2 E5 used the same set) and is a header row in R0 (17 Dec).
-- On Thu 24 the 3b stop is 2 × N + 10.
+- **Kit.** `build-kit.mjs` adds 88 explain-only kit statements, `m6-<file>-<n>`.
+  - They are split from the release files exactly as the D1Q statements are (comment lines dropped, wrangler 4.96.0 splitter).
+  - The test checks each against `git show c99256d:<file>`.
+  - Counts: registry apply 10 (`jobs-apply`), apply-manual 26 (`jobs-manual`), rollback 36 (`jobs-rollback`); DAYS apply 2, rollback 2; ptotal apply 5, rollback 5; UIT apply 1, rollback 1.
+  - Each has only a `rendered/<name>.explain.sql`, with no read rendering.
+  - The manifest's `m6` gives each its `kit_statement` and the tool's verdict: `tool_refusal: null` for all 88.
+- **Plan.** 88 steps `REH-M6-<name>-plan` come **last** (after M-5): kind explain, budget 0, params none, with M-S1 as in §2.
+  - Each tree is recorded by the tool (`out/<id>.tree.txt`, `tree_sha256` in the ledger). These are the C-3 per-apply seek counts for Thu 24.
+  - The canned Wednesday test sends 127 calls, each byte-equal to the kit rendering; 88 of them are `EXPLAIN QUERY PLAN INSERT|UPDATE|DELETE`.
+  - Stops tested on an M-6 step (`REH-M6-jobs-rollback-02-plan`): rows_written 1, rows_read 3, and `SCAN ops_case_event`. Each stops with nothing later sent, and no bare write is ever sent.
+- **The 2 day-rendered statements stay on the day.**
+  - COST delete E4 runs at S0.8a. Its text is `WITH st AS MATERIALIZED (…) DELETE`, which the narrow feature still refuses; tested.
+  - R3 runs at S4 and is rendered from the day's 1b.
+  - Both are listed in manifest `m6` with `kit_statement: null`.
 
-## 4. Order, budgets and limits (Control items 3 and 5)
+## 5. Changed numbers (runbook v5.1 → v5.2), with the command
 
-- **Order:** M-1 → M-2 → M-3 → M-4 → M-5 (§7.1). Each statement's explain (budget 0: any row read stops) runs right before its one read. Inside a group, statements go smallest first, by their plan shape.
-- **Per-statement stop:** each read has `stop_at_rows_read = budget + 1`, so it stops when rows_read > budget. That is tighter than the tool's own 2 × budget stop.
-- **Set limits:** the tool cannot enforce a set, so the budgets of each group add up to exactly its limit (Control item 3).
-
-| § 7.1 | Limit | Budgets (reads, in run order) | Sum | Check |
-|---|---|---|---|---|
-| M-1 | > 20 | g2 20 | 20 | stop at > 20 = limit |
-| M-2 | > 250 set; > 100 single | jobs-pre-2 10 · days-post 40 · jobs-pre-1 100 · jobs-post 100 | 250 | 250 ≤ 250; each ≤ 100 |
-| M-3 | > 2 × N + 10 (N = 1 → 12) | pair read 10 · 3b explain 0 | 10 | 10 ≤ 12 |
-| M-4 | > 1,000 set | pre-120 520 · pre-121 240 · post 240 | 1,000 | 1,000 ≤ 1,000 (but see G-1) |
-| M-5 | > 1,100 set | p1 10 · p2 10 · p3 10 · q1 10 · q2 10 · q4 20 · p5 175 (measured 167, REHEARSAL.ONLINE X9) · p4 285 · q3 285 · g3 285 (`fund_entity_link` 264, ROUTE.COST L6) | 1,100 | 1,100 ≤ 1,100 |
-
-- **Gates:**
-  - d1-today < 2,000,000 on every call (plan field), and set explicitly on the first query step `REH-M1-g2`;
-  - day cap 10,000 (today's ledger spend + the next budget).
-- **Date:** the tool cannot refuse other days — it has no date gate, only its window and Sunday blocks. The rule "run only on Wed 23 Dec 2026, after 08:15Z" is written in the plan note and the README.
-- **M-S1** (plan-wide, so M-1…M-5 explains get it too):
-  - `forbid` `SCAN` of `fund_holdings_monthly`, `bond_offering_fact` (11,576), `ops_case_event` (no size on record) and `fund_snapshot_monthly` (744). The only allowed SCAN of the header table is the documented E4 `SCAN s` (runbook v5.1 §7.1 M-6; S0.8a at `:186`), and E4 is not in this plan.
-  - Also `forbid` `ANY(`: a skip-scan reads the whole table without the word SCAN.
-  - No inner-loop SCAN exemption.
-  - Allowed small scans: `fund_entity_link` 264 and `sqlite_master` 167. An advisory local EXPLAIN of all 20 statements shows no inner-loop scan and only these scans, plus the two M-4 ones of G-1.
-- **Worst case (Control item 5), computed:**
+One command computes every figure: `/private/tmp/claude-501/s/343827996361/scratchpad/v52.mjs` (scratch). Its inputs are the §4.2 budgets with S6b = 34,000 + 1,000. The same arithmetic as one line:
 
 ```
-node -e 'const p=require("./tools/d1-measure/plans/reh.json");let w=0;for(const s of p.steps)w+=2*s.budget;console.log(w)'
-→ 4760   (= 2 × (20 + 250 + 10 + 1,000 + 1,100) = 2 × 2,380) ≤ 10,000
+node -e 'const S6b=4000+15000+15000+1000,un=11133+171493+250+3866+37+9559+S6b+3056+1100+10+20,base=un+3945000+374000,b5=9559+S6b+3056+1100;
+console.log({S6b,un,golive:un+105248+787909,expected:72018+un+105248+787909,base,worst:base+171000,r0max:4850000-base-171000,
+worstAtGate:120000+base+171000,block5:b5,toCome:37+b5+30,s5acct:4850000-3945000-(37+b5+30)-374000-171000,s5atGate:120000+186742,
+s14:4850000-base-171000-260000,planWorst:2*(20+250+10+34000+1100)})'
+→ S6b 35000 · un 235524 · golive 1128681 · expected 1200699 · base 4554524 · worst 4725524 · r0max 124476 · worstAtGate 4845524
+  · block5 48715 · toCome 48782 · s5acct 311218 · s5atGate 306742 · s14 −135524 · planWorst 70760
 ```
 
-## 5. Dry-run (Control item 6)
+| Where | v5.1 | v5.2 |
+|---|---|---|
+| §4.1 C6b-1 budget / step-total stop | ≤ 1,000 / > 1,000 | ≤ 35,000 (M-4 set 34,000 + apply guard ≤ 1,000) / > 35,000; source column names the 1,990 *est.* and the two 11,576-row scans |
+| §4.2 unmetered go-live (S6b term) | 201,524 (S6b 1,000) | **235,524** (S6b 35,000) |
+| §4.2 GO-LIVE READS / table "Go-live, planned" / per-block Total | 1,094,681 | **1,128,681** |
+| §4.2 Expected day | ≈ 1,166,699 (23 %) | **≈ 1,200,699 (24 %)** |
+| §4.2 Worst day | R0 + 4,691,524 | **R0 + 4,725,524** |
+| §4.2 Block 5 planned reads | 14,715 | **48,715** |
+| §4.2 Margins: base / R0 max / gate / worst at gate | 4,520,524 / 158,476 / 150,000 / 4,841,524 | **4,554,524 / 124,476 / 120,000 / 4,845,524** |
+| S0.6 go/no-go and §4.3 "At S0.6" | R0 ≤ 150,000 | **R0 ≤ 120,000** |
+| §4.3 Before S5 (Block 4 gate) | still to come 14,782; account ≤ 345,218 (use 345,000); at gate 336,742 | **48,782; ≤ 311,218 (use 311,000); at gate 306,742** |
+| §4.3 Before S14 / S14 text ×2 / S17 / O-3 | R0 ≤ −101,524 | **R0 ≤ −135,524** (still cannot pass: S14 off) |
+| §7.1 M-4 limit | > 1,000 for the set | **> 34,000** (1.2.0 > 4,000; 1.2.1 > 15,000; post-check > 15,000) |
+| §7.1 M-6 | 90 to explain | 88 at the rehearsal (last), 2 on the day; ptotal trees checked by reading them (plan-wide allowance) |
+| Rehearsal day | Tue 22 | **Wed 23, after 08:15Z, before 11:37Z** — header FOR, §1.1 title, D-6, S12 (`:362`, see N-1), O-1, §7 title + §7.1 intro, `:695` S12 note |
 
-`node tools/d1-measure/d1m.mjs dry-run tools/d1-measure/plans/reh.json --show-sql --ledger tools/d1-measure/test/fixtures/reh-ledger` → exit 0, 259 lines (output sha256 `289a8a34…751c`).
-- The fixture is the real ledger copied byte for byte: 66 records, `c2688df4…1e7c`; attempts 66, `7d82bb90…00c8`. Its result: step-id collisions none, after_stop ok, runnable yes.
-- **All 39 rendered statements are printed**: 131 SQL lines; nothing is DEFERRED. 3b is a preview, using the month the pair read is expected to return.
-- Each rendering equals the kit's `rendered/` file.
-- Planned maximum 2,380 ≤ day cap 10,000.
+Unchanged:
+- W0 gate 90,000 / 92,869;
+- Blocks 0–3 total 186,742;
+- the metered ceiling, the rest of the day and the E-4 recount;
+- §5 / §5.1 (Fri 25 has no S6b; §5 holds no figure that depends on S6b or R0).
 
-## 6. Tests
+The header carries the v5.2 VERSION entry and change list (R-1…R-4), with v5.1 kept below it. §8.2 History names v5.2 as this file and v5.1 at `79bf174`.
 
-`node --test --no-warnings tools/d1-measure/test/*.test.mjs` → **105 pass, 0 fail**: the existing 95 plus 10 new ones in `reh.test.mjs`. They check:
-- **Kit:** the kit equals a fresh build; the D1Q sources at `c99256d` equal the working tree; the D1Q rendering equals bash `grep -v` in `$(…)`; `$ACC` equals the v4 shell line run as written; 3b and the pair read have the exact text; every vendored splitter function appears verbatim in the installed wrangler 4.96.0 `cli.js`.
-- **M-6:** all 90 statements are refused by the tool.
-- **Plan structure:** order, explain before every read, stops, set sums, worst case 4,760, new ids.
-- **Dry-run** against the fixture.
-- **Canned Wednesday run** with the fake wrangler: 39 calls, each sending exactly the kit's rendered file.
-- **Stops:**
-  - M-2 statement at 101;
-  - M-4 pre-120 at 1,990 (before M-5);
-  - `SCAN bond_offering_fact` and the skip-scan `ANY(` at M-4's explain;
-  - the pair header gone;
-  - an explain reading a row;
-  - d1-today at 2,000,000;
-  - Sunday and the 11:40 window;
-  - the day cap.
+**Grep (`grep -nE "Tue 22|150,000|158,476|4,520,524|201,524|1,094,681|1,166,699|4,691,524|14,715|14,782|345,|336,742|101,524|4,841,524|1,000 total|> 1,000\b"`)**: what remains is history only.
+- lines 7, 9 and 10 are the v5.2 change list, stating old → new;
+- line 17 is the v5.1 change list ("R0 gate 320,000 → 150,000").
 
-## 7. Left unmeasured / open
-- **M-4 (G-1):** stops on Wed as built, so **M-5 is not reached** until §7.1 / §4.1 is amended.
-- **M-6 (G-2):** none of the 90 statements is explained by this plan. COST delete E4 and R3 are also not reproducible byte for byte before the day: they are rendered from S4's own 1d/1b output.
-- **3b:** explain only, by design (option (b)). It does not measure an N-pair read.
-- **The helper read `m3-pair-read`** is the one plan statement that the day does not send.
-- **D1's server-side split** of multi-statement `--command` text cannot be observed offline. The release build said to check the result count when S8 runs.
-- **Day/time:** not enforced by the tool (note in the plan and the README).
+No stale C6b-1 "1,000", "150,000" gate or derived figure is in force.
+- "RC-4" does not occur in the runbook. I read "RC-4/Block gates" as the §4.3 Block 4 (before S5) gate, and re-derived it.
+
+## 6. Advisory local check of the 88 (not a D1 figure, C-17)
+
+What was loaded into node:sqlite:
+- the schemas `002-ops-control-plane.sql`, `ma-nov-bond-cr2.sql` and `App/ETF Refresh/schema.sql`, all at `c99256d`;
+- `fund_entity_link` as in the exp test fixture.
+
+On that copy:
+- **All 88 statements EXPLAIN without error.**
+- Every registry and DAYS statement is a `SEARCH ops_job_registry … (job_id=?)` and/or `SEARCH ops_case_event … (idempotency_key=?)`.
+- The ptotal statements are as in §2.
+- UIT apply has one `SCAN fund_entity_link` (264 rows, allowed), inside scalar subquery 3.
+
+The tool's own `mS1()` was run over the 88 local trees with the plan's v2 rules and found **0 hits**. D1's plans on Wed are the record.
+
+## 7. Notes
+
+- **N-1:** runbook S12 (`:362`, v5.1 `:354`) said "not at the Tue 22 rehearsal". The Control's line list (`:16, :127, :135, :530, :652, :687`) missed it. I changed it to Wed 23 under decision 4's rule ("change the runbook's Tue 22 rehearsal mentions"), and it is named in the change list.
+- **N-2:** §7.1 M-3 still reads "COST 3b rendered from Tue's 1a". This is not a "Tue 22" mention, so I left it as is (no in-session deviation). The plan's M-3 uses option (b), the fixed AVEM pair (v1 report §3), not the rehearsal day's 1a. The Main Lane may want the row to say so.
+- **N-3:** `build-kit.mjs` now reads the G2 line from runbook v5.1 at `79bf174` (sha-checked). Before, it read the working tree, which is v5.2 now. A new test checks that the G2 line appears unchanged and exactly once in v5.2.
+- **Pinned record:** `MA-DEC-D1TOOL.REH_Report_v1stop.md` (`dec05371…8288`) is committed. The v1 path now holds this v2 report. Control v2 and Task v2 are committed as packet records.
+
+## 8. Still unmeasured after this packet (until Wed 23 runs)
+
+- **All D1 figures:** M-1…M-5 rows_read, including M-4's real 1.2.0 cost (1,990 is a local estimate only) and the 1.2.1 and post-check scans, and the 88 M-6 D1 trees and their seek counts (C-3 per-apply stops).
+- **COST delete E4 and R3:** explained only on the day (S0.8a / S4).
+- **The 3b N-pair read:** explain only (option (b)). The helper pair read is not a go-live statement.
+- **D1's server-side split** of multi-statement `--command` text: cannot be observed offline (S8 result count on the day).
+- **S12 pre-check:** on its own day (≥ Mon 28). **S14:** off on Thu 24; Fri 25 cron is its first measurement.
+- **Day/time:** not enforced by the tool. The plan note and README say Wed 23, after 08:15Z, before 11:37Z.
+
+## 9. Files committed (explicit paths)
+
+- **Tool code:** `tools/d1-measure/render.mjs` (`e348ff58…`).
+- **Kit:** `kits/reh/build-kit.mjs` (`7ea92540…`), `kits/reh/manifest.json` (`a1d447f4…`), and `kits/reh/statements/m6-*.sql` and `rendered/m6-*.explain.sql` (88 + 88 new).
+- **Plan:** `plans/reh.json` (`81717065…`).
+- **Tests:** `test/reh.test.mjs` (`7706ab47…`) and `test/d1m.test.mjs` (`e0957ea6…`).
+- **Docs:** `README.md` (`54fe7d22…`).
+- **Runbook:** `claude/packets/MA-DEC-GOLIVE_Runbook.md` (`c07327b2…`).
+- **Packet records:** this report, `MA-DEC-D1TOOL.REH_Report_v1stop.md`, `MA-DEC-D1TOOL.REH_Control_v2.md`, `MA-DEC-D1TOOL.REH_Task_v2.md`.
+- **Not staged:** Status, board, Tower, Decisions Log, CLAUDE.md, `13F Seed/gleif-seed.js`.

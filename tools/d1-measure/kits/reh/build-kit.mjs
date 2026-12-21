@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// MA-DEC-D1TOOL.REH — builds the statement kit for plans/reh.json (runbook v5.1 §7.1, M-1…M-6). Local only: no D1, no HTTP.
+// MA-DEC-D1TOOL.REH — builds the statement kit for plans/reh.json (runbook v5.2 §7.1, M-1…M-6). Local only: no D1, no HTTP.
 //
 //   node tools/d1-measure/kits/reh/build-kit.mjs           writes statements/, rendered/ and manifest.json
 //   node tools/d1-measure/kits/reh/build-kit.mjs --check   rebuilds in memory and fails if any committed file differs
@@ -14,8 +14,11 @@
 //     $PAIRS becomes the template `(?1, ?2)`, one pair — Control item 4 (b)).
 //   - One helper read that the day does not send: m3-pair-read (Control item 4 (b): the 3b pair is taken from a read in the
 //     plan). It is the only statement here that is not a go-live statement.
-// M-6 (EXPLAIN of every apply/rollback statement) cannot run in the tool: render.mjs checkReadOnlySingle refuses an
-// EXPLAIN QUERY PLAN that is not followed by SELECT/WITH or holds a write keyword. The manifest lists each such statement.
+// M-6 (v2, DML-1221-9 decision 3): the 88 reproducible apply/rollback statements are kit statements too, explain-only
+// (rendered/<name>.explain.sql, no read rendering): render.mjs now accepts `EXPLAIN QUERY PLAN INSERT|REPLACE|UPDATE|DELETE …`
+// for an explain step. They are split exactly as the D1Q statements above. The 2 day-rendered statements (COST delete E4,
+// rollback R3) stay listed in manifest "m6" only — the day runs them (S0.8a / S4).
+// The runbook G2 line is read from runbook v5.1 at its commit (79bf174); v5.2 does not change it (tested).
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -29,6 +32,7 @@ export const REPO = path.resolve(HERE, '../../../..');
 export const RELEASE = 'c99256d';          // the release commit (MA-DEC-RELEASE.BUILD); HEAD 91a36af changes no source below
 export const RUNBOOK_V4 = '1d58e8f';       // runbook v4 (Sat 12 plan); v5.1 runs S6b.2, S6b.4, S7.2 and S4.3 "as v4"
 export const RUNBOOK_V51 = 'claude/packets/MA-DEC-GOLIVE_Runbook.md';
+export const RUNBOOK_V51_COMMIT = '79bf174';   // v5.1; the working tree holds v5.2 since MA-DEC-D1TOOL.REH v2
 export const RUNBOOK_V51_SHA256 = '6dacb30986d11e3c934d0f8f27f8ff0bed08a19f89c4a36b0329b430b423d7ff';
 // the one real pair for M-3 (b): AVEM S000066454 2026-05, a member of the day's 1a set on 11 Dec
 // (MA-DEC-HLD.COST.FIX.REVIEW report "Today's set"; REHEARSAL2 E5 was rendered from that set) and a header row in R0 (17 Dec)
@@ -63,7 +67,7 @@ function d1r(md, re, where) {
 export function statements() {
   const S = [];
   const add = (name, group, form, source, text) => S.push({ name, group, form, source, text: String(text), edge_ws: text?.edge_ws === true });
-  const v51 = fs.readFileSync(path.join(REPO, RUNBOOK_V51), 'utf8');
+  const v51 = git(['show', `${RUNBOOK_V51_COMMIT}:${RUNBOOK_V51}`]);
   if (sha(v51) !== RUNBOOK_V51_SHA256) throw new Error(`build-kit: ${RUNBOOK_V51} is not runbook v5.1 (sha256 ${sha(v51)})`);
   const v4 = git(['show', `${RUNBOOK_V4}:claude/packets/MA-DEC-GOLIVE_Runbook.md`]);
 
@@ -114,52 +118,70 @@ export function statements() {
     d1r(v4, /D1R "(SELECT entity_id, COUNT\(\*\) n, GROUP_CONCAT\(etf_symbol\) s FROM fund_entity_link [^"]*)"/g, 'G3'));
   Q.forEach((t, i) => add(`m5-uit-q${i + 1}`, 'M-5', 'D1Q', `${MIG}/ma-dec-hld-uit-link-3-postcheck.sql@${RELEASE} statement ${i + 1} of 4 (Q${i + 1}, S7.4)`, t));
 
+  // M-6 — every reproducible apply / rollback statement, explain-only (runbook §7.1 M-6; Control v2 decision 3)
+  for (const f of M6_FILES) {
+    const all = d1qStatements(atRelease(f.file));
+    if (all.length !== f.n) throw new Error(`build-kit: ${f.file} splits into ${all.length}, expected ${f.n}`);
+    all.forEach((t, i) => {
+      const w = String(f.n).length;
+      const x = Object.assign(new String(t.trim()), { edge_ws: t !== t.trim() });
+      add(`m6-${f.short}-${String(i + 1).padStart(w, '0')}`, 'M-6', 'D1Q', `${f.file}@${RELEASE} statement ${i + 1} of ${f.n} (${f.step}); explain only`, x);
+      S.at(-1).explain_only = true;
+    });
+  }
   for (const s of S) if (s.text !== s.text.trim() || !s.text) throw new Error(`build-kit: ${s.name} has leading/trailing whitespace or is empty`);
   return S;
 }
 
-// M-6: every apply / rollback statement the day runs. Each is listed with the reason the tool cannot EXPLAIN it.
+// the M-6 files, in the order the plan explains them (registry, DAYS, ptotal, UIT; apply before rollback)
+export const M6_FILES = [
+  { file: 'App/Ops/migrations/registry-2026-12-jobs-apply.sql', step: 'S8.3 registry apply', short: 'jobs-apply', n: 10 },
+  { file: 'App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql', step: 'S8.3 registry apply-manual', short: 'jobs-manual', n: 26 },
+  { file: 'App/Ops/migrations/registry-2026-12-jobs-rollback.sql', step: 'S8 rollback (registry)', short: 'jobs-rollback', n: 36 },
+  { file: 'App/Ops/migrations/registry-2026-12-holdings-days-apply.sql', step: 'S8.4 DAYS F2 apply', short: 'days-apply', n: 2 },
+  { file: 'App/Ops/migrations/registry-2026-12-holdings-days-rollback.sql', step: 'S8 / §6.2 #5 DAYS F2 rollback', short: 'days-rollback', n: 2 },
+  { file: 'App/Corporate Atlas/bonds/apply/ptotal-apply.sql', step: 'S6b.3 ptotal apply', short: 'ptotal-apply', n: 5 },
+  { file: 'App/Corporate Atlas/bonds/apply/ptotal-rollback.sql', step: 'S6b / §6.2 #7b ptotal rollback', short: 'ptotal-rollback', n: 5 },
+  { file: 'App/Corporate Atlas/migrations/ma-dec-hld-uit-link-2-apply.sql', step: 'S7.3 UIT apply', short: 'uit-apply', n: 1 },
+  { file: 'App/Corporate Atlas/migrations/ma-dec-hld-uit-link-rollback.sql', step: 'S7 UIT rollback', short: 'uit-rollback', n: 1 },
+];
+
+// M-6: every apply / rollback statement the day runs. The 88 reproducible ones are kit statements (explained in the
+// plan, `kit_statement`); tool_refusal is the tool's verdict on EXPLAIN QUERY PLAN of the text (null = accepted).
 export function m6List() {
-  const files = [
-    ['App/Ops/migrations/registry-2026-12-jobs-apply.sql', 'S8.3 registry apply'],
-    ['App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql', 'S8.3 registry apply-manual'],
-    ['App/Ops/migrations/registry-2026-12-jobs-rollback.sql', 'S8 rollback (registry)'],
-    ['App/Ops/migrations/registry-2026-12-holdings-days-apply.sql', 'S8.4 DAYS F2 apply'],
-    ['App/Ops/migrations/registry-2026-12-holdings-days-rollback.sql', 'S8 / §6.2 #5 DAYS F2 rollback'],
-    ['App/Corporate Atlas/bonds/apply/ptotal-apply.sql', 'S6b.3 ptotal apply'],
-    ['App/Corporate Atlas/bonds/apply/ptotal-rollback.sql', 'S6b / §6.2 #7b ptotal rollback'],
-    ['App/Corporate Atlas/migrations/ma-dec-hld-uit-link-2-apply.sql', 'S7.3 UIT apply'],
-    ['App/Corporate Atlas/migrations/ma-dec-hld-uit-link-rollback.sql', 'S7 UIT rollback'],
-  ];
   const out = [];
-  for (const [f, step] of files) {
-    d1qStatements(atRelease(f)).forEach((t, i, all) => {
+  for (const f of M6_FILES) {
+    d1qStatements(atRelease(f.file)).forEach((t, i, all) => {
       let refusal = null;
-      try { checkReadOnlySingle(`EXPLAIN QUERY PLAN ${t}`, 'explain'); } catch (e) { refusal = e.message; }
-      out.push({ file: f, step, statement: `${i + 1} of ${all.length}`, head: t.replace(/\s+/g, ' ').slice(0, 60), sha256: sha(t), reproducible: true, tool_refusal: refusal });
+      try { checkReadOnlySingle(`EXPLAIN QUERY PLAN ${t.trim()}`, 'explain'); } catch (e) { refusal = e.message; }
+      out.push({ file: f.file, step: f.step, statement: `${i + 1} of ${all.length}`, head: t.trim().replace(/\s+/g, ' ').slice(0, 60), sha256: sha(t), reproducible: true,
+        kit_statement: `m6-${f.short}-${String(i + 1).padStart(String(f.n).length, '0')}`, tool_refusal: refusal });
     });
   }
   // day-rendered: not reproducible byte-for-byte before the day (rendered from S4's own 1d/1b output)
   const del = d1qText(atRelease('App/ETF Refresh/migrations/ma-dec-hld-cost-2-delete.sql'));
   let r = null; try { checkReadOnlySingle(`EXPLAIN QUERY PLAN ${del}`, 'explain'); } catch (e) { r = e.message; }
-  out.push({ file: 'App/ETF Refresh/migrations/ma-dec-hld-cost-2-delete.sql', step: 'S4.2 COST delete (E4)', statement: '1 of 1, rendered with the day\'s N ({N})', head: del.replace(/\s+/g, ' ').slice(0, 60), sha256: null, reproducible: false, tool_refusal: r });
-  out.push({ file: 'App/ETF Refresh/migrations/ma-dec-hld-cost-rollback.sql', step: 'S4 rollback R3 (optional)', statement: 'R3, rendered from the day\'s 1b JSON ({ROWS_FROM_1B})', head: 'INSERT OR IGNORE INTO fund_snapshot_monthly (…) VALUES {ROWS_FROM_1B}', sha256: null, reproducible: false, tool_refusal: 'refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH (INSERT)' });
+  out.push({ file: 'App/ETF Refresh/migrations/ma-dec-hld-cost-2-delete.sql', step: 'S4.2 COST delete (E4)', statement: '1 of 1, rendered with the day\'s N ({N})', head: del.replace(/\s+/g, ' ').slice(0, 60), sha256: null, reproducible: false, kit_statement: null, day: 'runbook S0.8a (E4 explain on the day)', tool_refusal: r });
+  out.push({ file: 'App/ETF Refresh/migrations/ma-dec-hld-cost-rollback.sql', step: 'S4 rollback R3 (optional)', statement: 'R3, rendered from the day\'s 1b JSON ({ROWS_FROM_1B})', head: 'INSERT OR IGNORE INTO fund_snapshot_monthly (…) VALUES {ROWS_FROM_1B}', sha256: null, reproducible: false, kit_statement: null, day: 'runbook S4 (rendered from the day\'s 1b output)', tool_refusal: null });
   return out;
 }
 
 export function build() {
   const S = statements();
   const files = new Map();
-  const manifest = { kit: 'tools/d1-measure/kits/reh', release: RELEASE, runbook_v4: RUNBOOK_V4, runbook_v51_sha256: RUNBOOK_V51_SHA256,
+  const manifest = { kit: 'tools/d1-measure/kits/reh', release: RELEASE, runbook_v4: RUNBOOK_V4, runbook_v51_commit: RUNBOOK_V51_COMMIT, runbook_v51_sha256: RUNBOOK_V51_SHA256,
     splitter: 'wrangler-splitter-4.96.0.mjs', m3_pair: M3_PAIR, statements: [], m6: m6List() };
   for (const s of S) {
     files.set(`statements/${s.name}.sql`, `${s.text}\n`);
-    const params = /\?/.test(s.text) ? M3_PAIR : [];
+    const params = !s.explain_only && /\?/.test(s.text) ? M3_PAIR : [];
     const body = render(s.text, params);
-    checkReadOnlySingle(body, 'query');
-    files.set(`rendered/${s.name}.sql`, `${body};\n`);
+    if (s.explain_only) checkReadOnlySingle(`EXPLAIN QUERY PLAN ${body}`, 'explain');
+    else {
+      checkReadOnlySingle(body, 'query');
+      files.set(`rendered/${s.name}.sql`, `${body};\n`);
+    }
     files.set(`rendered/${s.name}.explain.sql`, `EXPLAIN QUERY PLAN ${body};\n`);
-    manifest.statements.push({ name: s.name, group: s.group, form: s.form, source: s.source, statement_sha256: sha(s.text), day_text_edge_whitespace_trimmed: s.edge_ws, rendered_sha256: sha(body), bytes: Buffer.byteLength(body), params });
+    manifest.statements.push({ name: s.name, group: s.group, form: s.form, source: s.source, ...(s.explain_only ? { explain_only: true } : {}), statement_sha256: sha(s.text), day_text_edge_whitespace_trimmed: s.edge_ws, rendered_sha256: sha(body), bytes: Buffer.byteLength(body), params });
   }
   files.set('manifest.json', `${JSON.stringify(manifest, null, 2)}\n`);
   return files;
