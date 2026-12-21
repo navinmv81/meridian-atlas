@@ -1,7 +1,14 @@
-# MA-DEC-GOLIVE — Runbook v5: the single December go-live, Thu 24 Dec 2026
+# MA-DEC-GOLIVE — Runbook v5.1: the single December go-live, Thu 24 Dec 2026
 
 ```text
-VERSION:     v5 — Thursday 24 Dec 2026, one daytime sitting, Founder present. Written by MA-DEC-RUNBOOK5 (Control v2 31c93c6c…e71f,
+VERSION:     v5.1 — MA-DEC-RUNBOOK5.FIX (Control v1 7710d63f…e2a6, Task v1 92084df8…de2a), run r-20261221T083827Z-c123,
+             Mon 21 Dec 2026: the RUNBOOK5.REVIEW edits (FAIL, e26c482f…) applied. Desk only. Go-live date, step order and the set
+             of live calls are unchanged. Changes from v5:
+             E-1 country-flip test rewrite (§1.2 P5, §1.3, D-3) · E-2 switch-off variants prepared and tested (D-12, §6.2, R2, O-5)
+             · E-3 bond check loads #/bond/0000092122-24-000083/0 via F2 (S6c, C6c-2) · E-4 no Drift & Budget after S2; worst day
+             + 171,000; R0 gate 320,000 → 150,000 (S0.6, S2, S13, §4.2, §4.3, §5) · N-1…N-6 (§4.1, §4.2) · C-3 apply stop rule
+             (C8-1, C6b-1, C7-1, S4 R3) · C-4 Fri 25 worst day (§5.1) · rehearsal measurement table M-1…M-6 (§7.1).
+             v5 (runbook sha c2f48d8b…, commit 74b64eb): written by MA-DEC-RUNBOOK5 (Control v2 31c93c6c…e71f,
              Task v2 1a1d4f40…e18d), run r-20261221T080220Z-e6e8, Mon 21 Dec 2026. Desk only: nothing in it was run.
              Assumes release HEAD = 02ab548 + the release-packet commit (country switch on at `App/ETF Refresh/src/index.js:35`,
              stamp rel-20261224, docs/ regenerated). v4 (Sat 12, 1d58e8f, sha 39daa64c…) is in git; why it failed: §8.1.
@@ -101,7 +108,7 @@ else has been deployed since 12 Dec (Release Ledger December rows 1–4; GOLIVE 
   straddle a window waits for its end; the COST hold (S4 → S10) closes the same day; if S10 cannot happen on Thu 24, roll
   DAYS F2 back the same day (S8) — the old writer's next run is **Sun 27 04:00Z** (`0 4 * * sun`), so the hold or the full
   COST data step must be settled before then (§6.3).
-- **S14 (manual holdings `/run`) is not run by default** (§2 S14: its D1 read cost has never been measured; the first new-code
+- **S14 (manual holdings `/run`) stays off on Thu 24** (v5.1, §4.3 gate cannot pass; §2 S14: its D1 read cost has never been measured; the first new-code
   run is the **Fri 25 04:00Z cron, 55k**). **S12 (cases)** runs after the Main Lane reads the first new-code runs (earliest
   Mon 28, §2 S12). **S16 (manual FIRDS) is skipped**; the first new-code FIRDS run is **Sun 27 11:00Z**.
 
@@ -122,15 +129,16 @@ can read anonymous `d1-today` before and after every D1 block (Control "What" 1)
 |---|---|---|
 | D-1 | MA-DEC-GOLIVE release packet issued with Control, Task, Start Approval (= release approval, on final hashes after the C-11 PASS) and a `/change-request` covering: Pages source switch; COST migration (N headers) + UIT migration; bond `ptotal-apply.sql` (171 rows); registry writes; `OPS_INGEST_KEYS` put; two LaunchAgent reinstalls; holdings cron change; Access paths; entities-api deploy (BND-02, `proceeds_total`); **meridian-proxy deploy with Changes/Overlap/Compare/Exposure stock and country on**; **the switch-off edit as the proxy's rollback (§6.2 R-P)** | Founder-approved |
 | D-2 | Release HEAD pushed; `git rev-parse HEAD` = `git ls-remote origin refs/heads/December-2026`; `git merge-base --is-ancestor 02ab548 HEAD` | equal; ancestor |
-| D-3 | `git diff 02ab548 HEAD --stat -- App/ docs/` lists only: `App/ETF Refresh/src/index.js` (the `:35` flip — `git diff 02ab548 HEAD -- "App/ETF Refresh/src/index.js"` shows `EXPOSURE_COUNTRY_ENABLED = false` → `true` and nothing else), `App/ETF Refresh/tests/kill-switch.test.mjs` (`SHIPPED_ON` gains the country switch, §1.3), the stamp files (`App/index.html`, `App/Ops/src/console-page.js`, `App/Ops/tests/patch-rel.test.mjs`, and any test the stamp needs), and `docs/` — or the release packet names any other `App/` change | nothing else |
+| D-3 | `git diff 02ab548 HEAD --stat -- App/ docs/` lists only: `App/ETF Refresh/src/index.js` (the `:35` flip — `git diff 02ab548 HEAD -- "App/ETF Refresh/src/index.js"` shows `EXPOSURE_COUNTRY_ENABLED = false` → `true` and nothing else), `App/ETF Refresh/tests/kill-switch.test.mjs` (`SHIPPED_ON` gains the country switch **and** the three country-off tests `:84–96`, `:127–141`, `:143–147` are rewritten to derive every expectation from `SHIPPED_ON` and `REQUIRES` — E-1, §1.3), the stamp files (`App/index.html`, `App/Ops/src/console-page.js`, `App/Ops/tests/patch-rel.test.mjs`, and any test the stamp needs), and `docs/` — or the release packet names any other `App/` change | nothing else |
 | D-4 | Suites (§1.4) green on HEAD, `ops-a` M-2 mirror check included (RF-1) | all pass |
 | D-5 | Cron three-point check for the holdings expression change on record (count stays 4 of 5) | present |
-| D-6 | **C-10 rehearsal (Tue 22) done** on the release commit: every read-only D1 statement of §4.1 marked **B** measured once (smallest input first), every D1Q apply rendered and run against a local node:sqlite copy in the D1Q form (§7 R5/R13), no route call | recorded, figures folded into the release packet |
+| D-6 | **C-10 rehearsal (Tue 22) done** on the release commit: every read-only D1 statement of §4.1 marked **B** measured once by the §7.1 table (M-1…M-6, order and limits), and the six D-12 switch-off patches tested and bundled (R2), every D1Q apply rendered and run against a local node:sqlite copy in the D1Q form (§7 R5/R13), no route call | recorded, figures folded into the release packet |
 | D-7 | Founder usage room after the Wed 23 reset; safe pause points: before S4, after S10 (§6.3) | Founder confirms |
 | D-8 | Founder can sign in to: GitHub (Settings → Pages), Cloudflare dashboard, Zero Trust (meridian-ops Access app), the Ops console; `"$W" whoami` shows `workers_scripts` and `d1` | confirmed |
 | D-9 | **No ETF-tab Changes/Overlap/Compare/Exposure use by anyone until S5 on Thu 24** (old proxy `9253b611`: Changes measured 5,946,020 rows for one EEM call on the a4a9087 SQL and ≈ 861M for 12 calls on the live SQL — ROUTE.COST §3, GOLIVE stop2 §3; risk of public calls accepted, DML-1212-3/-7) | Founder aware |
 | D-10 | **COST N for the record:** 8 on Sat 12 and on Mon 14 (set changed: SPDW out, SPIB in — DML-1214-2). It may change again after Sun 20's cron; S0.8 is the binding read | recorded |
 | D-11 | Product notes for the owner before release (CTRY §8 (c)): country ranking led by leveraged/inverse funds summing > 100 % (IVV at 97 % not in the top 50); the `a` row's asset figure is not a real total; Apple search misses IVV (`Apple, Inc.`) and includes Apple bonds (E1D); `NVDA` matches 0 rows (EXPO). All pre-existing; none blocks the cost decision | noted by the Founder |
+| D-12 | **Switch-off variants prepared and tested (E-2, O-5).** The release packet holds six patches against the release commit, each touching only `App/ETF Refresh/src/index.js:31–35` and `SHIPPED_ON` in `kill-switch.test.mjs`: **Changes off** (`:31`), **Overlap off** (`:32`), **Compare off** (`:33`), **Exposure off** (`:34` **and** `:35` false, both out of `SHIPPED_ON`), **country off** (`:35` only), **all off** (`:31–35` false, `SHIPPED_ON` empty). Each is applied to a scratch copy and is green on the **full** proxy suite (§1.3 ETF line, `kill-switch` included); its `--dry-run` bundle is built at rehearsal R2 (§7). Each patch's sha256 is in the release packet | 6 patches, 6 × green, 6 bundles |
 
 ### 1.2 Release-packet commit (not part of the go-live sitting; verified at S0 and S1)
 | # | Change | Check on the day |
@@ -139,7 +147,7 @@ can read anonymous `d1-today` before and after every D1 block (Control "What" 1)
 | P2 | `App/Ops/src/console-page.js:25` `CONSOLE_RELEASE_STAMP = 'rel-20261224'` (`ops-secure` fails if it differs from P1) | grep |
 | P3 | `App/Ops/tests/patch-rel.test.mjs:34` pinned stamp → `rel-20261224` | suite |
 | P4 | `node generate-docs.mjs`; commit `docs/` (11 files); `docs/.nojekyll` stays (clears `ops-a` M-2, RF-1) | `git ls-tree HEAD docs/ \| wc -l` = 12 |
-| P5 | `App/ETF Refresh/src/index.js:35` `EXPOSURE_COUNTRY_ENABLED = true` (DML-1221-2; reviewed by C-11), with `kill-switch.test.mjs:48` `SHIPPED_ON` + `'EXPOSURE_COUNTRY_ENABLED'` | D-3 diff; suites |
+| P5 | `App/ETF Refresh/src/index.js:35` `EXPOSURE_COUNTRY_ENABLED = true` (DML-1221-2; reviewed by C-11), with `kill-switch.test.mjs:48` `SHIPPED_ON` + `'EXPOSURE_COUNTRY_ENABLED'` **and the E-1 rewrite of the three tests that hard-code "country off"** (`:84–96` "shipped as is", `:127–141` "EXP.SWITCHON shipped", `:143–147` "Exposure off refuses the whole route…"), so that every expectation follows from `SHIPPED_ON` and `REQUIRES` (`:46`). The code change belongs to the release packet, not to this runbook | D-3 diff; suites |
 
 ### 1.3 Suites (D-4, and again at S0 on the release HEAD)
 ```bash
@@ -155,7 +163,13 @@ Expected: all green. `ops-a` (M-2 mirror passes only after P4), `ops-secure`, `p
 `kill-switch`, `etf-exposure`, `etf-diff-harden`, `etf-diff-cache-meter`, `etf-changes`, `d1-limits` (61/61), `etf-exposure-ui`,
 `etf-diff-ui` in the ETF line. **`kill-switch.test.mjs:48` pins the shipped state** (`SHIPPED_ON`, checked against the source at
 `:50`): the release-packet flip of `:35` must add `'EXPOSURE_COUNTRY_ENABLED'` to `SHIPPED_ON` in the same commit, or the suite
-is red (and so must every R-P switch-off, §6.2). The rest as v4 §1.4. `fi-009-worker` passes in the repo tree only. `firds-ops-seed` prints
+is red (and so must every R-P switch-off, §6.2). **E-1 — that is not enough on its own.** RUNBOOK5.REVIEW §3 ran the flip with
+only `SHIPPED_ON` edited: 5 pass / 3 fail, and the same 3 fail for Exposure off and all off. The three tests at `:84–96`,
+`:127–141` and `:143–147` hard-code "country off" (`loadProxy(SRC, { on: [] })` expecting a country 503, and a `flipped` list
+that assumes country starts off). The release commit rewrites them so that every expectation is derived from `SHIPPED_ON` and
+`REQUIRES` (`:46`, `EXPOSURE_COUNTRY_ENABLED` needs `EXPOSURE_ENABLED`): a switch listed and with its requirements listed must
+answer and read D1; any other must 503 with zero touches; `flipped` = the shipped-on names leaving. Then a later switch-off
+changes only the constant(s) in `src/index.js:31–35` and `SHIPPED_ON` (D-12, §6.2). The rest as v4 §1.4. `fi-009-worker` passes in the repo tree only. `firds-ops-seed` prints
 `installed FIRDS agent runs: … (old path)` at S0.3 and `(new path)` after S11.
 
 ### 1.4 S0 — Block 0 (≈ 07:20–08:40Z) [L], Founder present. Read-only. Cost per call: §4.1.
@@ -166,7 +180,7 @@ is red (and so must every R-P switch-off, §6.2). The rest as v4 §1.4. `fi-009-
 | S0.3 | Suites §1.3 | green; `firds-ops-seed` `(old path)` | any red → STOP |
 | S0.4 | **Rollback targets, re-read now.** For each Worker `"$W" deployments list -c <toml> --json` (Cloudflare API, 0 D1) → `$GL/targets.txt` | expected (unchanged since 12 Dec, GOLIVE stop2 §2): meridian-holdings **`b12dc029-1da4-44be-925d-e459b8fc049b`** · meridian-proxy `9253b611-341b-4c70-8e24-d2b3bc642553` (**not a rollback target**, §6.2 R-P) · meridian-entities-api `e35d7c55-013f-4bf5-8bb2-a7d75fe60eca` · meridian-ops `d9c3c386-e6e1-45bd-afd9-26cc3a06d409` · meridian-entities-enrich `aa39edf6-6509-4931-9aef-b306c694fbec` · meridian-control `0b832475…` (not touched) | holdings ≠ `b12dc029…` → STOP. Any other differs → record it as that Worker's target |
 | S0.5 | **Hold record for S4–S10:** no `/run` caller active; holdings cron is Sunday-only until S10; `"App/Corporate Atlas/scripts/entities-enrich-boost-status.sh"` → **Paused: YES**, `ops_job_pause` pause_id 4 open to 2027-01-15; `"App/Corporate Atlas/scripts/firds-seed-status.sh"` → idle; **S-3: no mapper run planned** | `$GL/hold.txt` | boost not paused → STOP |
-| S0.6 | **`TODAY`** (after 07:10Z; analytics lag 25–30 min, so the 06:50 enrich may not show until ≈ 07:20) → `W0` = rowsWritten, `R0` = rowsRead. **Do not open the console's Drift & Budget tab before S2** (old meridian-ops recounts `openfigi-status`, ≈ 171k reads a load) | recorded | **Go/no-go §4.3** |
+| S0.6 | **`TODAY`** (after 07:10Z; analytics lag 25–30 min, so the 06:50 enrich may not show until ≈ 07:20) → `W0` = rowsWritten, `R0` = rowsRead. **Do not open the console's Drift & Budget tab before S2** (old meridian-ops recounts `openfigi-status`, ≈ 171k reads a load), **nor after S2 on Thu 24** (E-4, S2 check 2) | recorded | **Go/no-go §4.3: `R0` ≤ 150,000** |
 | S0.7 | **EXPLAINs** (0 rows each, measured 12 Dec): E1, E2, E3 as v4 S0.7 (`D1R "EXPLAIN QUERY PLAN <statement>"`, literals `'S000000000'` / `'2026-09'`) | E1 `SEARCH … COVERING INDEX idx_holdings_series_month`; E2 subquery on that index + rowid lookup; E3 `SCAN e` + `SEARCH f … idx_holdings_status_series_month` + `SEARCH s … idx_snapshot_series` | any `SCAN` of `fund_holdings_monthly` → §6.4. E3 differs → STOP before S4 |
 | S0.8 | **Holdings state and the day's COST set:** (a) `D1R "SELECT key, value FROM holdings_pipeline_state WHERE key IN ('hold_all_jobs','etf_offset','last_run_status','etf_cursor_series','etf_cursor_stall','etf_tier_state')"`; (b) **1c** and **1d**, one D1R each, text verbatim from `App/ETF Refresh/migrations/ma-dec-hld-cost-1-precheck.sql`; (c) **1a** → `$GL/cost-1a.json` | `hold_all_jobs` = `false`; no `etf_cursor_series` / `etf_tier_state`; **1d `ok` = 1**, **N = `n_headers`**, 1a ↔ 1c one to one. Record N and rows in `$GL/state-before.json` | `hold_all_jobs` = `true` → find out why first. **1d `ok` = 0 → no COST today** (§6.4). N = 0 → S4 steps 2 and 3b skipped |
 | S0.8a | **E4/E5** (0 rows each, measured 11–12 Dec): `EXPLAIN QUERY PLAN` + the step-2 delete rendered with S0.8's N; + 3b rendered with S0.8's 1a pairs. Skip if N = 0 | E4: target PK seek on `sqlite_autoindex_fund_snapshot_monthly_1`; `MATERIALIZE st` with `SCAN s` (header table, expected) + `SEARCH f … idx_holdings_status_series_month`; E5: PK probes only | D1 rejects → STOP before S4. `SCAN f` in E4 → STOP before S4 |
@@ -200,7 +214,7 @@ changed it, else STOP and record. Every D1 statement and route call is in the §
 - **Command:** `"$W" deploy -c App/Ops/wrangler-ops.toml`. **Expected:** `env.DB (meridian-etf)` + the 14 `OPS_*`/`CF_*` vars, no routes. **Record** ops-v1.
 - **Checks:**
   1. [F] signed-in console Health tab: one `GET /api/ops/admin/jobs?view=health` → 200, `source: "meridian-ops"`, `rows_read` ≈ 491 (C2-1).
-  2. [F] Drift & Budget **once**: `openfigi-status` `cached: false` (≈ 171,000 rows, C2-2), then **one** reload → `cached: true`, `rows_read` 1–2. No further loads today (the snapshot is reused < 720 min; a second recount would cost another ≈ 171k).
+  2. [F] Drift & Budget **once**: `openfigi-status` `cached: false` (≈ 171,000 rows, C2-2; record the response's own `rows_read`), then **one** reload → `cached: true`, `rows_read` 1–2. **E-4: after this reload nobody opens Drift & Budget again on Thu 24** — not at S13, not for the end-of-day check (§5), not for any mid-day account figure; those use the **Cloudflare dashboard D1 metrics** only (0 D1). Why (`App/Ops/src/ops-api.js:125–134`): "The snapshot is reused while it is younger than OPENFIGI_SNAPSHOT_MAX_AGE_MIN (720 min = 12 h)" and the code allows "at most 2 full recounts a day (≈342k reads)". A load after ≈ S2 + 12 h (≈ 21:20Z) recounts again, + ≈ 171,000. The worst day counts that second recount anyway (§4.2, guard (b)).
   3. [L] `curl -s -o /dev/null -w '%{http_code}\n' "$O/api/ops/admin/jobs?view=health"` → **302** (Access, 0 D1).
   4. [L] `curl -s -X POST "$O/api/ops/ingest/sweep" -H 'X-Ops-Check: deadman' -d '{}'` → **401** (key check, 0 D1).
   5. Console script tags carry `?v=rel-20261224`.
@@ -252,7 +266,7 @@ changed it, else STOP and record. Every D1 statement and route call is in the §
 - **3 — post-check** (one D1R per statement; never D1Q this file — 3b is a template): 3a, 3b (rendered from `$GL/cost-1a.json` as v4 S4.3), 3c.
   - **HARD GATE:** 3a n = 0 and 3b n = 0 and 3c = 1c. Otherwise STOP: no reader and never the writer deploys after a failed gate.
 - `TODAY` after.
-- **Rollback:** optional R3 — restore the N headers from `$GL/cost-1b-headers.json` (rendered `INSERT OR IGNORE … VALUES {ROWS_FROM_1B}`, **D1Q**, `changes` = N). Not needed for correctness while the old writer and old readers run.
+- **Rollback:** optional R3 — restore the N headers from `$GL/cost-1b-headers.json` (rendered `INSERT OR IGNORE … VALUES {ROWS_FROM_1B}`, **D1Q**, `changes` = N). Not needed for correctness while the old writer and old readers run. **Stop (C-3):** `changes` ≠ N, or `rows_read` > 2 × its EXPLAIN-proven seek count (N PK probes, rehearsal M-6) → STOP and report.
 
 *Freeze 11:40–12:10Z: no action. The 12:00 London health-check sweep runs.*
 
@@ -274,7 +288,7 @@ changed it, else STOP and record. Every D1 statement and route call is in the §
   10. `TODAY` after (expect the lane's ≈ 0.89M to appear within 30 min).
 - **Not called (C-4/C-17, no D1 figure for the exact input):** any other stock term, ticker search, broad term, L'OREAL, country other than US; `too_large` probes on BND/AGG/MBB (`too_large` costs 1,404–4,907 rows *local, unmeasured on D1*, SWITCHON.REVIEW §3); `/api/etf-holdings-stored` (*est.* ≤ 35k, never measured — inventory row 18); the ETF tab in a browser.
 - **Stop rule:** any status other than the expected one, any Δ above its stop figure (§4.1), or a 503 `busy`/`exhausted` → stop the checks, roll back that route by its switch (R-P). C5-1 fails or COST reader check 3 fails → R-P all switches off and STOP the holdings chain (§6.4).
-- **Rollback:** **R-P (§6.2)** — set the failing route's switch(es) `false` in `App/ETF Refresh/src/index.js:31–35`, `node --test "App/ETF Refresh/tests/kill-switch.test.mjs"`, deploy. **Never roll back to `9253b611`** (it is the unbounded old routes and reopens anonymous `/api/ops-health`; Control C-5).
+- **Rollback:** **R-P (§6.2)** — apply the failing route's **pre-tested patch** (D-12, E-2; Exposure off = `:34` and `:35` false), `node --test "App/ETF Refresh/tests/kill-switch.test.mjs"`, deploy. **Never roll back to `9253b611`** (it is the unbounded old routes and reopens anonymous `/api/ops-health`; Control C-5).
 
 ### S6 — meridian-entities-api: R-EXP1 + BND-02 + `proceeds_total` (Block 5, ≈ 13:15Z, ≈ 20 min)
 - **Who:** [L]. **Before:** deployments → `e35d7c55…` (**api target**).
@@ -294,7 +308,11 @@ changed it, else STOP and record. Every D1 statement and route call is in the §
 - **Rollback:** `D1Q "App/Corporate Atlas/bonds/apply/ptotal-rollback.sql"` → `[40,40,40,40,11]`; post-check n 0.
 
 ### S6c — Bond visual check and the bond decision (≈ 13:50Z, ≈ 10 min) — MF-1
-- **Who:** [F] in their browser (hard refresh), or [L] in the browser pane. **Exactly two page loads:** `https://navinmv81.github.io/meridian-atlas/#/fi` (calls `/api/fi/coverage`, C6c-1) and one bond page from `ptotal-rows.tsv` — Southern Co `0000092122-24-000083` via `#/fi/cik/92122` (calls the F2 bond route, C6c-2).
+- **Who:** [F] in their browser (hard refresh), or [L] in the browser pane. **Exactly two page loads:** `https://navinmv81.github.io/meridian-atlas/#/fi` (calls `/api/fi/coverage`, C6c-1) and one bond page loaded **directly** — `https://navinmv81.github.io/meridian-atlas/#/bond/0000092122-24-000083/0` (Southern Co; calls **F2 `/api/fi/bonds/{acc}/{seq}`** = `/api/fi/bonds/0000092122-24-000083/0`, `App/ma-entities.js:2609`, C6c-2).
+  - **E-3 — why not `#/fi/cik/92122`:** that page calls F1b `/api/fi/ciks/92122/bonds?limit=25&documents=1` (`ma-entities.js:2748`), and "Proceeds, whole deal" renders only in the bond layer (`_fiOfferingHtml`, `:2411`, via `_navRenderBond` → F2). Reaching it from the issuer page would need a click = a third route call that §4.1 does not list.
+  - **`<seq>` = 0, and its source:** `ptotal-rows.tsv` row 2 is `0000092122-24-000083` (the tsv has no seq column: every row is a tranche-0 row, because `ptotal-apply.sql` writes `tranche_seq` 0 and its guard is `o.tranche_seq = 0`). The bond id is `accession/tranche_seq` (`_fiBondId`, `ma-entities.js:2102`). Read it with:
+    `grep -c $'^0000092122-24-000083\t' "App/Corporate Atlas/bonds/apply/ptotal-rows.tsv"` → `1`, and
+    `grep -o "('0000092122-24-000083', [0-9]*, 'proceeds_total'" "App/Corporate Atlas/bonds/apply/ptotal-apply.sql" | awk -F', ' '{print $2}'` → `0` (both run 21 Dec).
 - **Checks:** `#/fi` header "`<n>` SEC filings · `<n>` bonds shown · …" with issuer document lines; the bond page shows **"Proceeds, whole deal"** after "Proceeds to the issuer before expenses", "(before expenses)", a source link; `use_of_proceeds` still "Not read yet".
 - **Record:** screenshots → `$GL/bonds-visual/`.
 - **Bond decision (Founder, here, before S7 and S10)** — as v4 S6c: (i) roll back S6b only, (ii) S6 + S6b, or (iii) §6.2. After S10 only (i) or §6.2 — never entities-api alone once the new writer is live ([CR.R] M4). No second visit to other bond pages (each page load is a route call).
@@ -323,21 +341,22 @@ Pass: `hold_all_jobs` = `false`; `etf_offset` and the N `offset_*` keys as at S4
 ### S13 — Access paths ([F], ≈ 14:50Z, ≈ 15 min; last production step) — [SECURE §4]
 - **Who:** [F] dashboard. After S2 and S9. **`TODAY` [L] immediately before** (the last anonymous read).
 - **Action:** Zero Trust → Access → Applications → **meridian-ops** → add on `meridian-ops.navinmv1981.workers.dev`: `api/ops/budget-risk`, `api/ops/openfigi-status`, `api/ops/cf/d1-today`, `api/ops/cf/invocations`. Not `api/ops/ingest`, `api/ops` or the bare host.
-- **Checks [L]** (anonymous, 0 D1): the 4 GETs → **302**; `POST /api/ops/ingest/sweep` and `/api/ops/ingest/run-event` with no key → **401 JSON**; `GET /api/ops/admin/console` → 302. [F] signed-in Drift & Budget shows all four panels (`openfigi-status` cached since S2: 1–2 rows).
-- **From here** account figures come from the signed-in console (Founder) or the Cloudflare dashboard D1 metrics (0 D1 reads).
+- **Checks [L]** (anonymous, 0 D1): the 4 GETs → **302**; `POST /api/ops/ingest/sweep` and `/api/ops/ingest/run-event` with no key → **401 JSON**; `GET /api/ops/admin/console` → 302. v5's signed-in Drift & Budget check is **removed** (E-4, S2 check 2; no other console load replaces it): the four Access paths are proven by the anonymous 302s.
+- **From here** account figures come from the **Cloudflare dashboard D1 metrics** only (0 D1 reads); the console's Drift & Budget tab stays closed for the rest of Thu 24 (E-4).
 - **Rollback:** remove the 4 paths (instant).
 
 ### S14 — Manual holdings `/run` — **not run by default** (DML-1215-6 kept it as a gated option)
 - **Why not by default:** its writes are bounded by code (Thursday limit 15,000 + 2,000 overshoot + 500 uncounted = 17,500, [DAYS] §3), but its **reads have no D1 measurement** — the new code has never run, and the old code's end events carry `rows_read: null` (REHEARSAL.ONLINE §3.2). The only figure is the DAYS estimate ≤ 260k. Control: every prescribed live call carries a measured cost. So the first new-code run is the **Fri 25 04:00Z cron (55k)**, unattended, with heartbeats (M2 of v4 holds: the cron writes `ops_job_run`, a manual `/run` does not).
-- **If the Founder chooses to run it at S17** (their call, recorded with this cost basis): gates (§4.3) W ≤ 75,698 and R0 ≤ 69,484 at that moment; [L] `"$W" tail meridian-holdings --format pretty | tee "$GL/holdings-run-tail.txt"`; [F] in their own Terminal: `S="$(cat "App/ETF Refresh/.env.holdings-run")"` (the file holds the bare secret: one line, no `=`, DML-1211-10) → `curl -s -X POST -H "X-Holdings-Run-Secret: $S" https://meridian-holdings.navinmv1981.workers.dev/run` → `{"ok":true,"message":"Pipeline triggered"}` → `unset S`. Start by 17:05 so it ends before 17:40. Stop: `exceededCpu`, an exception, or no `Batch done` within 15 min → hold (§6.3) and decide at S17.
+- **S14 stays off on Thu 24 (v5.1).** With the second openfigi recount in the worst day (E-4), its read gate is R0 ≤ −101,524 (§4.3): no morning can pass it. The text below is kept for a later day only.
+- **If the Founder chooses to run it at S17** (their call, recorded with this cost basis): gates (§4.3) W ≤ 75,698 and R0 ≤ −101,524 (cannot pass on Thu 24) at that moment; [L] `"$W" tail meridian-holdings --format pretty | tee "$GL/holdings-run-tail.txt"`; [F] in their own Terminal: `S="$(cat "App/ETF Refresh/.env.holdings-run")"` (the file holds the bare secret: one line, no `=`, DML-1211-10) → `curl -s -X POST -H "X-Holdings-Run-Secret: $S" https://meridian-holdings.navinmv1981.workers.dev/run` → `{"ok":true,"message":"Pipeline triggered"}` → `unset S`. Start by 17:05 so it ends before 17:40. Stop: `exceededCpu`, an exception, or no `Batch done` within 15 min → hold (§6.3) and decide at S17.
 
 ### S12 — Case clean-up (**not on Thu 24**; earliest Mon 28 after 05:00Z, outside 05:50–07:10Z and the windows)
-- After the Main Lane reads the cases of the first new-code runs (Fri 25 04:00 holdings, Sun 27 04:00 holdings, Sun 27 11:00 FIRDS). Steps as v4 S12, with **D1Q** in place of D1F for the apply and rollback: `node App/Ops/tools/case-cleanup.mjs --apply --G1 <n> --G2 <n> --G3 <n> --I3 <n> --I4 <n> --with I1,I2,I3,I4 --out App/Ops/migrations/cases-2026-12-cleanup-apply.sql` → `D1Q` it; rollback `D1Q App/Ops/migrations/cases-2026-12-cleanup-rollback.sql`. Its pre-check (≈ 2–3k, *est.*) is a **B** row: measured read-only at the C-10 rehearsal or on its own day, smallest first.
+- After the Main Lane reads the cases of the first new-code runs (Fri 25 04:00 holdings, Sun 27 04:00 holdings, Sun 27 11:00 FIRDS). Steps as v4 S12, with **D1Q** in place of D1F for the apply and rollback: `node App/Ops/tools/case-cleanup.mjs --apply --G1 <n> --G2 <n> --G3 <n> --I3 <n> --I4 <n> --with I1,I2,I3,I4 --out App/Ops/migrations/cases-2026-12-cleanup-apply.sql` → `D1Q` it; rollback `D1Q App/Ops/migrations/cases-2026-12-cleanup-rollback.sql`. Its pre-check (≈ 2–3k, *est.*) is a **B** row: measured read-only **on its own day** (not at the Tue 22 rehearsal, review §4), smallest first, before the apply.
 
 ### S16 — Manual FIRDS run — skipped. First new-code FIRDS run: **Sun 27 Dec 11:00Z** (scheduled, observed, §5).
 
 ### S17 — End-of-day decision (≈ 15:00Z) [F+L]
-Keep or roll back using S1–S11, S13, S15-lite, S6c and the S5 figures. Keep = all hard checks passed. Roll back = §6 (full or partial), before 17:40Z or after 18:10Z, always before 23:50Z. Record the S14 choice (default: not run). Write the watch-list owners (§5) into the release record.
+Keep or roll back using S1–S11, S13, S15-lite, S6c and the S5 figures. Keep = all hard checks passed. Roll back = §6 (full or partial), before 17:40Z or after 18:10Z, always before 23:50Z. Record S14 as not run (v5.1: its gate cannot pass on Thu 24, §4.3). Write the watch-list owners (§5) into the release record.
 
 ### S18 — Records (≈ 15:20Z, ≈ 45 min; no D1, no deploy) [L], per the release packet's Control
 1. **Release Ledger December** rows: Pages; meridian-ops code (ops-v1) and secret (ops-v2); COST (N, 1b sha, rendered delete sha); meridian-proxy (proxy-v1; switches; S5 Δ figures; meter `c`); meridian-entities-api (api-v1); bond rows (vector, post-check); UIT link; registry (JOBS, DAYS F2); enrich-v1; holdings-v1 + cron; LaunchAgents; Access; any R-P switch-off deploy.
@@ -377,7 +396,8 @@ Keep or roll back using S1–S11, S13, S15-lite, S6c and the S5 figures. Keep = 
 
 **Cost basis:** **M** = measured on D1 for this exact statement/route and input (source). **M=** = the same statement plan as a
 measured one, differing only in selected columns or a guard (source). **R** = the statement is measured at rungs on both sides
-of this input; figure = rows in × highest measured ratio (source). **B** = not yet measured on D1 (C-17 labels a local figure
+of this input; figure = rows in × highest measured ratio (source). **D** = derived from table sizes for a full-table read,
+not a measured `rows_read` (source); the response's own `rows_read` is recorded on the day (N-4). **B** = not yet measured on D1 (C-17 labels a local figure
 *unmeasured*); bound = rows of the small tables it can read (source); **must be measured read-only, smallest first, at the C-10
 rehearsal (D-6)** — if not, the step waits. Budget = the figure used in §4.2. **Stop** applies after the call (a stop cannot
 bound one statement — ROUTE.COST §0; the bound comes from the plan and the source). Δ = meter delta from the budget header.
@@ -397,9 +417,9 @@ bound one statement — ROUTE.COST §0; the bound comes from the plan and the so
 | C0-10 | S0.10 | `/api/exposure/etf/EEM` | entities-api | 6,503 | M · W1R5 step a (IYLD → EEM = 8.3×) | status ≠ 200 → stop | L |
 | C0-11 | S0.11 | `/api/fi/coverage` (miss) | entities-api | 1,528 | M · BND.CHECK §5 (1 + 34 + 943 + 550) | non-200 → stop | L |
 | C2-1 | S2 | console Health → `/api/ops/admin/jobs?view=health` | meridian-ops | 491 | M · inventory row 15 (MON26) | non-200 → S2 rollback | F |
-| C2-2 | S2 | console Drift & Budget → `openfigi-status` (first, uncached) + 1 reload | meridian-ops | 171,000 + 2 | M · four full COUNTs, table sizes 72.8k + 41k + 28.6k + 28.6k (ASSESS.SEC O2; OPS.SECURE report) | `cached` not `true` on reload → S2 rollback; no third load | F |
+| C2-2 | S2 | console Drift & Budget → `openfigi-status` (first, uncached) + 1 reload | meridian-ops | 171,000 + 2 | **D** · four full COUNTs, table sizes 72.8k + 41k + 28.6k + 28.6k (ASSESS.SEC O2; OPS.SECURE report); `rows_read` recorded at S2 (N-4). A second recount is **not** made (E-4) but is counted in the worst day (§4.2) | `cached` not `true` on reload → S2 rollback; no third load | F |
 | C2-3 | S2, S13 | 302/401 probes | meridian-ops | 0 | M · SECURE §4 (Access/key before D1) | wrong code → rollback | L |
-| C8-1 | S8 | jobs pre-check, 2 applies, DAYS apply, 2 post-checks (D1Q) | D1 | ≤ 250 total | **B** · registry ≈ 18 rows + events (JOBS §8 *est.*) | any statement > 2× its rehearsal figure, or error → rollback, STOP chain | L |
+| C8-1 | S8 | jobs pre-check, 2 applies, DAYS apply, 2 post-checks (D1Q) | D1 | ≤ 250 total | **B** · registry ≈ 18 rows + events (JOBS §8 *est.*) | read-only statement > 2 × its rehearsal figure (M-2); **apply statement > 2 × its EXPLAIN-proven seek count (M-6, C-3)**; step total > 250; or error → rollback, STOP chain | L |
 | C4-1 | S4 | 1a, 1c, 1d | D1 | 750 / 9 / 791 | M · as C0-3…C0-5 | > 2× → STOP | L |
 | C4-2 | S4 | 1b (`s.*`) | D1 | 750 | M= 1a (same `WHERE EXISTS` plan, more columns) · precheck file | > 1,500 → STOP | L |
 | C4-3 | S4 | delete, rendered N (D1Q) | D1 | 791 + N; writes ≈ 3 × N | M= 1d (same `st` CTE, + N PK deletes; E4 plan) · REHEARSAL2 E4 | `changes` ≠ N → STOP; rows_read > 2 × (791 + N) → STOP | L |
@@ -411,7 +431,7 @@ bound one statement — ROUTE.COST §0; the bound comes from the plan and the so
 | C5-5 | S5 | `/api/etf-overlap?a=XLE&b=IVV` | proxy | 12,173 | R · 532 rows in × 22.88 (C2-overlap; rungs 51 → 495 → 1,026 measured, ratios 20.4 / 22.9 / 20.5) | Δ > 24,346 → R-P Overlap off | L |
 | C5-6 | S5 | `/api/etf-overlap?a=IVV&b=VOO` | proxy | 21,060 | M · v8 D2c-overlap-IVV-VOO | Δ > 42,120 → R-P Overlap off | L |
 | C5-7 | S5 | `/api/etf-compare?symbols=XLE,IVV` | proxy | 11,267 (335 + 6,622 + 532 × 8.10) | M (fund XLE, fund IVV) + R (pair, old form; `po` unmeasured, R-2) · v4stop C1, v8 D2c | Δ > 29,637 (= 335 + 6,622 + 2 × 11,340, R-2) → R-P Compare off | L |
-| C5-8 | S5 | `/api/etf-compare?symbols=IVV,VOO` | proxy | 20,912 (6,622 + 6,736 + 7,554) | M · v8 D2c-compare-fund ×2, D2c-compare-pair | Δ > 36,038 (= 6,622 + 6,736 + 2 × 11,340, R-2) → R-P Compare off | L |
+| C5-8 | S5 | `/api/etf-compare?symbols=IVV,VOO` | proxy | 20,912 (6,622 + 6,736 + 7,554) | M (funds, v8 D2c-compare-fund ×2) + **old-form pair** (v8 D2c-compare-pair at `13d8ff5`, before `f8471a7` added the `po` CTE); `po` unmeasured (R-2) — N-1 | Δ > 36,038 (= 6,622 + 6,736 + 2 × 11,340, R-2) → R-P Compare off | L |
 | C5-9 | S5 | repeat C5-8 | proxy (edge cache) | 0 | M · cache hit, SWITCHON §5 | `miss` twice → report only | L |
 | C5-10 | S5 | `/api/etf-exposure?stock=APPLE%20INC` | proxy | 248,515 | M · MEASURE.E1D `E1D-full-APPLE` (shipped `EXPOSURE_STOCK_SQL`, binds 50/1,000/13,000) | gate: account + 780,000 ≤ 2,000,000 before; Δ > 497,030 or non-200 → R-P Exposure off | L |
 | C5-11 | S5 | repeat C5-10 | proxy (edge cache) | 0 | M · cache | `miss` → report, no third call | L |
@@ -420,11 +440,11 @@ bound one statement — ROUTE.COST §0; the bound comes from the plan and the so
 | C5-14 | S5 | meter rows (PK, 2 keys) | D1 | ≤ 4 | M= 1c | > 8 → STOP | L |
 | C5-u | S5 | unmetered served-month look-ups inside C5-2…C5-8 | D1 | ≈ 5 per call → 35 | SWITCHON.REVIEW §5 | — | — |
 | C6-1…3 | S6 | `/api/exposure/etf/IYLD`, `/MBB`, `/EEM` (cold, g4) | entities-api | 786 / 742 / 6,503 | M · as C0-8…C0-10 | status ≠ S0.10's → S6 rollback | L |
-| C6-4 | S6 | `/api/fi/coverage?golive=1` (miss) | entities-api | 1,528 (+≈ 305 BND-02) | M · BND.CHECK §5 | no `totals.documents` → S6 rollback | L |
-| C6b-1 | S6b | precondition ×2, apply (D1Q, 5 statements), post-check | D1 | ≤ 1,000 total; writes 171 | **B** · guard ≈ 350–520 (BND.BUILD §4, *est.*), PK seeks (PT1 EXPLAIN, REHEARSAL2) | vector ≠ `[40,40,40,40,11]` → rollback | L |
+| C6-4 | S6 | `/api/fi/coverage?golive=1` (miss) | entities-api | 1,528 (BND-02's ≈ 305 already included — N-3) | M · BND.CHECK §5 (1 + 34 + 943 + 550 after BND-02) | no `totals.documents` → S6 rollback | L |
+| C6b-1 | S6b | precondition ×2, apply (D1Q, 5 statements), post-check | D1 | ≤ 1,000 total; writes 171 | **B** · guard ≈ 350–520 (BND.BUILD §4, *est.*), PK seeks (PT1 EXPLAIN, REHEARSAL2) | vector ≠ `[40,40,40,40,11]`; read-only statement > 2 × its rehearsal figure (M-4); **apply statement > 2 × its EXPLAIN-proven seek count (M-6, C-3)**; step total > 1,000 → rollback | L |
 | C6c-1 | S6c | `#/fi` page load | entities-api | 1,528 | M · BND.CHECK §5 | page error → S6c stop rule | F |
-| C6c-2 | S6c | one bond page (F2 route) | entities-api | ≤ 1,528 | M · inventory row 40 (`/api/fi/{issuers,ciks,bonds}/…` ≈ 1.5k measured) | as S6c | F |
-| C7-1 | S7 | P1–P5, G3, apply, Q1–Q4 (D1Q/D1R) | D1 | ≤ 1,100 total; writes ≈ 8 | **B** · P5 catalogue 167 (REHEARSAL.ONLINE §6, M); `fund_entity_link` whole table 264 (ROUTE.COST L6, M) × ≤ 4 reads | any EXPECT fails → no apply | L |
+| C6c-2 | S6c | `#/bond/0000092122-24-000083/0` → **F2 `/api/fi/bonds/{acc}/{seq}`** (E-3) | entities-api | ≤ 1,528 | M · inventory row 40 (`/api/fi/{issuers,ciks,bonds}/…` ≈ 1.5k measured) | as S6c | F |
+| C7-1 | S7 | P1–P5, G3, apply, Q1–Q4 (D1Q/D1R) | D1 | ≤ 1,100 total; writes ≈ 8 | **B** · P5 catalogue 167 (REHEARSAL.ONLINE §6, M); `fund_entity_link` whole table 264 (ROUTE.COST L6, M) × ≤ 4 reads | any EXPECT fails → no apply; read-only statement > 2 × its rehearsal figure (M-5); **apply statement > 2 × its EXPLAIN-proven seek count (M-6, C-3)**; step total > 1,100 → STOP / rollback | L |
 | C10-1 | S10 | G2 (`etf_master` PK, 3 tickers) | D1 | ≤ 10 | **B** · PK seeks | > 20 → STOP | L |
 | C15-1 | S15-lite | state keys + 1c | D1 | ≤ 20 | M= 1c | > 40 → note | L |
 | C13-1 | S13 | anonymous 302/401 probes | meridian-ops | 0 | M · SECURE §4 | wrong code → remove paths | L |
@@ -434,27 +454,36 @@ baselines; S0.11 Cases tab; S5 `etf-holdings-stored` SPY/MBB, `etf-changes` QQQ,
 S6 R-EXP1 on SPY/QQQ/AGG/BND (no per-fund figure; replaced by IYLD/MBB/EEM, measured W1R5); browser loads of the home page and
 ETF tab; S14 by default.
 
-### 4.2 Day totals (computed with `node`, 21 Dec; inputs = the §4.1 budgets; N = 8 shown — 3 × N writes, N reads)
+### 4.2 Day totals (computed with `node`, 21 Dec — v5.1 recomputed by RUNBOOK5.FIX; inputs = the §4.1 budgets; N = 8 shown — 3 × N writes, N reads)
 
 ```
-unmetered go-live reads:  S0 11,133 · S2 171,493 · S8 250 · S4 3,858 · S5u 37 · S6 9,559 · S6b 1,000 · S6c 3,056 · S7 1,100
-                          · S10 10 · S15 20                                                      = 201,516
+S4 (N-2):                 1a 750 + 1c 9 + 1d 791 + 1b 750 + delete (791 + N) 799 + 3a 750 + 3b N 8 + 3c 9 = 3,866  (v5: 3,858)
+unmetered go-live reads:  S0 11,133 · S2 171,493 · S8 250 · S4 3,866 · S5u 37 · S6 9,559 · S6b 1,000 · S6c 3,056 · S7 1,100
+                          · S10 10 · S15 20                                                      = 201,524
 diff meter (actual rows): 1,002 + 22,287 + 16,547 + 12,173 + 21,060 + 11,267 + 20,912           = 105,248  (charged 106,246)
 exposure meter:           248,515 + 539,394                                                      = 787,909
-GO-LIVE READS (planned)                                                     201,516 + 105,248 + 787,909 = 1,094,673
+GO-LIVE READS (planned)                                                     201,524 + 105,248 + 787,909 = 1,094,681
 GO-LIVE WRITES (planned): S2 4 · S4 3×8 = 24 · S5 meters 2×7 + 2×2 = 18 · S6b 171 · S7 8 · S8 100 = 325
 ```
+**N-5:** D1 `rows_written` also counts index entries, so the S6b, S7 and S8 write figures above run low (the real figures are
+recorded from `meta.rows_written`). Immaterial against 100,000.
 
 | | Reads | Writes | Limit | Source / arithmetic |
 |---|---|---|---|---|
-| Go-live, planned (all steps, S14 not run) | **1,094,673** | **325** | 5,000,000 / 100,000 | above |
+| Go-live, planned (all steps, S14 not run) | **1,094,681** | **325** | 5,000,000 / 100,000 | above |
 | Rest of the day, not go-live (after S0) | ≤ 374,000 (Ops ≤ 74k, site ≈ 0.3M; [DAYS] §3.2 Tue/Thu/Sat, *est.*) | ≤ 1,802 (Ops ingest/sweep 600 + public meter writes ≤ 501 + 501 (R-3, W-3) + site/admin 200) | | v4 §4.1; SWITCHON.REVIEW R-3 |
 | Metered routes, worst case for the whole day (public + go-live) | ≤ 3,945,000 (exposure 3,280,000 + diff 500,000 + 165,000) | in the line above | | EXP.SWITCHON.REVIEW RF-3 |
-| **Expected day** (Thursday background as measured: 72,018 reads / 133 writes for Fri 11 to 18:30Z, REHEARSAL2 §3) | **≈ 1,166,691** (23 % of 5M) | **≈ 2,260** (2.3 % of 100k) | | 72,018 + 1,094,673; 133 + 325 + 1,802 |
-| **Worst day** = R0 + unmetered go-live + metered ceiling + rest | R0 + 4,520,516 | W0 + 2,127 | | 201,516 + 3,945,000 + 374,000; 325 + 1,802 |
+| **Expected day** (Thursday background as measured: 72,018 reads / 133 writes for Fri 11 to 18:30Z, REHEARSAL2 §3; no second openfigi recount, E-4 (a)) | **≈ 1,166,699** (23 % of 5M) | **≈ 2,260** (2.3 % of 100k) | | 72,018 + 1,094,681; 133 + 325 + 1,802 |
+| **Worst day** = R0 + unmetered go-live + metered ceiling + rest **+ a second openfigi recount (E-4 (b))** | R0 + 4,691,524 | W0 + 2,131 | | 201,524 + 3,945,000 + 374,000 + 171,000; 325 + 1,802 + 4 (the recount's snapshot row, ≈ 4 row-writes, `ops-api.js:131`) |
 
-**Margins.** Worst reads stay ≤ 4,850,000 (150k under 5M) only while **R0 ≤ 329,484**; worst writes stay ≤ 95,000 while
-**W0 ≤ 92,873**. Measured Thursday-morning analogues: R0 ≈ 46k (Thu 17, ≈ 167k account after the tool's 121,378 at 07:18Z —
+**N-6 — the worst day is not a bound for 08:45Z (S1) to ≈ 12:10Z (S5).** In that window the new site is served but the old
+proxy `9253b611` still answers its unbounded `/api/etf-*` routes to anyone (D-9; one EEM Changes call measured 5,946,020 rows,
+ROUTE.COST §3). The worst-day line counts only the new code's metered ceiling; it says nothing about a public call to the old
+routes before S5. That risk is the one accepted in DML-1212-3/-7.
+
+**Margins (v5.1, E-4).** Worst reads stay ≤ 4,850,000 (150k under 5M) only while **R0 ≤ 158,476** (4,850,000 − 4,520,524 −
+171,000); gate **150,000**: 150,000 + 4,520,524 + 171,000 = 4,841,524. Worst writes stay ≤ 95,000 while **W0 ≤ 92,869**
+(gate 90,000, unchanged). v5's R0 figures (329,484 / gate 320,000) are withdrawn. Measured Thursday-morning analogues: R0 ≈ 46k (Thu 17, ≈ 167k account after the tool's 121,378 at 07:18Z —
 DML-1217-3) and 46,382 (Sat 12 08:42Z — stop2 §2); W0 70 (Sat 12). The country call C5-12 alone is 539,394 = 10.8 % of 5M.
 
 **Per block (`TODAY` read before and after each; expected account increase, lagged 25–30 min):**
@@ -464,23 +493,25 @@ DML-1217-3) and 46,382 (Sat 12 08:42Z — stop2 §2); W0 70 (Sat 12). The countr
 | 0 | S0 | 11,133 | 0 |
 | 1 | S1, S2, S3 | 171,493 | 4 |
 | 2 | S8, S9, S11 | 250 | 100 |
-| 3 | S4 | 3,858 | 24 |
+| 3 | S4 | 3,866 | 24 |
 | 4 | S5 | 893,194 (105,248 + 787,909 + 37) | 18 |
 | 5 | S6, S6b, S6c, S7 | 14,715 | 179 |
 | 6 | S10, S15-lite, S13 | 30 | 0 |
-| | **Total** | **1,094,673** | **325** |
+| | **Total** | **1,094,681** | **325** |
 
 ### 4.3 Go / no-go gates (hard limits 100k writes, 5M reads, account-wide, DML-1203-1)
-- **At S0.6:** **GO if `W0` ≤ 90,000 and `R0` ≤ 320,000** (rounded down from 92,873 and 329,484). Otherwise **NO-GO for every
-  D1 step and route check** → fallback **Thu 31** (DML-1221-2).
+- **At S0.6:** **GO if `W0` ≤ 90,000 and `R0` ≤ 150,000** (rounded down from 92,869 and 158,476; v5.1, E-4). Otherwise
+  **NO-GO for every D1 step and route check** → fallback **Thu 31** (DML-1221-2).
 - **Before S5 (Block 4):** worst case from here = account now (M3) + metered ceiling 3,945,000 (it contains the S5 calls) +
-  unmetered go-live still to come 14,782 (S5u 37 + Block 5 14,715 + Block 6 30) + rest of day 374,000 ≤ 4,850,000 → **GO for
-  S5's checks while account ≤ 516,218** (use 516,000). Expected at that point ≈ R0 + 186,734 (Blocks 0–3) ≈ 0.23–0.26M.
+  unmetered go-live still to come 14,782 (S5u 37 + Block 5 14,715 + Block 6 30) + rest of day 374,000 + a second openfigi
+  recount 171,000 (E-4) ≤ 4,850,000 → **GO for S5's checks while account ≤ 345,218** (use 345,000). Expected at that point
+  ≈ R0 + 186,742 (Blocks 0–3) ≈ 0.23–0.26M; at the R0 gate, 336,742 ≤ 345,000.
   Otherwise deploy S5 but skip C5-10…C5-13 (Exposure checks) and decide at S17 (Exposure stays on unchecked, or R-P off).
 - **Before each uncached Exposure call (C5-10, C5-12):** account (M3) + 780,000 ≤ 2,000,000 (the tool's gate for the same
   calls, CTRY2/E1D plans).
-- **Before S14 (only if chosen):** current writes + 17,500 + 1,802 ≤ 95,000 (→ W ≤ 75,698) and R0 ≤ 69,484 (the 260k *est.*
-  added to the worst case). Read from the signed-in console after S13.
+- **Before S14:** current writes + 17,500 + 1,802 ≤ 95,000 (→ W ≤ 75,698) and R0 ≤ 4,850,000 − 4,520,524 − 171,000 − 260,000
+  = **−101,524** (the 260k *est.* and the E-4 recount added to the worst case; v5: 69,484). **No R0 passes: S14 stays off on
+  Thu 24.** (Any later reading would come from the Cloudflare dashboard, not Drift & Budget, E-4.)
 
 ### 4.4 Sources (short names)
 MEASURE v4stop (`MA-DEC-DIFF.MEASURE_Report_v4stop.md`, XLE/C2 rungs) · v7stop (ONEQ) · **v8** (`…_Report_v8.md`
@@ -493,18 +524,21 @@ MEASURE v4stop (`MA-DEC-DIFF.MEASURE_Report_v4stop.md`, XLE/C2 rungs) · v7stop 
 [SECURE], [DAYS], [CR.R], [UIT.R], [BND.S], … as cited in v4's header, `git show 1d58e8f:claude/packets/MA-DEC-GOLIVE_Runbook.md`).
 
 ### 4.5 Open items for the release packet / readiness review (not decided here)
-- **O-1** The **B** rows (C8-1, C4-4 3b, C6b-1, C7-1, C10-1, S12 pre-check) have no D1 figure yet: measure them read-only at the
-  C-10 rehearsal, smallest first, and put the figures into the release packet; the applies' write counts are fixed by their
-  `changes` vectors.
+- **O-1** The **B** rows (C8-1, C4-4 3b, C6b-1, C7-1, C10-1) have no D1 figure yet: measure them read-only at the C-10
+  rehearsal by the §7.1 table (M-1…M-6, order and limits), and put the figures into the release packet; the applies' write
+  counts are fixed by their `changes` vectors and their read stop is 2 × the EXPLAIN-proven seek count (C-3). The S12
+  pre-check is measured on its own day, not Tue 22.
 - **O-2** A go-live plan for `tools/d1-measure` (Control C-4 "prefer the tool") would need new kit statements and a plan file —
   outside this packet's allowed paths. Decide whether the release packet adds one (e.g. for S0.8/S15-lite reads) or keeps D1R.
-- **O-3** S14: run or not (default not; reads unmeasured).
+- **O-3** S14: **off on Thu 24** (reads unmeasured; v5.1 read gate −101,524, §4.3). The Fri 25 cron is its first measurement (§5.1).
 - **O-4** The country bound (CTRY §8 (b)): 5,585 of 8,968 delta used; the Fri 25 cron (55k writes ≈ 6.1k rows at c ≈ 9.0)
   can use the rest, so **after Fri 25 04:00Z the 780,000 bound is no longer proven** until a new `served-set-check` (3,471 rows
   measured) runs — needs a new plan file (step ids cannot repeat). Until then a country miss is still charged its real cost,
   but one call could exceed the reserve by its excess (the meter reconciles after the call).
-- **O-5** The proxy rollback R-P is a source edit + deploy on the day: the /change-request must name it; the release packet may
-  prepare and test the five one-switch-off variants in advance.
+- **O-5** The proxy rollback R-P is a deploy of a **pre-tested patch** on the day: the /change-request must name it, and the
+  release packet **must** prepare and test the five single-route-off variants and the all-off variant in advance (D-12, E-2),
+  each green on the full proxy suite, with a dry-run bundle each at R2. On the day R-P applies one of those patches; it never
+  writes a new edit.
 
 ---
 
@@ -512,8 +546,8 @@ MEASURE v4stop (`MA-DEC-DIFF.MEASURE_Report_v4stop.md`, XLE/C2 rungs) · v7stop 
 
 | When (UTC) | What | Pass / expected | Owner |
 |---|---|---|---|
-| Thu 24 22:00 London | health-check sweep; open sev1/sev2 count | no new false case | Founder (glance) |
-| Thu 24 end of day | signed-in Drift & Budget (cached openfigi) or Cloudflare D1 metrics: day reads / writes vs §4.2 expected (≈ 1.17M / ≈ 2.3k) | inside worst case | Founder |
+| Thu 24 22:00 London | health-check sweep; open sev1/sev2 count (not from Drift & Budget, E-4) | no new false case | Founder (glance) |
+| Thu 24 end of day | **Cloudflare dashboard D1 metrics only** (0 D1; **never** Drift & Budget on Thu 24 — a load after ≈ S2 + 12 h recounts openfigi, + ≈ 171,000, `ops-api.js:125–134`; E-4): day reads / writes vs §4.2 expected (≈ 1.17M / ≈ 2.3k) | inside worst case | Founder |
 | **Fri 25 04:00** | **first new-code holdings run (cron, 55k)**: end event `ok`; `write_limit` 55000; counter `writes_today_2026-12-25` ≤ 57,500; `detail.cursor_fallback = 'unset'` (first run) and `etf_cursor_series` written; no `exceededCpu`; no false `job_frozen`; c ≈ 9.0 | as stated | Founder (alert), Main Lane (read Sat 26, v4 S15 table with dates moved) |
 | Fri 25 06:00 | enrich: dead-man `HTTP 200`; expbf **skipped** (`out_of_window`, Friday) | as stated | Main Lane |
 | Fri 25 / Sat 26 | exposure and diff meter rows of each day: `c` vs budget; any `busy` / `exhausted`; account reads | ≤ budgets | Main Lane |
@@ -531,6 +565,35 @@ v4 §5.2 (expected vs unexpected Ops cases), the `sweep_stale` kill switches and
 precompute for large funds (DML-1217-4); placeholder CUSIPs (`N/A`, EEM's shared value) as keys; Exposure name matching
 (IVV `Apple, Inc.`, Apple bonds) and `NVDA` ticker gap; country ranking and `a` row (CTRY §8 (c)); `/api/etf-holdings-stored`
 and `/api/universe-changes` costs (inventory rows 18, 23); IVV at 63 % of the 2,000 pairs cap (1,260).
+
+### 5.1 Fri 25 Dec — the first new-code holdings cron, unattended (C-4; O-3, O-4)
+The first run of the new holdings code is the **Fri 25 04:00Z cron**, with nobody at the desk. Its reads are as unmeasured as
+S14's would have been; the pipeline has no read cap.
+
+**Worst day, Fri 25** (computed with `node`, 21 Dec):
+
+| Part | Reads | Source |
+|---|---|---|
+| Background (Ops ≤ 74,000 + site ≈ 300,000 *est.* + enrich ≈ 30,000 *est.*; expbf 0, skipped Friday) | 404,000 | [DAYS] §3.2 Wed/Fri column (`MA-DEC-HLD.DAYS_Report.md`) |
+| Metered ceiling (exposure 2,500,000 + 780,000 reserve; diff 500,000 + 165,000) | 3,945,000 | EXP.SWITCHON.REVIEW RF-3; `src/index.js:458`, `:464`, `:271`, `:276` |
+| Holdings cron (bound per run, **est.**, never measured on new code) | 260,000 | [DAYS] §3.2 (≤ 0.26M) and per-run (3) |
+| **Worst day** | **4,609,000** (92.2 % of 5M) | 404,000 + 3,945,000 + 260,000 |
+
+The Ops line assumes no openfigi recount. Each Drift & Budget recount adds ≈ 171,000, at most 2 a day (`ops-api.js:125–134`):
+4,609,000 + 342,000 = 4,951,000, still under 5M but with no margin, so Drift & Budget stays closed on Fri 25 as well; account
+figures come from the Cloudflare dashboard. Writes: ≈ 64k worst ([DAYS] §3.1 Wed/Fri: holdings 57,500 + enrich, Ops, meters, site).
+
+- **Who is alerted, and how:** the **Founder**, by Cloudflare's own account usage alert (the notification that sent the 80 %
+  writes alert on 6 Dec, DML-1206-4, expected again Sun 27). The release packet confirms that this notification also covers
+  D1 **reads**; if it does not, the Founder adds a reads threshold in the dashboard before Fri 25. The Ops cases of the run
+  (v4 §5.2) are read by the Main Lane on Sat 26.
+- **Action:** if account reads approach the limit, or the run's reads are unexpectedly large, apply **R-P Exposure off** with
+  the E-2 prepared patch (D-12: `:34` and `:35` false, both out of `SHIPPED_ON`), test, deploy. Exposure is the largest metered
+  reader (3,280,000 of the 3,945,000). Never `rollback 9253b611`. A holdings problem follows §6.2/§6.3 (trigger first).
+- **Record:** the end event's `rows_read` is the first D1 figure for the new holdings code (O-3); the Main Lane reads it Sat 26.
+- **This cron ends the country-bound proof (O-4):** it can write ≈ 6.1k rows into the served set, which uses up the remaining
+  3,383 of the 8,968 delta. After Fri 25 04:00Z the 780,000 bound for `?country=US` is no longer proven until a new
+  `served-set-check` runs (Sat 26 row of §5).
 
 ---
 
@@ -550,7 +613,7 @@ Outside 05:50–07:10Z, the windows and 04:00–05:00Z. Re-read each Worker's de
 | 3 | Holdings code: `"$W" rollback b12dc029-1da4-44be-925d-e459b8fc049b -c "App/ETF Refresh/wrangler-holdings.toml"` | — |
 | 4 | COST data step before any old-code run (R0, R0b, R1, R2, R0b again), every statement **D1R/D1Q** | no D1F |
 | 5 | DAYS F2 rollback: `D1Q App/Ops/migrations/registry-2026-12-holdings-days-rollback.sql`, post-check | D1Q |
-| 6 | **meridian-proxy — R-P, all switches off:** set `CHANGES_ENABLED`, `OVERLAP_ENABLED`, `COMPARE_ENABLED`, `EXPOSURE_ENABLED`, `EXPOSURE_COUNTRY_ENABLED` to `false` (`src/index.js:31–35`), `node --test "App/ETF Refresh/tests/kill-switch.test.mjs"`, `"$W" deploy -c "App/ETF Refresh/wrangler.toml"`. The header-gated readers stay (correct with the old writer, [CR.R] M2); `/api/ops-health` stays 410. **Never `rollback 9253b611`** (Control C-5) | was `rollback 9253b611` |
+| 6 | **meridian-proxy — R-P, all switches off:** apply the pre-tested **all-off** patch (D-12, E-2): `CHANGES_ENABLED`, `OVERLAP_ENABLED`, `COMPARE_ENABLED`, `EXPOSURE_ENABLED`, `EXPOSURE_COUNTRY_ENABLED` `false` (`src/index.js:31–35`), `SHIPPED_ON` empty; check its sha256 against the release packet; `node --test "App/ETF Refresh/tests/kill-switch.test.mjs"`, `"$W" deploy -c "App/ETF Refresh/wrangler.toml"`. The header-gated readers stay (correct with the old writer, [CR.R] M2); `/api/ops-health` stays 410. **Never `rollback 9253b611`** (Control C-5) | was `rollback 9253b611` |
 | 7 | entities-api: `"$W" rollback e35d7c55-… -c "App/Corporate Atlas/wrangler-entities-api.toml"` | — |
 | 7b | Bond rows: `D1Q "App/Corporate Atlas/bonds/apply/ptotal-rollback.sql"` → `[40,40,40,40,11]` | — |
 | 8 | Optional R3 (N headers from `$GL/cost-1b-headers.json`, D1Q) | D1Q |
@@ -562,10 +625,13 @@ Outside 05:50–07:10Z, the windows and 04:00–05:00Z. Re-read each Worker's de
 | 14 | UIT link / case rollbacks (optional; D1Q) | D1Q |
 | 15 | Ledger rows; CLAUDE.md DEPLOY_BRANCH back | — |
 
-**R-P for one route** (a S5 stop, or later): only that route's constant(s) to `false` (Changes `:31`, Overlap `:32`, Compare
-`:33`, all Exposure `:34`, country only `:35`) **and** the same names out of `kill-switch.test.mjs:48` `SHIPPED_ON` (it pins
-the shipped state, `:50`), `node --test "App/ETF Refresh/tests/kill-switch.test.mjs"` green, deploy, record; commit both files in
-S18. Roll forward = deploy the release HEAD again. The same applies to step 6 (all five off, `SHIPPED_ON` empty).
+**R-P for one route** (a S5 stop, or later) **applies that route's pre-tested patch from D-12 (E-2); it is never a new edit
+on the day.** Each patch sets only that route's constant(s) to `false` (Changes `:31`, Overlap `:32`, Compare `:33`;
+**Exposure off = `:34` and `:35` both false**, because country cannot answer with `:34` off, `REQUIRES` `:46`; country only
+`:35`) **and** takes the same names out of `kill-switch.test.mjs:48` `SHIPPED_ON` (it pins the shipped state, `:50`). With
+the E-1 rewrite (§1.3) no other test line changes. On the day: check the patch sha256 against the release packet, apply,
+`node --test "App/ETF Refresh/tests/kill-switch.test.mjs"` green, deploy, record; commit both files in S18. Roll forward =
+deploy the release HEAD again. Step 6 is the all-off patch (all five off, `SHIPPED_ON` empty).
 
 Verification after a full rollback and the data left behind: as v4 §6.2, plus `diff_meter_<day>` / `exposure_meter_<day>` rows
 (sort before `offset_`; no other reader; harmless).
@@ -587,7 +653,10 @@ checks C5-1…C5-14 still apply. Holdings stays on `b12dc029` (Sunday-only) unti
 
 v4 §7 R1–R13 hold with these changes:
 - **R2** dry runs (`WRANGLER_SEND_METRICS=false "$W" deploy --dry-run --outdir … -c <toml>`) on the release commit for all five
-  Workers; the proxy bundle must contain the five switches `true`.
+  Workers; the proxy bundle must contain the five switches `true`. **Plus (E-2, D-12, review C-5):** for each of the six
+  switch-off patches (Changes, Overlap, Compare, Exposure (`:34` + `:35`), country, all off), apply it to a scratch copy of the
+  release commit, run the **full** proxy suites (§1.3 ETF line) → green, and build its own `--dry-run` bundle; record each
+  patch sha256, suite result and bundle sha256 in the release packet.
 - **R4** `node generate-docs.mjs --dry-run` → identical to `docs/`; 9 × `rel-20261224`.
 - **R5/R13** every apply and rollback the day runs as **D1Q** (registry ×5, DAYS ×2, ptotal ×2, UIT ×2, cases ×2, COST R3 and
   the rollback file's statements) is rendered comment-stripped and run against a local node:sqlite copy: per-statement results
@@ -597,6 +666,25 @@ v4 §7 R1–R13 hold with these changes:
   after; record `rows_read`. The route calls of §4.1 are **not** rehearsed against production routes (the new proxy is not
   deployed before Thu 24; their figures are the MEASURE/E1D/CTRY measurements of the same statements).
 - **New R15:** every §4.1 command line is printed from this runbook and diffed against the release packet's copy.
+
+### 7.1 Rehearsal measurement table (R14; RUNBOOK5.REVIEW §4 and C-1)
+Read-only, after 07:10Z, outside the windows. `TODAY` before and after; it must be ≤ 2,000,000 before the first statement.
+Smallest first, in the order below. **One run per statement, no retry.** Record `meta.rows_read` per statement in the release
+packet's §4.1 copy (R15 diffs it). On Thu 24 the per-statement stop for these read-only statements is 2 × that figure.
+
+| # | Statement(s) | Order | Limit (stop the rehearsal if exceeded) |
+|---|---|---|---|
+| M-1 | G2 `etf_master` PK, 3 tickers (C10-1) | 1st | > 20 |
+| M-2 | DAYS F2 post-check (read-only), `registry-2026-12-jobs-precheck.sql` (D1Q, 18 rows) and `…-jobs-postcheck.sql`, before any apply | 2nd | > 250 for the set; any single statement > 100 |
+| M-3 | COST 3b rendered from Tue's 1a (N PK probes) | 3rd | > 2 × N + 10 |
+| M-4 | S6b precondition 1.2.0 / 1.2.1 and the post-check (pre-apply: expects n 0) | 4th | > 1,000 for the set |
+| M-5 | UIT P1–P5, G3, Q1–Q4 (pre-apply) | 5th | > 1,100 for the set |
+| M-6 | `EXPLAIN QUERY PLAN` of every **apply** and **rollback** statement the day runs (registry ×2 + rollback, DAYS, ptotal, UIT, COST delete E4, R3) | any (0 rows) | any `SCAN` of a table over 1,000 rows, other than the documented E4 `SCAN s` |
+
+- **Applies** cannot be measured read-only. On Thu 24 their per-statement stop is **> 2 × the EXPLAIN-proven seek count** (from
+  M-6) plus the step's total budget in §4.1 (C-3) — not "2 × rehearsal figure", which they will not have.
+- **S14** is not measurable without running the new holdings code; it **stays off on Thu 24** (§2 S14, §4.3).
+- **S12 pre-check** (≈ 2–3k, *est.*) is measured **on its own day** (≥ Mon 28), not on Tue 22.
 
 ---
 
@@ -611,4 +699,5 @@ v4 §7 R1–R13 hold with these changes:
 - **The full change list by step is in `claude/packets/MA-DEC-RUNBOOK5_Report.md` §1.**
 
 ### 8.2 History
-v4 (Sat 12 plan): `git show 1d58e8f:claude/packets/MA-DEC-GOLIVE_Runbook.md`. v3: `397ff07`. v2: `39b2c73`. v1: `bc4ab7b`.
+v5.1 (this file): RUNBOOK5.FIX, change list in the header; item → line table in `claude/packets/MA-DEC-RUNBOOK5.FIX_Report.md`.
+v5: `git show 74b64eb:claude/packets/MA-DEC-GOLIVE_Runbook.md`. v4 (Sat 12 plan): `git show 1d58e8f:claude/packets/MA-DEC-GOLIVE_Runbook.md`. v3: `397ff07`. v2: `39b2c73`. v1: `bc4ab7b`.
