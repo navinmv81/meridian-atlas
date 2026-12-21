@@ -1,0 +1,34 @@
+diff --git a/App/ETF Refresh/src/index.js b/App/ETF Refresh/src/index.js
+index 685b6e0..a6f2cc5 100644
+--- a/App/ETF Refresh/src/index.js	
++++ b/App/ETF Refresh/src/index.js	
+@@ -28,11 +28,11 @@ const PFETCH_ALLOWED_HOSTS = ['feeds.finance.yahoo.com', 'query2.finance.yahoo.c
+ // search was not measured (MA-DEC-D1TOOL.CTRY §2/§4) and stays OFF on its own switch: a ?country= request (no ?stock=)
+ // answers the same 503 before any D1 call, cache read or meter touch; ?stock= is unaffected. It is turned on only by a
+ // later reviewed build, after measurement.
+-const CHANGES_ENABLED = true;     // /api/etf-changes
+-const OVERLAP_ENABLED = true;     // /api/etf-overlap
+-const COMPARE_ENABLED = true;     // /api/etf-compare
+-const EXPOSURE_ENABLED = true;    // /api/etf-exposure — on (stock measured; country gated below)
+-const EXPOSURE_COUNTRY_ENABLED = true;    // /api/etf-exposure?country= — off (unmeasured)
++const CHANGES_ENABLED = false;     // /api/etf-changes
++const OVERLAP_ENABLED = false;     // /api/etf-overlap
++const COMPARE_ENABLED = false;     // /api/etf-compare
++const EXPOSURE_ENABLED = false;    // /api/etf-exposure — on (stock measured; country gated below)
++const EXPOSURE_COUNTRY_ENABLED = false;    // /api/etf-exposure?country= — off (unmeasured)
+ const ROUTE_UNAVAILABLE_REASON = 'temporarily unavailable';
+ function routeUnavailable(corsHeaders, shape) {
+   return new Response(JSON.stringify({ ...shape, unavailable: true, reason: ROUTE_UNAVAILABLE_REASON }), {
+diff --git a/App/ETF Refresh/tests/kill-switch.test.mjs b/App/ETF Refresh/tests/kill-switch.test.mjs
+index 0ce35a1..004966f 100644
+--- a/App/ETF Refresh/tests/kill-switch.test.mjs	
++++ b/App/ETF Refresh/tests/kill-switch.test.mjs	
+@@ -45,7 +45,7 @@ const SHAPE = {
+ // A switch that works only inside another (the country search lives on the Exposure route).
+ const REQUIRES = { EXPOSURE_COUNTRY_ENABLED: ['EXPOSURE_ENABLED'] };
+ 
+-const SHIPPED_ON = ['CHANGES_ENABLED', 'OVERLAP_ENABLED', 'COMPARE_ENABLED', 'EXPOSURE_ENABLED', 'EXPOSURE_COUNTRY_ENABLED'];
++const SHIPPED_ON = [];
+ test('the shipped source: each switch in src/index.js is true exactly when it is in SHIPPED_ON (the pinned shipped state)', () => {
+   for (const s of SWITCHES) assert.match(TEXT, new RegExp(`^const ${s} = ${SHIPPED_ON.includes(s)};`, 'm'), s);
+ });

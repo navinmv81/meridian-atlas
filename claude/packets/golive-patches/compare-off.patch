@@ -1,0 +1,26 @@
+diff --git a/App/ETF Refresh/src/index.js b/App/ETF Refresh/src/index.js
+index 685b6e0..0960418 100644
+--- a/App/ETF Refresh/src/index.js	
++++ b/App/ETF Refresh/src/index.js	
+@@ -30,7 +30,7 @@ const PFETCH_ALLOWED_HOSTS = ['feeds.finance.yahoo.com', 'query2.finance.yahoo.c
+ // later reviewed build, after measurement.
+ const CHANGES_ENABLED = true;     // /api/etf-changes
+ const OVERLAP_ENABLED = true;     // /api/etf-overlap
+-const COMPARE_ENABLED = true;     // /api/etf-compare
++const COMPARE_ENABLED = false;     // /api/etf-compare
+ const EXPOSURE_ENABLED = true;    // /api/etf-exposure — on (stock measured; country gated below)
+ const EXPOSURE_COUNTRY_ENABLED = true;    // /api/etf-exposure?country= — off (unmeasured)
+ const ROUTE_UNAVAILABLE_REASON = 'temporarily unavailable';
+diff --git a/App/ETF Refresh/tests/kill-switch.test.mjs b/App/ETF Refresh/tests/kill-switch.test.mjs
+index 0ce35a1..95364fe 100644
+--- a/App/ETF Refresh/tests/kill-switch.test.mjs	
++++ b/App/ETF Refresh/tests/kill-switch.test.mjs	
+@@ -45,7 +45,7 @@ const SHAPE = {
+ // A switch that works only inside another (the country search lives on the Exposure route).
+ const REQUIRES = { EXPOSURE_COUNTRY_ENABLED: ['EXPOSURE_ENABLED'] };
+ 
+-const SHIPPED_ON = ['CHANGES_ENABLED', 'OVERLAP_ENABLED', 'COMPARE_ENABLED', 'EXPOSURE_ENABLED', 'EXPOSURE_COUNTRY_ENABLED'];
++const SHIPPED_ON = ['CHANGES_ENABLED', 'OVERLAP_ENABLED', 'EXPOSURE_ENABLED', 'EXPOSURE_COUNTRY_ENABLED'];
+ test('the shipped source: each switch in src/index.js is true exactly when it is in SHIPPED_ON (the pinned shipped state)', () => {
+   for (const s of SWITCHES) assert.match(TEXT, new RegExp(`^const ${s} = ${SHIPPED_ON.includes(s)};`, 'm'), s);
+ });
