@@ -32,7 +32,7 @@ const CHANGES_ENABLED = true;     // /api/etf-changes
 const OVERLAP_ENABLED = true;     // /api/etf-overlap
 const COMPARE_ENABLED = true;     // /api/etf-compare
 const EXPOSURE_ENABLED = true;    // /api/etf-exposure — on (stock measured; country gated below)
-const EXPOSURE_COUNTRY_ENABLED = false;   // /api/etf-exposure?country= — off (unmeasured)
+const EXPOSURE_COUNTRY_ENABLED = true;    // /api/etf-exposure?country= — off (unmeasured)
 const ROUTE_UNAVAILABLE_REASON = 'temporarily unavailable';
 function routeUnavailable(corsHeaders, shape) {
   return new Response(JSON.stringify({ ...shape, unavailable: true, reason: ROUTE_UNAVAILABLE_REASON }), {

@@ -45,8 +45,8 @@ const SHAPE = {
 // A switch that works only inside another (the country search lives on the Exposure route).
 const REQUIRES = { EXPOSURE_COUNTRY_ENABLED: ['EXPOSURE_ENABLED'] };
 
-const SHIPPED_ON = ['CHANGES_ENABLED', 'OVERLAP_ENABLED', 'COMPARE_ENABLED', 'EXPOSURE_ENABLED'];
-test('the shipped source: Changes, Overlap, Compare and Exposure on; Exposure country off (release default, DML-1219-5/-7)', () => {
+const SHIPPED_ON = ['CHANGES_ENABLED', 'OVERLAP_ENABLED', 'COMPARE_ENABLED', 'EXPOSURE_ENABLED', 'EXPOSURE_COUNTRY_ENABLED'];
+test('the shipped source: each switch in src/index.js is true exactly when it is in SHIPPED_ON (the pinned shipped state)', () => {
   for (const s of SWITCHES) assert.match(TEXT, new RegExp(`^const ${s} = ${SHIPPED_ON.includes(s)};`, 'm'), s);
 });
 
@@ -81,12 +81,23 @@ test('off: every call is 503 unavailable with the route\'s fields, no-store, COR
   await assertOff(worker, ROUTES);
 });
 
-test('shipped as is: Exposure country is off with 0 D1 calls; Changes, Overlap, Compare and Exposure stock read D1', async () => {
+// MA-DEC-RELEASE.BUILD (E-1, runbook v5.1 §1.3): every expectation below follows from SHIPPED_ON and REQUIRES, so a
+// switch-off (D-12) changes only src/index.js:31–35 and SHIPPED_ON. A switch answers (and reads D1) when it is listed
+// and every switch it lives in is listed too; any other switch is 503 with zero touches.
+const ANSWERS = SWITCHES.filter((s) => SHIPPED_ON.includes(s) && (REQUIRES[s] || []).every((r) => SHIPPED_ON.includes(r)));
+const REFUSED = SWITCHES.filter((s) => !ANSWERS.includes(s));
+const only = (names) => Object.fromEntries(names.map((s) => [s, ROUTES[s]]));
+// flipped = what loadProxy changes: the shipped-on names leaving (off), plus any not-shipped name it turns on.
+const expectFlipped = ({ on = [], off = [] }) =>
+  [...off.filter((s) => SHIPPED_ON.includes(s)), ...on.filter((s) => !SHIPPED_ON.includes(s))].sort();
+
+test('shipped as is: every switch in SHIPPED_ON (with what it lives in) reads D1; every other route is 503 with 0 D1 calls', async () => {
+  assert.equal(ANSWERS.length + REFUSED.length, SWITCHES.length);
   const { worker, flipped } = await loadProxy(SRC, { on: [] });
   assert.deepEqual(flipped, []);
-  await assertOff(worker, { EXPOSURE_COUNTRY_ENABLED: ROUTES.EXPOSURE_COUNTRY_ENABLED });
+  await assertOff(worker, only(REFUSED));
   const db = buildFixture(':memory:', { scale: 0.01 });
-  for (const sw of SHIPPED_ON) {
+  for (const sw of ANSWERS) {
     const calls = [];
     globalThis.caches = undefined;
     const res = await worker.fetch(new Request(`https://proxy.test${ROUTES[sw][0]}`), { DB: d1(db, calls) }, { waitUntil() {} });
@@ -124,30 +135,49 @@ test('other routes are not switched: /api/etf-holdings-stored still answers with
 });
 
 // MA-DEC-EXP.SWITCHON: the country switch does not touch the stock search, and the Exposure switch still covers it.
-test('EXP.SWITCHON shipped: a stock request answers (also with a ?country= beside it), a country request is 503 with zero touches', async () => {
+test('EXP.SWITCHON shipped: a stock request answers (also with a ?country= beside it) when Exposure is shipped on; a country request answers when country is shipped on, else 503 with zero touches', async () => {
   const { worker } = await loadProxy(SRC, { on: [] });
   const db = buildFixture(':memory:', { scale: 0.01 });
-  for (const p of ['/api/etf-exposure?stock=NVIDIA', '/api/etf-exposure?stock=APPLE&meta=fc', '/api/etf-exposure?stock=AAPL&country=US']) {
-    const calls = [];
-    globalThis.caches = undefined;
-    const res = await worker.fetch(new Request(`https://proxy.test${p}`), { DB: d1(db, calls) }, { waitUntil() {} });
-    assert.equal(res.status, 200, p);
-    const body = await res.json();
-    assert.equal(body.search_type, 'stock', p);
-    assert.equal(body.unavailable, undefined, p);
-    assert.ok(calls.length > 0, `${p}: the stock search reads D1`);
+  const STOCK = ['/api/etf-exposure?stock=NVIDIA', '/api/etf-exposure?stock=APPLE&meta=fc', '/api/etf-exposure?stock=AAPL&country=US'];
+  if (ANSWERS.includes('EXPOSURE_ENABLED')) {
+    for (const p of STOCK) {
+      const calls = [];
+      globalThis.caches = undefined;
+      const res = await worker.fetch(new Request(`https://proxy.test${p}`), { DB: d1(db, calls) }, { waitUntil() {} });
+      assert.equal(res.status, 200, p);
+      const body = await res.json();
+      assert.equal(body.search_type, 'stock', p);
+      assert.equal(body.unavailable, undefined, p);
+      assert.ok(calls.length > 0, `${p}: the stock search reads D1`);
+    }
+  } else {
+    await assertOff(worker, { EXPOSURE_ENABLED: STOCK });
   }
-  await assertOff(worker, { EXPOSURE_COUNTRY_ENABLED: ROUTES.EXPOSURE_COUNTRY_ENABLED });
+  if (ANSWERS.includes('EXPOSURE_COUNTRY_ENABLED')) {
+    for (const p of ['/api/etf-exposure?country=US', '/api/etf-exposure?country=us&meta=fc', '/api/etf-exposure?stock=%20%20&country=DE&limit=5']) {
+      const calls = [];
+      globalThis.caches = undefined;
+      const res = await worker.fetch(new Request(`https://proxy.test${p}`), { DB: d1(db, calls) }, { waitUntil() {} });
+      assert.equal(res.status, 200, p);
+      const body = await res.json();
+      assert.equal(body.search_type, 'country', p);
+      assert.equal(body.unavailable, undefined, p);
+      assert.ok(calls.length > 0, `${p}: the country search reads D1`);
+    }
+  } else {
+    await assertOff(worker, { EXPOSURE_COUNTRY_ENABLED: ROUTES.EXPOSURE_COUNTRY_ENABLED });
+  }
 });
 
 test('EXP.SWITCHON: Exposure off refuses the whole route even with the country switch on (the flip-off rollback still covers country)', async () => {
-  const { worker, flipped } = await loadProxy(SRC, { on: ['EXPOSURE_COUNTRY_ENABLED'], off: ['EXPOSURE_ENABLED'] });
-  assert.deepEqual(flipped.sort(), ['EXPOSURE_COUNTRY_ENABLED', 'EXPOSURE_ENABLED']);
+  const flip = { on: ['EXPOSURE_COUNTRY_ENABLED'], off: ['EXPOSURE_ENABLED'] };
+  const { worker, flipped } = await loadProxy(SRC, flip);
+  assert.deepEqual(flipped.sort(), expectFlipped(flip));
   await assertOff(worker, { EXPOSURE_ENABLED: ROUTES.EXPOSURE_ENABLED, EXPOSURE_COUNTRY_ENABLED: ROUTES.EXPOSURE_COUNTRY_ENABLED });
 });
 
 test('EXP.SWITCHON: with the country switch turned on, a country request reads D1 and answers', async () => {
-  const { worker } = await loadProxy(SRC, { on: ['EXPOSURE_COUNTRY_ENABLED'] });
+  const { worker } = await loadProxy(SRC, { on: ['EXPOSURE_COUNTRY_ENABLED', ...REQUIRES.EXPOSURE_COUNTRY_ENABLED] });
   const db = buildFixture(':memory:', { scale: 0.01 });
   const calls = [];
   globalThis.caches = undefined;

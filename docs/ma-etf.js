@@ -1731,6 +1731,29 @@ async function _renderOverviewTab(ticker) {
   }
 }
 
+// ── Plain notices for Changes / Overlap / Compare / Exposure (MA-DEC-DIFF.BUILD) ──
+// The proxy can answer: 503 {unavailable:true, reason} when the route is switched off; {too_large:true, reason} when a
+// fund-month has too many holdings to compare; 503 {error:'busy'|'exhausted'} or {error:<text>} when the day's search
+// budget refuses an uncached call. Each becomes one plain sentence instead of an empty table or a generic failure.
+// These views fetch only on an explicit user action (tab click, Calculate / Compare / Search button or Enter).
+function etfDiffEsc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function etfDiffNotice(data, what) {
+  if (!data || typeof data !== 'object') return null;
+  if (data.unavailable) return `${what} is temporarily unavailable. Please try again later.`;
+  if (data.error === 'busy') return `${what} is busy right now — please try again in a few seconds.`;
+  if (data.error === 'exhausted') return `${what} has reached today's limit. It will be available again after 00:00 UTC.`;
+  // MA-DEC-DIFF.SWITCHON item 4: the proxy's reason names the limit; without one, the limit is named here.
+  if (data.too_large) return data.reason || (Number.isFinite(data.limit)
+    ? `Funds with more than ${data.limit.toLocaleString('en-US')} holdings in a month can't be compared yet.`
+    : `Too many holdings to compare here.`);
+  return null;
+}
+function etfDiffNoticeHtml(msg) {
+  return `<div style="padding:32px;text-align:center;color:var(--dim);font-size:11px;">${etfDiffEsc(msg)}</div>`;
+}
+
 // ── Changes tab ────────────────────────────────────────────────
 async function _renderChangesTab(ticker) {
   const contentDiv = document.getElementById('etfHoldingsContent');
@@ -1748,8 +1771,12 @@ async function _renderChangesTab(ticker) {
     const res = await fetch(
       `${MY_WORKER_URL}/api/etf-changes?symbol=${encodeURIComponent(ticker)}&meta=fc`
     );
-    if (!res.ok) throw new Error(`Changes fetch failed: ${res.status}`);
-    const data = await res.json();
+    let data = null;
+    try { data = await res.json(); } catch (_) { data = null; }
+    const changesNotice = etfDiffNotice(data, 'Changes');
+    if (changesNotice) { contentDiv.innerHTML = etfDiffNoticeHtml(changesNotice); return; }
+    if (!res.ok && data && data.error) { contentDiv.innerHTML = etfDiffNoticeHtml(data.error); return; }
+    if (!res.ok || !data) throw new Error(`Changes fetch failed: ${res.status}`);
 
     // v2: single-month notice
     const changesFcMeta = data.meta || null;
@@ -2078,7 +2105,7 @@ window.openEtfOverlapTool = function(prefilledA, prefilledB) {
     </div>`;
 
   document.body.appendChild(panel);
-  if (prefilledA && prefilledB) setTimeout(runEtfOverlap, 100);
+  // MA-DEC-DIFF.BUILD: no auto-run on open — the user clicks Calculate (prefilled tickers stay in the inputs).
 };
 
 window.runEtfOverlap = async function() {
@@ -2105,6 +2132,8 @@ window.runEtfOverlap = async function() {
     );
     const data = await res.json();
 
+    const overlapNotice = etfDiffNotice(data, 'Overlap');
+    if (overlapNotice) { results.innerHTML = etfDiffNoticeHtml(overlapNotice); return; }
     if (data.error) {
       results.innerHTML = `<div style="padding:32px;text-align:center;color:var(--dim);font-size:11px;">
         ${data.error}</div>`;
@@ -2291,7 +2320,7 @@ window.openEtfCompareTool = function(prefilledSymbols) {
     </div>`;
 
   document.body.appendChild(panel);
-  if (prefilled.length >= 2) setTimeout(runEtfCompare, 100);
+  // MA-DEC-DIFF.BUILD: no auto-run on open — the user clicks Compare (prefilled tickers stay in the inputs).
 };
 
 window.runEtfCompare = async function() {
@@ -2319,6 +2348,8 @@ window.runEtfCompare = async function() {
       `${MY_WORKER_URL}/api/etf-compare?symbols=${encodeURIComponent(symbols.join(','))}&meta=fc`
     );
     const data = await res.json();
+    const compareNotice = etfDiffNotice(data, 'Compare');
+    if (compareNotice) { results.innerHTML = etfDiffNoticeHtml(compareNotice); return; }
     if (data.error) {
       results.innerHTML = `<div style="padding:32px;text-align:center;color:var(--dim);
         font-size:11px;">${data.error}</div>`;
@@ -2409,7 +2440,13 @@ window.runEtfCompare = async function() {
         </div>`;
     }).join('');
 
+    // A fund over the row limit is not compared: its columns stay empty and its reason is shown here.
+    const tooLargeHtml = etfs.filter(e => e && e.too_large).map(e =>
+      `<div style="padding:8px 12px;margin-bottom:8px;background:var(--bg3);border:1px solid var(--border);
+                   border-radius:var(--r);font-size:11px;color:var(--dim);">${etfDiffEsc(etfDiffNotice(e, 'Compare'))}</div>`).join('');
+
     results.innerHTML = `
+      ${tooLargeHtml}
       <!-- HEADER CARDS -->
       <div style="display:grid;grid-template-columns:${gridCols};gap:8px;margin-bottom:16px;">
         ${headerHtml}
@@ -2527,7 +2564,7 @@ window.openExposureExplorer = function(prefilledStock) {
   document.body.appendChild(panel);
   panel._expMode = 'stock';
 
-  if (prefilledStock) setTimeout(runExposureSearch, 100);
+  // MA-DEC-DIFF.BUILD: no auto-run on open — the user clicks Search or presses Enter (a prefilled term stays in the input).
 };
 
 window.switchExpTab = function(mode) {
@@ -2670,6 +2707,10 @@ window.runExposureSearch = async function() {
       if (superseded()) return;
     }
 
+    if (data.unavailable) {
+      results.innerHTML = etfDiffNoticeHtml(etfDiffNotice(data, 'Exposure search'));
+      return;
+    }
     if (data.error === 'busy') {
       results.innerHTML = `<div style="padding:32px;text-align:center;color:var(--dim);
         font-size:11px;">Exposure search is busy right now — please try again in a few seconds.</div>`;

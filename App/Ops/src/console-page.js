@@ -22,7 +22,7 @@
 // ops-secure.test.mjs fails if the two differ.
 
 export const CONSOLE_ASSET_BASE = 'https://navinmv81.github.io/meridian-atlas/';
-export const CONSOLE_RELEASE_STAMP = 'rel-20261217';
+export const CONSOLE_RELEASE_STAMP = 'rel-20261224';
 const CONNECT = ["'self'", 'https://meridian-control.navinmv1981.workers.dev'];
 
 function nonce() {
