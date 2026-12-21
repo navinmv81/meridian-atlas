@@ -127,6 +127,20 @@ re-run guard, the day cap and every projection see every earlier run.
   `EXPOSURE_COUNTRY_SQL`, US, limit 50, budget 780,000, first rung: projection = budget; d1-today < 2,000,000; r ≥ 1).
   Worst case on a fresh day 787,000. If ctry.json's `CT-p-US-IVV` runs first and stops, the tool refuses this plan before
   any call (no `after_stop`). Dry-run it against `test/fixtures/ctry-ledger` (the real ledger at b6bec0a, 60 lines).
+- `plans/reh.json` — runnable (MA-DEC-D1TOOL.REH): the C-10 rehearsal measurement plan, runbook v5.1 §7.1 M-1…M-5,
+  **to run once on Wed 23 Dec 2026 after 08:15Z — the tool has no date gate; check the date and time before `run`.**
+  Its statements are a kit of its own, `kits/reh/` (`node tools/d1-measure/kits/reh/build-kit.mjs [--check]`): D1Q files
+  from the release commit `c99256d`, comment lines dropped as D1Q does and split with wrangler 4.96.0's own splitter
+  (vendored from the release build, `;` inside literals kept), and the D1R texts from the runbook lines (v5.1 G2; v4 S4.3
+  3b, S6b.2/S6b.4, S7.2 G3, which v5.1 runs "as v4"); `manifest.json` names each source and sha256. Each statement is
+  explained (budget 0) right before its one read; groups M-1 → M-5 in order, smallest first inside a group. Each read stops
+  when rows_read > its budget (`stop_at_rows_read` = budget + 1), and a group's budgets add up to its §7.1 set limit:
+  M-1 20, M-2 250 (each ≤ 100), M-3 10 (pair read; 3b explain only, option (b), rendered with the one 1a pair
+  AVEM S000066454 2026-05 that `REH-M3-pair` reads), M-4 1,000, M-5 1,100. d1-today < 2,000,000; day cap 10,000; worst
+  case 2 × 2,380 = 4,760. M-S1 forbids a SCAN of fund_holdings_monthly, bond_offering_fact, ops_case_event and
+  fund_snapshot_monthly, and any skip-scan (`ANY(`). **M-6 is not in the plan:** the tool refuses `EXPLAIN QUERY PLAN` of a
+  write statement; `kits/reh/manifest.json` `m6` lists the 88 + 2 statements. Dry-run it against `test/fixtures/reh-ledger`
+  (the real ledger after MEASURE.CTRY2, 66 lines, sha256 `c2688df4…`); tests in `test/reh.test.mjs`.
 - `plans/exposure.json` — draft (`runnable: false`) with its inputs listed; not runnable until filled.
 
 ## Tests

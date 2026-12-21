@@ -1,0 +1,1051 @@
+{
+  "kit": "tools/d1-measure/kits/reh",
+  "release": "c99256d",
+  "runbook_v4": "1d58e8f",
+  "runbook_v51_sha256": "6dacb30986d11e3c934d0f8f27f8ff0bed08a19f89c4a36b0329b430b423d7ff",
+  "splitter": "wrangler-splitter-4.96.0.mjs",
+  "m3_pair": [
+    "S000066454",
+    "2026-05"
+  ],
+  "statements": [
+    {
+      "name": "m1-g2",
+      "group": "M-1",
+      "form": "D1R",
+      "source": "claude/packets/MA-DEC-GOLIVE_Runbook.md S10 (2) G2",
+      "statement_sha256": "f822f6d9e9e0320dcd2f0acc499439af571a23ca433ac5d05f27176b4e75cf36",
+      "day_text_edge_whitespace_trimmed": false,
+      "rendered_sha256": "f822f6d9e9e0320dcd2f0acc499439af571a23ca433ac5d05f27176b4e75cf36",
+      "bytes": 97,
+      "params": []
+    },
+    {
+      "name": "m2-days-postcheck",
+      "group": "M-2",
+      "form": "D1Q",
+      "source": "App/Ops/migrations/registry-2026-12-holdings-days-postcheck.sql@c99256d statement 1 of 1 (S8.5)",
+      "statement_sha256": "e3fca485845d26be075200c542f284e4976a71316aefcf71ad3066966e01e2f7",
+      "day_text_edge_whitespace_trimmed": false,
+      "rendered_sha256": "e3fca485845d26be075200c542f284e4976a71316aefcf71ad3066966e01e2f7",
+      "bytes": 504,
+      "params": []
+    },
+    {
+      "name": "m2-jobs-precheck-2",
+      "group": "M-2",
+      "form": "D1Q",
+      "source": "App/Ops/migrations/registry-2026-12-jobs-precheck.sql@c99256d statement 2 of 2 (S8.1)",
+      "statement_sha256": "cff1f8f69fd7e24e0d5b7a9675366f90dbddd26ab105afc8fab3ad4692fdc67d",
+      "day_text_edge_whitespace_trimmed": false,
+      "rendered_sha256": "cff1f8f69fd7e24e0d5b7a9675366f90dbddd26ab105afc8fab3ad4692fdc67d",
+      "bytes": 106,
+      "params": []
+    },
+    {
+      "name": "m2-jobs-precheck-1",
+      "group": "M-2",
+      "form": "D1Q",
+      "source": "App/Ops/migrations/registry-2026-12-jobs-precheck.sql@c99256d statement 1 of 2 (S8.1)",
+      "statement_sha256": "bca609d3e8505d3fe4cd2ac1a8933c97b668e9722f8d1f400c49f47f4655d281",
+      "day_text_edge_whitespace_trimmed": false,
+      "rendered_sha256": "bca609d3e8505d3fe4cd2ac1a8933c97b668e9722f8d1f400c49f47f4655d281",
+      "bytes": 2243,
+      "params": []
+    },
+    {
+      "name": "m2-jobs-postcheck",
+      "group": "M-2",
+      "form": "D1Q",
+      "source": "App/Ops/migrations/registry-2026-12-jobs-postcheck.sql@c99256d statement 1 of 1 (S8.5)",
+      "statement_sha256": "b75d8eff08249dc79c07e97fb7bccf672342933bd1bc27dbc57f286c85f3a444",
+      "day_text_edge_whitespace_trimmed": true,
+      "rendered_sha256": "b75d8eff08249dc79c07e97fb7bccf672342933bd1bc27dbc57f286c85f3a444",
+      "bytes": 2082,
+      "params": []
+    },
+    {
+      "name": "m3-pair-read",
+      "group": "M-3",
+      "form": "helper",
+      "source": "MA-DEC-D1TOOL.REH (Control item 4 (b)): PK point read of one 1a pair; not sent by the go-live",
+      "statement_sha256": "3be1922f7bb279a98adc1f6ccc7c718f3f7c84406333a5a8aa49ed85b5643cba",
+      "day_text_edge_whitespace_trimmed": false,
+      "rendered_sha256": "fa89d2dcc45f0892ae0339f94453bdd2cd37d04c89524f926dec74716cee8cb8",
+      "bytes": 106,
+      "params": [
+        "S000066454",
+        "2026-05"
+      ]
+    },
+    {
+      "name": "m3-cost-3b",
+      "group": "M-3",
+      "form": "D1R",
+      "source": "runbook v4 (1d58e8f) S4.3 3b, cited by v5.1 S4.3 \"as v4 S4.3\"; $PAIRS = one ('<series_id>', '<report_month>') tuple as its jq renders it",
+      "statement_sha256": "1f411771d006b12b19e045f21d809f13058e9b8fe3b672186d02d9d06658fd88",
+      "day_text_edge_whitespace_trimmed": false,
+      "rendered_sha256": "8d631235f83c39dca898c430c2aaadf8fe92e801a4c113da0f0f56f63146be25",
+      "bytes": 117,
+      "params": [
+        "S000066454",
+        "2026-05"
+      ]
+    },
+    {
+      "name": "m4-ptotal-pre-120",
+      "group": "M-4",
+      "form": "D1R",
+      "source": "runbook v4 (1d58e8f) S6b.2 first D1R, cited by v5.1 S6b.2; $ACC from App/Corporate Atlas/bonds/apply/ptotal-rows.tsv@c99256d (171 accessions)",
+      "statement_sha256": "2f1fcc17b4265536345f5cace1ab9462af41a090207a7daa69920c3e41df4e13",
+      "day_text_edge_whitespace_trimmed": false,
+      "rendered_sha256": "2f1fcc17b4265536345f5cace1ab9462af41a090207a7daa69920c3e41df4e13",
+      "bytes": 4093,
+      "params": []
+    },
+    {
+      "name": "m4-ptotal-pre-121",
+      "group": "M-4",
+      "form": "D1R",
+      "source": "runbook v4 (1d58e8f) S6b.2 second D1R, cited by v5.1 S6b.2",
+      "statement_sha256": "358f5d2ad3df089790cb3a43e03accfef3be0c36fc34691e44397bb198e3036a",
+      "day_text_edge_whitespace_trimmed": false,
+      "rendered_sha256": "358f5d2ad3df089790cb3a43e03accfef3be0c36fc34691e44397bb198e3036a",
+      "bytes": 119,
+      "params": []
+    },
+    {
+      "name": "m4-ptotal-post",
+      "group": "M-4",
+      "form": "D1R",
+      "source": "runbook v4 (1d58e8f) S6b.4, cited by v5.1 S6b.4",
+      "statement_sha256": "585dfd00cd105512b07f71d8171b7cbd3bb79409ff000cc483b3cae9491dadb7",
+      "day_text_edge_whitespace_trimmed": false,
+      "rendered_sha256": "585dfd00cd105512b07f71d8171b7cbd3bb79409ff000cc483b3cae9491dadb7",
+      "bytes": 175,
+      "params": []
+    },
+    {
+      "name": "m5-uit-p1",
+      "group": "M-5",
+      "form": "D1Q",
+      "source": "App/Corporate Atlas/migrations/ma-dec-hld-uit-link-1-precheck.sql@c99256d statement 1 of 5 (P1, S7.1)",
+      "statement_sha256": "f57995a47daba2d7a252be5c4030a2849ca2ec4556dbac6080e9ca2e8d8a4549",
+      "day_text_edge_whitespace_trimmed": false,
+      "rendered_sha256": "f57995a47daba2d7a252be5c4030a2849ca2ec4556dbac6080e9ca2e8d8a4549",
+      "bytes": 137,
+      "params": []
+    },
+    {
+      "name": "m5-uit-p2",
+      "group": "M-5",
+      "form": "D1Q",
+      "source": "App/Corporate Atlas/migrations/ma-dec-hld-uit-link-1-precheck.sql@c99256d statement 2 of 5 (P2, S7.1)",
+      "statement_sha256": "0bef7e452adbda334ab93d2b190b1afbce86452570a0e0cfbae3812bd4631cb2",
+      "day_text_edge_whitespace_trimmed": false,
+      "rendered_sha256": "0bef7e452adbda334ab93d2b190b1afbce86452570a0e0cfbae3812bd4631cb2",
+      "bytes": 150,
+      "params": []
+    },
+    {
+      "name": "m5-uit-p3",
+      "group": "M-5",
+      "form": "D1Q",
+      "source": "App/Corporate Atlas/migrations/ma-dec-hld-uit-link-1-precheck.sql@c99256d statement 3 of 5 (P3, S7.1)",
+      "statement_sha256": "0bc6e69eeccce41e2c3c698a66a81a3b57cd41491189cf17cc17d40272d22e7a",
+      "day_text_edge_whitespace_trimmed": false,
+      "rendered_sha256": "0bc6e69eeccce41e2c3c698a66a81a3b57cd41491189cf17cc17d40272d22e7a",
+      "bytes": 241,
+      "params": []
+    },
+    {
+      "name": "m5-uit-p4",
+      "group": "M-5",
+      "form": "D1Q",
+      "source": "App/Corporate Atlas/migrations/ma-dec-hld-uit-link-1-precheck.sql@c99256d statement 4 of 5 (P4, S7.1)",
+      "statement_sha256": "f38dd3f6bd7c3187de9696e3aac498a5f529d80e060f5f1bedb5d7ea50bfb2f5",
+      "day_text_edge_whitespace_trimmed": false,
+      "rendered_sha256": "f38dd3f6bd7c3187de9696e3aac498a5f529d80e060f5f1bedb5d7ea50bfb2f5",
+      "bytes": 121,
+      "params": []
+    },
+    {
+      "name": "m5-uit-p5",
+      "group": "M-5",
+      "form": "D1Q",
+      "source": "App/Corporate Atlas/migrations/ma-dec-hld-uit-link-1-precheck.sql@c99256d statement 5 of 5 (P5, S7.1)",
+      "statement_sha256": "45de8cd423e1c25629b35dd243f1ddf5424d2bb0028251dfcdbd4d70ca9501c8",
+      "day_text_edge_whitespace_trimmed": false,
+      "rendered_sha256": "45de8cd423e1c25629b35dd243f1ddf5424d2bb0028251dfcdbd4d70ca9501c8",
+      "bytes": 90,
+      "params": []
+    },
+    {
+      "name": "m5-uit-g3",
+      "group": "M-5",
+      "form": "D1R",
+      "source": "runbook v4 (1d58e8f) S7.2 G3, cited by v5.1 S7.2",
+      "statement_sha256": "f6ec88185cd2a908a4f4252be29ec82a7b12ef4bdb6507d963b5691912190744",
+      "day_text_edge_whitespace_trimmed": false,
+      "rendered_sha256": "f6ec88185cd2a908a4f4252be29ec82a7b12ef4bdb6507d963b5691912190744",
+      "bytes": 203,
+      "params": []
+    },
+    {
+      "name": "m5-uit-q1",
+      "group": "M-5",
+      "form": "D1Q",
+      "source": "App/Corporate Atlas/migrations/ma-dec-hld-uit-link-3-postcheck.sql@c99256d statement 1 of 4 (Q1, S7.4)",
+      "statement_sha256": "84c6e18d22c491815c7f136a695f327f47c9d41009c0eafdab94865f4645b3f2",
+      "day_text_edge_whitespace_trimmed": false,
+      "rendered_sha256": "84c6e18d22c491815c7f136a695f327f47c9d41009c0eafdab94865f4645b3f2",
+      "bytes": 263,
+      "params": []
+    },
+    {
+      "name": "m5-uit-q2",
+      "group": "M-5",
+      "form": "D1Q",
+      "source": "App/Corporate Atlas/migrations/ma-dec-hld-uit-link-3-postcheck.sql@c99256d statement 2 of 4 (Q2, S7.4)",
+      "statement_sha256": "0bef7e452adbda334ab93d2b190b1afbce86452570a0e0cfbae3812bd4631cb2",
+      "day_text_edge_whitespace_trimmed": false,
+      "rendered_sha256": "0bef7e452adbda334ab93d2b190b1afbce86452570a0e0cfbae3812bd4631cb2",
+      "bytes": 150,
+      "params": []
+    },
+    {
+      "name": "m5-uit-q3",
+      "group": "M-5",
+      "form": "D1Q",
+      "source": "App/Corporate Atlas/migrations/ma-dec-hld-uit-link-3-postcheck.sql@c99256d statement 3 of 4 (Q3, S7.4)",
+      "statement_sha256": "3fd9e2aa11cd251abecee75023af6c8ba732c840ca6f69c74abf5c6c4426fc58",
+      "day_text_edge_whitespace_trimmed": false,
+      "rendered_sha256": "3fd9e2aa11cd251abecee75023af6c8ba732c840ca6f69c74abf5c6c4426fc58",
+      "bytes": 170,
+      "params": []
+    },
+    {
+      "name": "m5-uit-q4",
+      "group": "M-5",
+      "form": "D1Q",
+      "source": "App/Corporate Atlas/migrations/ma-dec-hld-uit-link-3-postcheck.sql@c99256d statement 4 of 4 (Q4, S7.4)",
+      "statement_sha256": "2cc452ab8b4ff955889533dbae1c22cbda988e4d6b2d9009475b8274592b968d",
+      "day_text_edge_whitespace_trimmed": false,
+      "rendered_sha256": "2cc452ab8b4ff955889533dbae1c22cbda988e4d6b2d9009475b8274592b968d",
+      "bytes": 648,
+      "params": []
+    }
+  ],
+  "m6": [
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply.sql",
+      "step": "S8.3 registry apply",
+      "statement": "1 of 10",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "005fefb14875d13ebdbd50f300c7938b12c500a1789f8b78776669d5c244fb0f",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply.sql",
+      "step": "S8.3 registry apply",
+      "statement": "2 of 10",
+      "head": "UPDATE ops_job_registry SET status = 'retired', execution_mo",
+      "sha256": "173474d82c58b079b0065284d3b86eca550620ca079d01ccee549c3aca7df4ea",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply.sql",
+      "step": "S8.3 registry apply",
+      "statement": "3 of 10",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "e4f3495246575cdaa2f855983f5059aea33571585a075a64866f3c4ca55e9670",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply.sql",
+      "step": "S8.3 registry apply",
+      "statement": "4 of 10",
+      "head": "UPDATE ops_job_registry SET status = 'retired', execution_mo",
+      "sha256": "dd8d2c5fa5694a022a066a4d793b923ef1a3272c4deac305aa1aafbcdbb5d2ae",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply.sql",
+      "step": "S8.3 registry apply",
+      "statement": "5 of 10",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "2d51c2028d3ebd57a09e3a43715e28a58bf691c9b00e16f82fd68f0fe2d3a9ff",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply.sql",
+      "step": "S8.3 registry apply",
+      "statement": "6 of 10",
+      "head": "UPDATE ops_job_registry SET intended_schedule = json_set(int",
+      "sha256": "8100241082caca62abd3db4da922b1519ae6bc55874b32f2d8891a24444da0ea",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply.sql",
+      "step": "S8.3 registry apply",
+      "statement": "7 of 10",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "e6494f3818233a75bfed3fcc1a1514c981071ffb4e1eddc15301ac08e6be1926",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply.sql",
+      "step": "S8.3 registry apply",
+      "statement": "8 of 10",
+      "head": "UPDATE ops_job_registry SET intended_schedule = json_remove(",
+      "sha256": "36c6ec0d8d84b437e5af2cd7fe71353f3304cd4a1174c8c049561d43d5c9a44a",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply.sql",
+      "step": "S8.3 registry apply",
+      "statement": "9 of 10",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "c5a562e5ae96db2cd52d9d6a3bc1f4b980f63ca2b344a654fe562a64f5bb8a43",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply.sql",
+      "step": "S8.3 registry apply",
+      "statement": "10 of 10",
+      "head": "UPDATE ops_job_registry SET emitter_id = 'firds-local', inte",
+      "sha256": "4d81780daf8403195c32ac7d8a9b8f7085cd34582be768c90d2077702a6a9b98",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "1 of 26",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "d5d5af000718ec24e42f540e389d52b8c366811bc9ab9217408d09e086fa634d",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "2 of 26",
+      "head": "UPDATE ops_job_registry SET status = 'retired', execution_mo",
+      "sha256": "550892ce591d33306b31875d29e5050c0d0d10c0d89bedf1dac67e38258ff4ae",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "3 of 26",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "2b119ac375e58f4555152269f6700be442347687004bd08e1ce398e85ace45dc",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "4 of 26",
+      "head": "UPDATE ops_job_registry SET status = 'retired', execution_mo",
+      "sha256": "9e00d965932751169360f654aa99a4bf1952d9b4482f8c4909254550498096d6",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "5 of 26",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "b470d77e7ab1d667416dfb17a28cce0dfd6fe59af333faa595aaea12c7f2022e",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "6 of 26",
+      "head": "UPDATE ops_job_registry SET status = 'retired', execution_mo",
+      "sha256": "0827808d439f71adf11d6c31a5cfc2417e9dfef2f183727f9066a4db686e8ac5",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "7 of 26",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "41391bd8bf0a233419e667bfeaaff62df385b81e7cb2c0ac4e341d9e3c365b06",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "8 of 26",
+      "head": "UPDATE ops_job_registry SET status = 'retired', execution_mo",
+      "sha256": "db9656911ad00b9f775150205b6f9e8f97e6748d1492f3a9b4280f0c87c14ff0",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "9 of 26",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "be8e935a4837c0e1f65cda74652a439707817dda8e42815bf0063b8f560a4e33",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "10 of 26",
+      "head": "UPDATE ops_job_registry SET status = 'retired', execution_mo",
+      "sha256": "e7adcd8c74880fe0bc5af7da24ee1530ccbbbff44d7c5f18c3126fd37bbcc855",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "11 of 26",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "fe43b0973980b792764d1d5545da5a1ea69cb49ca8fca456554b9162c0c391fd",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "12 of 26",
+      "head": "UPDATE ops_job_registry SET status = 'retired', execution_mo",
+      "sha256": "74ab894193bcf3da19d62b3c5ef7e8694aa7962344362727acce4e4c4ff74e9e",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "13 of 26",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "7858b869afb1c1da623c3630da73a35b2a4f8e8103b79112d283209063deaf16",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "14 of 26",
+      "head": "UPDATE ops_job_registry SET status = 'retired', execution_mo",
+      "sha256": "9cfe9782a9065059ed23e943500b857911a30f287fc7709447769bf7b0832128",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "15 of 26",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "508f32f917d1c4ee5e55e6309891e468ecad72ad4f6bfde5590378d58949e407",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "16 of 26",
+      "head": "UPDATE ops_job_registry SET status = 'retired', execution_mo",
+      "sha256": "2bdb73b7ae38ea4afb73a1c201646d00ef8e865f94f9abce9778d68d651ccc07",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "17 of 26",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "94d21072743622010c9433593babe74da48b7a8ab158ede2698ea18039572960",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "18 of 26",
+      "head": "UPDATE ops_job_registry SET status = 'retired', execution_mo",
+      "sha256": "8e2f4cccebe0903993dfc29dd8bbf76802e79a9d97ccde2fd35ae345d457cc12",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "19 of 26",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "191d0dd76c308eaaae24043ff6b907d546ad469fb3793fc9e9c25d449ccc1496",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "20 of 26",
+      "head": "UPDATE ops_job_registry SET status = 'retired', execution_mo",
+      "sha256": "2c9edc2db06eedbeaa212612d3dc3f708d9701972c2d0d58b7bb5d529f443150",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "21 of 26",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "c49e73e2f260fcbc9355b1b4743351afd5b7c832955fa63a9251da41c1f841e8",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "22 of 26",
+      "head": "UPDATE ops_job_registry SET status = 'retired', execution_mo",
+      "sha256": "c64f7adff176495ff9ebcbe92b0a62fcce2856c28ddee0e68030cbb4d26b6c16",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "23 of 26",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "69b7ce099e51306e79772eb258b2f4038ce1ec4d7a05dd113fd21d4831c16677",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "24 of 26",
+      "head": "UPDATE ops_job_registry SET status = 'retired', execution_mo",
+      "sha256": "4760bae40ee87c19b7d143f3bd26493b2c9e729dceac46d449f29341e96ee311",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "25 of 26",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "e30bb1836b2090c0ef5baed857983c651046de19e19e484c5a627fe81c14be5a",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-apply-manual.sql",
+      "step": "S8.3 registry apply-manual",
+      "statement": "26 of 26",
+      "head": "UPDATE ops_job_registry SET status = 'retired', execution_mo",
+      "sha256": "f401494b95288e9eb1ad36d94b03eaba3428d44e5b2eec882a85ec9840a197d3",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "1 of 36",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "e577c1447540007e73090e76ee77f0fe6aa4fce0011c8c658b43d107d2535dc2",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "2 of 36",
+      "head": "UPDATE ops_job_registry SET status = (SELECT json_extract(fr",
+      "sha256": "2928dae066aef6493c7ceaf1101273435a0e315340418052b6e644177e6dcf75",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "3 of 36",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "8edf5dd41098015b164031107fec4ffb02cd7f39b42ce016234c5024281572ab",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "4 of 36",
+      "head": "UPDATE ops_job_registry SET status = (SELECT json_extract(fr",
+      "sha256": "b140a72fafa8e9c69263e957f811ff93cefc7a106c3bc13442e7eb4ba2add64f",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "5 of 36",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "d3877862b092bf0d9f89a9c8901bcf8b10180f0cdb2a93674a3c9647e75458a0",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "6 of 36",
+      "head": "UPDATE ops_job_registry SET intended_schedule = (SELECT json",
+      "sha256": "44df65fc6c93f5d80b3947759d795c761bfa638a7b3bf92fe68882ee1fc68d30",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "7 of 36",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "359e2a1e81dab25bfea296cbe064d9edb6b94631f9406affce085363319ec4d6",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "8 of 36",
+      "head": "UPDATE ops_job_registry SET intended_schedule = (SELECT json",
+      "sha256": "0fee4b8d99895bfa4e4c7e8dbaf8574712fcc983707d607b4965b392ce3bc158",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "9 of 36",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "763a883ba96bb1668dc893a1470011db386b766240d6baaa529ff59b85f2216b",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "10 of 36",
+      "head": "UPDATE ops_job_registry SET emitter_id = (SELECT json_extrac",
+      "sha256": "43cfb0f1f2db20415234e87ae3deb0730e387975747f1b54f3742b91aab7c226",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "11 of 36",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "506c3400bf5ece425bfd7724f2c69c802e5a91ac0e1df61854c6367523b6fbfb",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "12 of 36",
+      "head": "UPDATE ops_job_registry SET status = (SELECT json_extract(fr",
+      "sha256": "87a881412c80a6f9aa4f51b8a1e5873ba34a798f963657253262057b1de10f24",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "13 of 36",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "d824fb61619562f675e24cd869a63a4b11534716231901479353fd64a27d7f30",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "14 of 36",
+      "head": "UPDATE ops_job_registry SET status = (SELECT json_extract(fr",
+      "sha256": "3b538e8ee90663777143dfa6be8f547e761710b2d8ab4e78ee50199f68528281",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "15 of 36",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "b8f00b2726bb9d3612f9c94314148e023ed30eabcc51b0d0b6171a404e6f2575",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "16 of 36",
+      "head": "UPDATE ops_job_registry SET status = (SELECT json_extract(fr",
+      "sha256": "75dbb6e6394adb63c46bb368b2c5c932a5939aae6446a699015031e1bb3ed486",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "17 of 36",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "eee8381d2673e6d1b0e45fe382222e4386f248fa4817fc05186171911e7d68a1",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "18 of 36",
+      "head": "UPDATE ops_job_registry SET status = (SELECT json_extract(fr",
+      "sha256": "8cfd9679f2dcee9e06827fa082d1a405dff764be02adbc82d364a05bd9301525",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "19 of 36",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "14d04f5ec02e8a958f62a7b5bb1e2bdf64f0971c0a80e017282be7db83df8e88",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "20 of 36",
+      "head": "UPDATE ops_job_registry SET status = (SELECT json_extract(fr",
+      "sha256": "e61906705336a6b22d333cb762e7e3277ea580ab499c14f49e3a5ce2d5fe65b2",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "21 of 36",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "6e29c1792dfab1d8f506ad333d7efb4f24f879b0c47cb9a1326fe3acd2877e62",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "22 of 36",
+      "head": "UPDATE ops_job_registry SET status = (SELECT json_extract(fr",
+      "sha256": "0c44e82b96b4abe9e9cdef4bb3e77673c7237254bbf0fed3a24a12c171fc1542",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "23 of 36",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "314ba6fb5d7dcb3251fee4a98872af77954beb28d4d87b55a0ace839f4deec10",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "24 of 36",
+      "head": "UPDATE ops_job_registry SET status = (SELECT json_extract(fr",
+      "sha256": "0ba2fa3158ed62c09b621a23cc7fd6f858025da53c6cd747d5b6af4b75777b18",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "25 of 36",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "4aae7974570d721a90aa8e19451074a824678dfc3b79eb070befbbbb713c2d23",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "26 of 36",
+      "head": "UPDATE ops_job_registry SET status = (SELECT json_extract(fr",
+      "sha256": "76030960f68409880ff32c01e2d58b65c48f6db7ba4e7a80be865769627e17ae",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "27 of 36",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "786c037c0e6d93d9c4c435fde032a925c9b7a1f23beb9518f13519e2b2180cf2",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "28 of 36",
+      "head": "UPDATE ops_job_registry SET status = (SELECT json_extract(fr",
+      "sha256": "841d4150d23bd3780cd308b9de02a2c9b88b605a8edc01a47c2feda451300628",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "29 of 36",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "c0ca1e1c8ac97b1be25ae44e5ab27417986574edfd412f1eeecebb1b6f59f04a",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "30 of 36",
+      "head": "UPDATE ops_job_registry SET status = (SELECT json_extract(fr",
+      "sha256": "feef8a3317bfe7d174427b4e89f0f94823c11a43ed30e884809cbc4d6849725c",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "31 of 36",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "d3fc8d4e058ce6cdba5e0af678e0aad37871995b867be26dc10453027cd3aa8e",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "32 of 36",
+      "head": "UPDATE ops_job_registry SET status = (SELECT json_extract(fr",
+      "sha256": "0625716f4b4e5fdfa428a3cb12200848e7aa999dac3c34652f2e13a13afbc5cf",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "33 of 36",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "d78a301fbabaa0eff8b8694c38729b5fd1ae7d4704f197d62caad8e171d59893",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "34 of 36",
+      "head": "UPDATE ops_job_registry SET status = (SELECT json_extract(fr",
+      "sha256": "864c941a8bd20624852cb7646de0e59280e01815e8e7fe046b5268aee8beb4b3",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "35 of 36",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "47a29908fc35b02f984d0b929444b6b18fc1baba76d8099a97ffccb760410210",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-jobs-rollback.sql",
+      "step": "S8 rollback (registry)",
+      "statement": "36 of 36",
+      "head": "UPDATE ops_job_registry SET status = (SELECT json_extract(fr",
+      "sha256": "7fc4f3021e25dc8de856e1a96917095e262d41552d750ee7dffc3dc71e5d588b",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-holdings-days-apply.sql",
+      "step": "S8.4 DAYS F2 apply",
+      "statement": "1 of 2",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "b28b3b116ce9bbd0320d297e62043d7de62bafb433a0ca5c5cefa7a51e343683",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-holdings-days-apply.sql",
+      "step": "S8.4 DAYS F2 apply",
+      "statement": "2 of 2",
+      "head": "UPDATE ops_job_registry SET intended_schedule = json_set(int",
+      "sha256": "6667345db7876b1f0a75e132a2bc4019392b70adc896e36991b6be49a84fc067",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-holdings-days-rollback.sql",
+      "step": "S8 / §6.2 #5 DAYS F2 rollback",
+      "statement": "1 of 2",
+      "head": "INSERT OR IGNORE INTO ops_case_event (subject_type, subject_",
+      "sha256": "79ea8297dc7c11e484b8a79dd5a522ef8913f858598ddf87cacf716606145bd3",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Ops/migrations/registry-2026-12-holdings-days-rollback.sql",
+      "step": "S8 / §6.2 #5 DAYS F2 rollback",
+      "statement": "2 of 2",
+      "head": "UPDATE ops_job_registry SET intended_schedule = (SELECT json",
+      "sha256": "d1d6ba2add9a4b3abeb6e9a7061f3954948321d382b0f71c0267b3b5ceafed86",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Corporate Atlas/bonds/apply/ptotal-apply.sql",
+      "step": "S6b.3 ptotal apply",
+      "statement": "1 of 5",
+      "head": "INSERT OR IGNORE INTO bond_offering_fact (accession_number, ",
+      "sha256": "15e7364dafd6fd6d3c783dc35e7ddf68d8cc7ec73c7920f980456b0bb8079c63",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Corporate Atlas/bonds/apply/ptotal-apply.sql",
+      "step": "S6b.3 ptotal apply",
+      "statement": "2 of 5",
+      "head": "INSERT OR IGNORE INTO bond_offering_fact (accession_number, ",
+      "sha256": "578a1b00a0e50ef59e7e3fcf6964c591d00fdc9f5ce52286229bff3e1f0a9662",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Corporate Atlas/bonds/apply/ptotal-apply.sql",
+      "step": "S6b.3 ptotal apply",
+      "statement": "3 of 5",
+      "head": "INSERT OR IGNORE INTO bond_offering_fact (accession_number, ",
+      "sha256": "12e40e4bcf2786ca815ece1447aa1fe4cf1b50cbf3e038fd46cb23f954c97121",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Corporate Atlas/bonds/apply/ptotal-apply.sql",
+      "step": "S6b.3 ptotal apply",
+      "statement": "4 of 5",
+      "head": "INSERT OR IGNORE INTO bond_offering_fact (accession_number, ",
+      "sha256": "bed91ff921ebd56cabc65d3be25b14a8a6e73c04eca7b304f744c514cb23c510",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Corporate Atlas/bonds/apply/ptotal-apply.sql",
+      "step": "S6b.3 ptotal apply",
+      "statement": "5 of 5",
+      "head": "INSERT OR IGNORE INTO bond_offering_fact (accession_number, ",
+      "sha256": "12d18f8487909369ecd238e00f61bc9cf7c01e6adbdec87d0568085d7479f503",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Corporate Atlas/bonds/apply/ptotal-rollback.sql",
+      "step": "S6b / §6.2 #7b ptotal rollback",
+      "statement": "1 of 5",
+      "head": "DELETE FROM bond_offering_fact WHERE field = 'proceeds_total",
+      "sha256": "da2ed624325fe0d978de1918bd3eeff6d8fdb3e043cef92a4bf20ebafd76aa6c",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Corporate Atlas/bonds/apply/ptotal-rollback.sql",
+      "step": "S6b / §6.2 #7b ptotal rollback",
+      "statement": "2 of 5",
+      "head": "DELETE FROM bond_offering_fact WHERE field = 'proceeds_total",
+      "sha256": "ba270f7bb410aa60e5e9cce4d21943036eab9d32d85619f22ff933703f1daac7",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Corporate Atlas/bonds/apply/ptotal-rollback.sql",
+      "step": "S6b / §6.2 #7b ptotal rollback",
+      "statement": "3 of 5",
+      "head": "DELETE FROM bond_offering_fact WHERE field = 'proceeds_total",
+      "sha256": "596e3951995f39ead7fec7d644db42b1196e157534ae8e31a7111c8501e5820a",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Corporate Atlas/bonds/apply/ptotal-rollback.sql",
+      "step": "S6b / §6.2 #7b ptotal rollback",
+      "statement": "4 of 5",
+      "head": "DELETE FROM bond_offering_fact WHERE field = 'proceeds_total",
+      "sha256": "b905b417735e0682886ffae7d2cb0a3d98d4f533af421fc4a25285652d95c008",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Corporate Atlas/bonds/apply/ptotal-rollback.sql",
+      "step": "S6b / §6.2 #7b ptotal rollback",
+      "statement": "5 of 5",
+      "head": "DELETE FROM bond_offering_fact WHERE field = 'proceeds_total",
+      "sha256": "bc594e26665f1f19cdabfcaef485097143271a38f9224c1525bcf563bccb7b6b",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Corporate Atlas/migrations/ma-dec-hld-uit-link-2-apply.sql",
+      "step": "S7.3 UIT apply",
+      "statement": "1 of 1",
+      "head": "UPDATE fund_entity_link SET series_id = CASE etf_symbol WHEN",
+      "sha256": "590da00e1fb37d66ea503fcb8e44b070b36fcbe05aa704b660c26dbbb602b469",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/Corporate Atlas/migrations/ma-dec-hld-uit-link-rollback.sql",
+      "step": "S7 UIT rollback",
+      "statement": "1 of 1",
+      "head": "UPDATE fund_entity_link SET series_id = NULL WHERE (etf_symb",
+      "sha256": "238e714de0446a418d00dcda077eae5e9922b9538058afdd2fe85dc762319243",
+      "reproducible": true,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH"
+    },
+    {
+      "file": "App/ETF Refresh/migrations/ma-dec-hld-cost-2-delete.sql",
+      "step": "S4.2 COST delete (E4)",
+      "statement": "1 of 1, rendered with the day's N ({N})",
+      "head": "WITH st AS MATERIALIZED ( SELECT s.series_id, s.report_month",
+      "sha256": null,
+      "reproducible": false,
+      "tool_refusal": "refused: DELETE is not allowed in a read-only measurement"
+    },
+    {
+      "file": "App/ETF Refresh/migrations/ma-dec-hld-cost-rollback.sql",
+      "step": "S4 rollback R3 (optional)",
+      "statement": "R3, rendered from the day's 1b JSON ({ROWS_FROM_1B})",
+      "head": "INSERT OR IGNORE INTO fund_snapshot_monthly (…) VALUES {ROWS_FROM_1B}",
+      "sha256": null,
+      "reproducible": false,
+      "tool_refusal": "refused: EXPLAIN QUERY PLAN must be followed by SELECT or WITH (INSERT)"
+    }
+  ]
+}

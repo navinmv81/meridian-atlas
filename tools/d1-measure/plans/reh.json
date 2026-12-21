@@ -1,0 +1,370 @@
+{
+  "plan": "reh",
+  "description": "MA-DEC-D1TOOL.REH (DML-1221-8): the C-10 rehearsal measurement plan, runbook v5.1 §7.1 M-1…M-5, read-only, to run ONCE on Wed 23 Dec after 08:15Z against the release commit c99256d. Every statement is explained (0 rows) right before its one read; groups in the §7.1 order (M-1 G2 → M-2 registry/DAYS checks → M-3 COST 3b → M-4 S6b checks → M-5 UIT checks), smallest first inside each group. Statements: kit tools/d1-measure/kits/reh (built by build-kit.mjs from the release commit and the runbook lines; manifest.json names each source). M-3 is option (b): 3b explain-only on a one-pair rendering whose pair comes from REH-M3-pair. M-6 (EXPLAIN of the applies and rollbacks) is NOT in this plan: the tool refuses EXPLAIN QUERY PLAN of a write statement (render.mjs checkReadOnlySingle); kits/reh/manifest.json \"m6\" lists all 88 reproducible statements and the 2 day-rendered ones.",
+  "note": "DAY AND TIME — NOT ENFORCED BY THE TOOL: run only on Wed 23 Dec 2026, after 08:15Z. d1m.mjs has no date gate (it blocks Sundays, 04:00–05:00, 05:50–07:10, 11:40–12:10, 17:40–18:10 and 23:50–00:10Z, and 180 s before each); whoever runs it checks the date and time first. LIMITS: each query step stops after the call when rows_read > its budget (stop_at_rows_read = budget + 1; the tool's own 2 × budget stop is looser), so a §7.1 set limit is enforced as per-statement budgets whose sum equals it — M-1 20 (> 20); M-2 10 + 40 + 100 + 100 = 250 (> 250 for the set, each ≤ 100); M-3 pair read 10 + 3b explain 0 ≤ 2 × 1 + 10 = 12; M-4 520 + 240 + 240 = 1,000; M-5 5 × 10 + 20 + 175 + 3 × 285 = 1,100. Every explain step has budget 0 (any row read stops). A stop ends the run (one run per statement, no retry: the ledger refuses a step id twice). GATES: d1-today < 2,000,000 on every call (plan) and on the first query step (REH-M1-g2); day cap 10,000 (today's ledger spend + the next budget). WORST CASE at the tool's 2 × budget stop: 2 × (20 + 250 + 10 + 1,000 + 1,100) = 4,760 ≤ 10,000. M-S1: forbid a SCAN of every table these statements touch that is over 1,000 rows or has no size on record — fund_holdings_monthly, bond_offering_fact (11,576 facts on 25 Nov), ops_case_event (no size on record) — and of fund_snapshot_monthly (744 headers; the only allowed SCAN of it is the documented E4 `SCAN s`, runbook v5.1 §7.1 M-6 and S0.8a, which is not in this plan); \"ANY(\" (a skip-scan reads a whole table without the word SCAN); no inner-loop SCAN exemption. Tables scanned and allowed (≤ 1,000 rows): fund_entity_link 264 (ROUTE.COST L6), sqlite_master 167 (REHEARSAL.ONLINE X9). EXPECTED STOP (local estimate, not a D1 figure): REH-M4-pre-120 reads ≈ 1,990 rows (> 520) and REH-M4-pre-121-plan shows SCAN bond_offering_fact — either ends the run before M-5. See MA-DEC-D1TOOL.REH_Report.md.",
+  "kit": "tools/d1-measure/kits/reh",
+  "ledger": "/Users/navinkumar/MeridianAtlas-work/d1-measure/ledger",
+  "runnable": true,
+  "inputs": {},
+  "day_cap_rows": 10000,
+  "d1_today_max_rows_read": 2000000,
+  "m_s1": {
+    "forbid": [
+      "SCAN fund_holdings_monthly",
+      "SCAN bond_offering_fact",
+      "SCAN ops_case_event",
+      "SCAN fund_snapshot_monthly",
+      "ANY("
+    ],
+    "inner_scan_allow": []
+  },
+  "steps": [
+    {
+      "id": "REH-M1-g2-plan",
+      "kind": "explain",
+      "statement": "m1-g2",
+      "params": [],
+      "budget": 0,
+      "note": "M-1 (plan first, 0 rows): today's tree of m1-g2; M-S1 before its read"
+    },
+    {
+      "id": "REH-M1-g2",
+      "kind": "query",
+      "statement": "m1-g2",
+      "params": [],
+      "budget": 20,
+      "stop_at_rows_read": 21,
+      "d1_today_max_rows_read": 2000000,
+      "note": "M-1 (C10-1, S10 G2): etf_master by PK, 3 tickers. §7.1 limit > 20 → budget 20, stop_at_rows_read 21 (stops at > 20). First query step: d1-today < 2,000,000 (§7.1)."
+    },
+    {
+      "id": "REH-M2-jobs-pre-2-plan",
+      "kind": "explain",
+      "statement": "m2-jobs-precheck-2",
+      "params": [],
+      "budget": 0,
+      "note": "M-2 (plan first, 0 rows): today's tree of m2-jobs-precheck-2; M-S1 before its read"
+    },
+    {
+      "id": "REH-M2-jobs-pre-2",
+      "kind": "query",
+      "statement": "m2-jobs-precheck-2",
+      "params": [],
+      "budget": 10,
+      "stop_at_rows_read": 11,
+      "note": "M-2 (C8-1, S8.1): registry pre-check statement 2 of 2 (FIRDS observed_since; a constant row). Smallest of the set first."
+    },
+    {
+      "id": "REH-M2-days-post-plan",
+      "kind": "explain",
+      "statement": "m2-days-postcheck",
+      "params": [],
+      "budget": 0,
+      "note": "M-2 (plan first, 0 rows): today's tree of m2-days-postcheck; M-S1 before its read"
+    },
+    {
+      "id": "REH-M2-days-post",
+      "kind": "query",
+      "statement": "m2-days-postcheck",
+      "params": [],
+      "budget": 40,
+      "stop_at_rows_read": 41,
+      "note": "M-2 (C8-1, S8.5): DAYS F2 post-check, 1 registry PK row + 2 UNIQUE-key counts (≈ 3 rows, file header)."
+    },
+    {
+      "id": "REH-M2-jobs-pre-1-plan",
+      "kind": "explain",
+      "statement": "m2-jobs-precheck-1",
+      "params": [],
+      "budget": 0,
+      "note": "M-2 (plan first, 0 rows): today's tree of m2-jobs-precheck-1; M-S1 before its read"
+    },
+    {
+      "id": "REH-M2-jobs-pre-1",
+      "kind": "query",
+      "statement": "m2-jobs-precheck-1",
+      "params": [],
+      "budget": 100,
+      "stop_at_rows_read": 101,
+      "note": "M-2 (C8-1, S8.1): registry pre-check statement 1 of 2: 18 registry PK rows + one UNIQUE-key count each. Single-statement limit 100."
+    },
+    {
+      "id": "REH-M2-jobs-post-plan",
+      "kind": "explain",
+      "statement": "m2-jobs-postcheck",
+      "params": [],
+      "budget": 0,
+      "note": "M-2 (plan first, 0 rows): today's tree of m2-jobs-postcheck; M-S1 before its read"
+    },
+    {
+      "id": "REH-M2-jobs-post",
+      "kind": "query",
+      "statement": "m2-jobs-postcheck",
+      "params": [],
+      "budget": 100,
+      "stop_at_rows_read": 101,
+      "note": "M-2 (C8-1, S8.5): registry post-check (same shape as the pre-check), run before any apply. Single-statement limit 100. Set: 10 + 40 + 100 + 100 = 250 = the §7.1 set limit."
+    },
+    {
+      "id": "REH-M3-pair-plan",
+      "kind": "explain",
+      "statement": "m3-pair-read",
+      "params": [
+        "S000066454",
+        "2026-05"
+      ],
+      "budget": 0,
+      "note": "M-3 helper (plan first, 0 rows): the pair read must be a PK point seek"
+    },
+    {
+      "id": "REH-M3-pair",
+      "kind": "query",
+      "statement": "m3-pair-read",
+      "params": [
+        "S000066454",
+        "2026-05"
+      ],
+      "budget": 10,
+      "stop_at_rows_read": 11,
+      "months_as": "m3pair",
+      "expect_months": [
+        "2026-05"
+      ],
+      "note": "M-3 helper (Control item 4 (b); the ONE statement here the go-live does not send): PK point read of AVEM S000066454 2026-05, a pair of the day's 1a set (COST.FIX.REVIEW, 11 Dec; in R0 17 Dec). Its month feeds REH-M3-3b-plan, so the 3b rendering uses a pair this plan has read. Budget 10 (stops at > 10) ≤ the M-3 limit 2 × 1 + 10 = 12. If the header is gone the run stops here (expect_months)."
+    },
+    {
+      "id": "REH-M3-3b-plan",
+      "kind": "explain",
+      "statement": "m3-cost-3b",
+      "params": [
+        "S000066454",
+        {
+          "$": "m3pair.months.0"
+        }
+      ],
+      "budget": 0,
+      "note": "M-3 (C4-4 3b), option (b): explain only. 3b of v4 S4.3 rendered with ONE pair (the one REH-M3-pair read), byte-identical to the day's 1-pair rendering. Must show the PK probe (SEARCH fund_snapshot_monthly USING … sqlite_autoindex_fund_snapshot_monthly_1 (series_id=? AND report_month=?)) and pass M-S1. On Thu 24 its stop is then 2 × N + 10 rows."
+    },
+    {
+      "id": "REH-M4-pre-120-plan",
+      "kind": "explain",
+      "statement": "m4-ptotal-pre-120",
+      "params": [],
+      "budget": 0,
+      "note": "M-4 (plan first, 0 rows): today's tree of m4-ptotal-pre-120; M-S1 before its read"
+    },
+    {
+      "id": "REH-M4-pre-120",
+      "kind": "query",
+      "statement": "m4-ptotal-pre-120",
+      "params": [],
+      "budget": 520,
+      "stop_at_rows_read": 521,
+      "note": "M-4 (C6b-1, S6b.2): precondition 1.2.0 — 171 PK-prefix seeks (accession_number, tranche_seq 0). Budget 520 = the runbook's only figure (BND.BUILD §4 \"≈ 350–520\", the apply guard). LOCAL ESTIMATE (not D1): the 171 accessions hold 1,990 tranche-0 fact rows in the 25 Nov offering load, so this read is expected to stop the run after the call (> 520)."
+    },
+    {
+      "id": "REH-M4-pre-121-plan",
+      "kind": "explain",
+      "statement": "m4-ptotal-pre-121",
+      "params": [],
+      "budget": 0,
+      "note": "M-4 (plan first, 0 rows): today's tree of m4-ptotal-pre-121; M-S1 before its read"
+    },
+    {
+      "id": "REH-M4-pre-121",
+      "kind": "query",
+      "statement": "m4-ptotal-pre-121",
+      "params": [],
+      "budget": 240,
+      "stop_at_rows_read": 241,
+      "note": "M-4 (C6b-1, S6b.2): precondition 1.2.1. bond_offering_fact has PK (accession_number, tranche_seq, field) only, so field/parser_version filters cannot seek: a local EXPLAIN shows SCAN bond_offering_fact (11,576 facts on 25 Nov) — M-S1 forbids it, so its plan step stops the run before this read."
+    },
+    {
+      "id": "REH-M4-post-plan",
+      "kind": "explain",
+      "statement": "m4-ptotal-post",
+      "params": [],
+      "budget": 0,
+      "note": "M-4 (plan first, 0 rows): today's tree of m4-ptotal-post; M-S1 before its read"
+    },
+    {
+      "id": "REH-M4-post",
+      "kind": "query",
+      "statement": "m4-ptotal-post",
+      "params": [],
+      "budget": 240,
+      "stop_at_rows_read": 241,
+      "note": "M-4 (C6b-1, S6b.4): post-check, pre-apply (expects n 0). Same filter as 1.2.1 (local EXPLAIN: SCAN bond_offering_fact). Set: 520 + 240 + 240 = 1,000 = the §7.1 set limit."
+    },
+    {
+      "id": "REH-M5-p1-plan",
+      "kind": "explain",
+      "statement": "m5-uit-p1",
+      "params": [],
+      "budget": 0,
+      "note": "M-5 (plan first, 0 rows): today's tree of m5-uit-p1; M-S1 before its read"
+    },
+    {
+      "id": "REH-M5-p1",
+      "kind": "query",
+      "statement": "m5-uit-p1",
+      "params": [],
+      "budget": 10,
+      "stop_at_rows_read": 11,
+      "note": "M-5 (C7-1, S7.1 P1): 4 PK seeks on fund_entity_link."
+    },
+    {
+      "id": "REH-M5-p2-plan",
+      "kind": "explain",
+      "statement": "m5-uit-p2",
+      "params": [],
+      "budget": 0,
+      "note": "M-5 (plan first, 0 rows): today's tree of m5-uit-p2; M-S1 before its read"
+    },
+    {
+      "id": "REH-M5-p2",
+      "kind": "query",
+      "statement": "m5-uit-p2",
+      "params": [],
+      "budget": 10,
+      "stop_at_rows_read": 11,
+      "note": "M-5 (S7.1 P2): 4 PK seeks on fund_entity_link."
+    },
+    {
+      "id": "REH-M5-p3-plan",
+      "kind": "explain",
+      "statement": "m5-uit-p3",
+      "params": [],
+      "budget": 0,
+      "note": "M-5 (plan first, 0 rows): today's tree of m5-uit-p3; M-S1 before its read"
+    },
+    {
+      "id": "REH-M5-p3",
+      "kind": "query",
+      "statement": "m5-uit-p3",
+      "params": [],
+      "budget": 10,
+      "stop_at_rows_read": 11,
+      "note": "M-5 (S7.1 P3): etf_master, 4 PK seeks (MULTI-INDEX OR, local plan)."
+    },
+    {
+      "id": "REH-M5-q1-plan",
+      "kind": "explain",
+      "statement": "m5-uit-q1",
+      "params": [],
+      "budget": 0,
+      "note": "M-5 (plan first, 0 rows): today's tree of m5-uit-q1; M-S1 before its read"
+    },
+    {
+      "id": "REH-M5-q1",
+      "kind": "query",
+      "statement": "m5-uit-q1",
+      "params": [],
+      "budget": 10,
+      "stop_at_rows_read": 11,
+      "note": "M-5 (S7.4 Q1, pre-apply): 4 PK seeks (MULTI-INDEX OR, local plan)."
+    },
+    {
+      "id": "REH-M5-q2-plan",
+      "kind": "explain",
+      "statement": "m5-uit-q2",
+      "params": [],
+      "budget": 0,
+      "note": "M-5 (plan first, 0 rows): today's tree of m5-uit-q2; M-S1 before its read"
+    },
+    {
+      "id": "REH-M5-q2",
+      "kind": "query",
+      "statement": "m5-uit-q2",
+      "params": [],
+      "budget": 10,
+      "stop_at_rows_read": 11,
+      "note": "M-5 (S7.4 Q2, pre-apply): 4 PK seeks."
+    },
+    {
+      "id": "REH-M5-q4-plan",
+      "kind": "explain",
+      "statement": "m5-uit-q4",
+      "params": [],
+      "budget": 0,
+      "note": "M-5 (plan first, 0 rows): today's tree of m5-uit-q4; M-S1 before its read"
+    },
+    {
+      "id": "REH-M5-q4",
+      "kind": "query",
+      "statement": "m5-uit-q4",
+      "params": [],
+      "budget": 20,
+      "stop_at_rows_read": 21,
+      "note": "M-5 (S7.4 Q4, pre-apply): 4 link seeks; header/coverage/holdings by index; series_id still NULL before the apply, so the join is empty."
+    },
+    {
+      "id": "REH-M5-p5-plan",
+      "kind": "explain",
+      "statement": "m5-uit-p5",
+      "params": [],
+      "budget": 0,
+      "note": "M-5 (plan first, 0 rows): today's tree of m5-uit-p5; M-S1 before its read"
+    },
+    {
+      "id": "REH-M5-p5",
+      "kind": "query",
+      "statement": "m5-uit-p5",
+      "params": [],
+      "budget": 175,
+      "stop_at_rows_read": 176,
+      "note": "M-5 (S7.1 P5): catalogue scan, measured 167 on D1 (REHEARSAL.ONLINE §2, X9)."
+    },
+    {
+      "id": "REH-M5-p4-plan",
+      "kind": "explain",
+      "statement": "m5-uit-p4",
+      "params": [],
+      "budget": 0,
+      "note": "M-5 (plan first, 0 rows): today's tree of m5-uit-p4; M-S1 before its read"
+    },
+    {
+      "id": "REH-M5-p4",
+      "kind": "query",
+      "statement": "m5-uit-p4",
+      "params": [],
+      "budget": 285,
+      "stop_at_rows_read": 286,
+      "note": "M-5 (S7.1 P4): series_id has no index — SCAN fund_entity_link (264 rows, ROUTE.COST L6)."
+    },
+    {
+      "id": "REH-M5-q3-plan",
+      "kind": "explain",
+      "statement": "m5-uit-q3",
+      "params": [],
+      "budget": 0,
+      "note": "M-5 (plan first, 0 rows): today's tree of m5-uit-q3; M-S1 before its read"
+    },
+    {
+      "id": "REH-M5-q3",
+      "kind": "query",
+      "statement": "m5-uit-q3",
+      "params": [],
+      "budget": 285,
+      "stop_at_rows_read": 286,
+      "note": "M-5 (S7.4 Q3, pre-apply): SCAN fund_entity_link (264)."
+    },
+    {
+      "id": "REH-M5-g3-plan",
+      "kind": "explain",
+      "statement": "m5-uit-g3",
+      "params": [],
+      "budget": 0,
+      "note": "M-5 (plan first, 0 rows): today's tree of m5-uit-g3; M-S1 before its read"
+    },
+    {
+      "id": "REH-M5-g3",
+      "kind": "query",
+      "statement": "m5-uit-g3",
+      "params": [],
+      "budget": 285,
+      "stop_at_rows_read": 286,
+      "note": "M-5 (S7.2 G3): SCAN fund_entity_link (264) + 4 PK seeks. Set: 10 × 5 + 20 + 175 + 3 × 285 = 1,100 = the §7.1 set limit."
+    }
+  ]
+}
