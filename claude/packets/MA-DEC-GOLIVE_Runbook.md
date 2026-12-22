@@ -1,7 +1,13 @@
-# MA-DEC-GOLIVE — Runbook v5.4: the single December go-live, Thu 24 Dec 2026
+# MA-DEC-GOLIVE — Runbook v5.5: the single December go-live, Thu 24 Dec 2026
 
 ```text
-VERSION:     v5.4 — MA-DEC-GOLIVE.PREP4 (Control v1 dc28ec77…8e3f, Task v1 06cd587c…9028), run r-20261222T110857Z-4833,
+VERSION:     v5.5 — MA-DEC-GOLIVE.PREP5 (Control v1 18477c7e…f732, Task v1 cfb26c9c…1320), run r-20261222T121841Z-1607,
+             Tue 22 Dec 2026, DML-1222-6: the C-11 re-review fixes F-1…F-3 (`MA-DEC-GOLIVE.C11B_Report.md` §2, 04fc2c5f…). Desk only.
+             Text only: no step, figure, stop, patch or release code changes. Changes from v5.4 (runbook sha fd13658f…, commit 9102b70):
+             F-1 no `#` comment on a command line in the two setup blocks, so they run as typed in the Founder's zsh (top of this file) ·
+             F-2 S3 check loads the key file first and unsets the key after; how to read a failed check (S3) · F-3 RP25 is approved on
+             Thu 24 after the go-live lane has ended and covers Thu 24 evening and Fri 25; second trigger → RP25B, all-off only (§5.1).
+             v5.4 — MA-DEC-GOLIVE.PREP4 (Control v1 dc28ec77…8e3f, Task v1 06cd587c…9028), run r-20261222T110857Z-4833,
              Tue 22 Dec 2026, DML-1222-4: the C-11 findings (`MA-DEC-GOLIVE.C11_Report.md`, 443f827b…). Desk only. Go-live date, step
              order, release code and patches are unchanged. Changes from v5.3 (runbook sha a2acba67…, commit ec7996a):
              B-1 S10 schedule check = deploy output + Cloudflare dashboard, no Ops console (S10) · B-2 R-P = restore, then one patch;
@@ -61,20 +67,29 @@ Who: **[F]** = Founder, in their own Terminal / dashboard (keys, secrets, Launch
 console). **[L]** = the go-live lane (interactive Claude Code on the Founder's Mac). **[F+L]** = lane prepares, Founder confirms.
 All times UTC (= London in December). Commands run from the repo root unless a `cd` is shown.
 
+**Setup block** ([F] and [L], once in each new shell). It has no `#` comments, because zsh does not accept them in a typed command by default:
+- `CLOUDFLARE_ACCOUNT_ID`: the account id (not a secret); wrangler and d1m need it.
+- `W`: the pinned wrangler 4.96.0 (the version every measurement used).
+- `GL`: the release-record scratch folder (outside the repo and iCloud).
+- `P`, `E`, `O`: the proxy, entities-api and Ops addresses.
+
 ```bash
 cd "/Users/navinkumar/Desktop/MeridianAtlas/Meridian Atlas Clean (v11)"
-export CLOUDFLARE_ACCOUNT_ID=ea36070477560935a68ad9110a2fd40b     # account id (not a secret); wrangler and d1m need it
-W="$PWD/App/Corporate Atlas/node_modules/.bin/wrangler"          # pinned wrangler 4.96.0 (the version every measurement used)
-GL=~/MeridianAtlas-work/ma-dec-golive-24; mkdir -p "$GL" && chmod 700 "$GL"   # release-record scratch (outside repo and iCloud)
+export CLOUDFLARE_ACCOUNT_ID=ea36070477560935a68ad9110a2fd40b
+W="$PWD/App/Corporate Atlas/node_modules/.bin/wrangler"
+GL=~/MeridianAtlas-work/ma-dec-golive-24; mkdir -p "$GL" && chmod 700 "$GL"
 P=https://meridian-proxy.navinmv1981.workers.dev
 E=https://meridian-entities-api.navinmv1981.workers.dev
 O=https://meridian-ops.navinmv1981.workers.dev
 ```
 
+**Helper block** (after the setup block): `D1R` runs one statement; `D1Q` runs a whole file, one result per statement; `TODAY` reads the
+account figure (0 D1 reads, Cloudflare analytics).
+
 ```bash
-D1R() { "$W" d1 execute meridian-etf --remote --json --command "$1"; }                                   # one statement
-D1Q() { "$W" d1 execute meridian-etf --remote --json --command "$(grep -v '^[[:space:]]*--' "$1")"; }   # a whole file, per statement
-TODAY() { curl -s "$O/api/ops/cf/d1-today" | tee -a "$GL/d1-today.log"; echo; }                        # 0 D1 reads (CF analytics)
+D1R() { "$W" d1 execute meridian-etf --remote --json --command "$1"; }
+D1Q() { "$W" d1 execute meridian-etf --remote --json --command "$(grep -v '^[[:space:]]*--' "$1")"; }
+TODAY() { curl -s "$O/api/ops/cf/d1-today" | tee -a "$GL/d1-today.log"; echo; }
 ```
 **D1R "<SQL>"**, **D1Q <file>** and **TODAY** below are these three.
 
@@ -292,7 +307,19 @@ changed it, else STOP and record. Every D1 statement and route call is in the §
 - **The put file is the Founder's 8-entry file built on 12 Dec** from the 002b file's **`.map`** object plus `firds-local` (not a flat 7-key file: JOBS §2 step 2 assumed flat; the 002b file wraps the map). meridian-ops reads the secret as a flat JSON `{emitter_id: sha256_hex}` (`App/Ops/src/ops-api.js:565–571`).
 - **Check before the put [F]** (counts and names only, no values): the base's `.map` has 7 keys, the put file is flat with 8 keys, the one extra key is `firds-local`, and every other key's value equals the base's `.map` value.
 - **Command [F]:** `"$W" secret put OPS_INGEST_KEYS -c App/Ops/wrangler-ops.toml < <the 8-entry put file>`. **Expected:** success; new version (Secret Change) → **ops-v2**.
-- **Check [F]:** `OPS_JOB_ID=local.firds-weekly-seed node App/Ops/tests/ingest-contract.mjs auth` (wrong/missing key → 401) and `… validation` (`firds-local` key, invalid bodies → 400; nothing written). Re-probe each of the 7 old emitters the same way from its own key file (400, not 401 = still authenticates). Never run `idempotency`.
+- **Check [F]**, in the shell where the setup block ran. The lines are quoted from `MA-DEC-OPS.JOBS_Runbook.md` §2 step 5; take nothing else from that section (it sets `W` to a different folder, which would break this runbook's `W`). The first line loads the key file without showing it:
+  ```bash
+  set -a; . ~/.meridian-secrets/firds-ops-ingest.env; set +a
+  OPS_JOB_ID=local.firds-weekly-seed node App/Ops/tests/ingest-contract.mjs auth
+  OPS_JOB_ID=local.firds-weekly-seed node App/Ops/tests/ingest-contract.mjs validation
+  unset OPS_INGEST_KEY
+  ```
+  Expected: `auth`: wrong/missing key → 401. `validation`: `firds-local` key, invalid bodies → 400; nothing written. Both end `ALL PASSED`.
+  - **The 7 old emitters:** re-probe each the same way (400, not 401 = still authenticates). **Each old emitter has its own key file and its own `OPS_JOB_ID`:** change both, and run the `unset` line after each one. Never run `idempotency`.
+  - **A failed check is not by itself a reason to roll back the secret put.** What it means, by the stop rule below:
+    - `Set OPS_INGEST_URL, OPS_EMITTER, OPS_INGEST_KEY and OPS_JOB_ID.` → the key file was not loaded. Nothing was sent, so it says nothing about the put. Run the block again from its first line.
+    - An **old emitter** gets 401 on `validation` with its own key file loaded → it no longer authenticates. This is the stop rule: roll back the put.
+    - Any other failure, `firds-local` included → not in the stop rule, so no rollback on that alone. Stop, do not retry (M4), and tell the Main Lane.
   - **Cost (C3-1, `App/Ops/src/ops-api.js`):** the three `auth` probes stop at `:704` ("if (!emitter) return … 'unauthorized' }, 401") and the 14 invalid bodies at `:708–716` ("if (v.error) return … 400"), all before the first D1 statement (`:721`): **0 D1**. The last `validation` probe is a *valid* event for `local.no-such-job`; it reaches `:721` ("SELECT … FROM ops_job_registry WHERE job_id IN (?, 'ops.ingest')") and gets **422** at `:728`: ≤ 2 rows, 0 written. 8 emitters → ≤ 16 rows.
 - **Stop rule:** counts/names disagree, or an old emitter fails auth → roll back the put.
 - **Rollback:** `"$W" rollback <ops-v1> -c App/Ops/wrangler-ops.toml`.
@@ -778,8 +805,10 @@ figures come from the Cloudflare dashboard. Writes: ≈ 64k worst ([DAYS] §3.1 
     means searches overnight or an unexpectedly large holdings run. A false trip costs only the Exposure search.
   - **Another time:** L stays 531,000 for any check from 07:30Z on; before that the enrich run may be missing from the page (− 30,000: 501,000),
     and a check before the 04:00Z run has ended is not useful.
-- **Patch [L], under the standby packet MA-DEC-GOLIVE.RP25 (E-5).** The Main Lane issues it before the day and the Founder approves it at release
-  approval. A lane runs it **only on a trigger** (above L at 08:00, or the 80 % notice): the Founder opens a fresh Claude Code session with that
+- **Patch [L], under the standby packet MA-DEC-GOLIVE.RP25 (E-5).** The Main Lane issues it before the day. The Founder approves it **on Thu 24
+  after the go-live lane has ended**, not at release approval (approved earlier, it would be eligible beside the go-live packet, which then refuses to
+  start). It covers **Thu 24 evening and Fri 25**. **A second trigger** uses the second standby packet **MA-DEC-GOLIVE.RP25B (all-off only)**, which the
+  Founder approves only after RP25 has ended. A lane runs it **only on a trigger** (above L at 08:00, or the 80 % notice): the Founder opens a fresh Claude Code session with that
   packet's fixed line and types no deploy command. Outside the §0 windows:
   1. Set the repo folder, `CLOUDFLARE_ACCOUNT_ID` and `W` (the block at the top of this runbook).
   2. Run **R-P (§6.2)**, which starts by restoring the two files to `c99256d`, with `exposure-off` (sha256 `4fe9ae53edbe90d137aba05c58cdf0ae6a563eccd4037d589073425864f69343`).

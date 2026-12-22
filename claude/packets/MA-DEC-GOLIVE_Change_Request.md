@@ -104,4 +104,4 @@ No training is needed. The Founder's own steps are written out in the runbook.
 | Approver | Role | Status |
 |---|---|---|
 | C-11 readiness reviewer | Independent review | Pending |
-| Founder | Release approval, naming the refused-search flood risk; start approval of MA-DEC-GOLIVE.RP25 (standby, Fri 25) | Pending |
+| Founder | Release approval, naming the refused-search flood risk. Separately, **on Thu 24 after the go-live lane has ended**: start approval of MA-DEC-GOLIVE.RP25 (standby, covers Thu 24 evening and Fri 25). For a second trigger: start approval of MA-DEC-GOLIVE.RP25B (standby, all-off only), only after RP25 has ended | Pending |
